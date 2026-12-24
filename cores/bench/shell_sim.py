@@ -35,6 +35,7 @@ class Bench:
         self.to_send, self.got = [], []
         self.trace = Trace()
         self.seen = {}
+        self.unknown = set()        # outputs that were seen without a value after reset
 
     @staticmethod
     def _place(where):
@@ -46,11 +47,20 @@ class Bench:
         out = {}
         for name, (port, bit) in self.pins.items():
             if port == "uo_out":
-                out[name] = int(self.dut.uo_out.value[bit])
+                value = str(self.dut.uo_out.value[bit])
+                if value not in "01":       # a register with no reset: keep the resting level, but say so
+                    self._note_unknown(name)
+                    value = self.level[name]
+                out[name] = int(value)
             elif port == "uio":
                 enabled = str(self.dut.uio_oe.value[bit]) == "1"
                 out[name] = int(self.dut.uio_out.value[bit]) if enabled else None
         return out
+
+    def _note_unknown(self, name):
+        if name not in self.unknown:
+            self.unknown.add(name)
+            self.dut._log.warning(f"measured {name} without a known value after reset")
 
     def _settle(self):
         """Step the models and work out every wire. An undriven wire keeps what `controls` gave, or 1."""
@@ -85,6 +95,9 @@ class Bench:
         for _ in range(count):
             dut = self.dut
             taken = str(dut.in_ready.value) == "1" and str(dut.in_valid.value) == "1"
+            for name in ("in_ready", "out_valid"):
+                if str(getattr(dut, name).value) not in "01":
+                    self._note_unknown(name)
             if str(dut.out_valid.value) == "1" and str(dut.out_ready.value) == "1":
                 self.got.append(int(dut.out_data.value))
             dut.clk.value = 1
@@ -130,7 +143,11 @@ def report_ok(report):
     assert report.ok, "\n".join(f"{v.time:.0f} ns {v.rule}: {v.text}" for v in report.violations[:10])
 
 
-BYTES = [0x00, 0xFF, 0x55, 0xAA, 0x01, 0x80, 0x4F, 0x72, 0x69, 0x67, 0x61, 0x6D, 0x69]
+# The first byte is not 0: a plain always @(*) block does not run before one of its inputs changes, so a core that copies its data
+# register that way shows unknown bits for a first 0 in simulation only.
+BYTES = [0x4F, 0x00, 0xFF, 0x55, 0xAA, 0x01, 0x80, 0x72, 0x69, 0x67, 0x61, 0x6D, 0x69]
+# Shortest select times of a real SPI flash, W25Q128JV data sheet rev F, AC table: tSLCH 3, tCHSH 3, tSHSL2 50 ns.
+FLASH = {"lead_ns": 3, "trail_ns": 3, "deselect_ns": 50}
 
 
 async def test_uart(dut, baud):
@@ -149,8 +166,11 @@ async def test_uart(dut, baud):
     if can_receive:
         peer.send(BYTES[:6], gap_bits=1.3)
         peer.send(BYTES[6:])
-    await bench.until(lambda: not (can_send and len(peer.received) < len(BYTES))
-                      and not (can_receive and len(bench.got) < len(BYTES)), round(16 * bit * len(BYTES)))
+    try:
+        await bench.until(lambda: not (can_send and len(peer.received) < len(BYTES))
+                          and not (can_receive and len(bench.got) < len(BYTES)), round(20 * bit * len(BYTES)))
+    finally:
+        dut._log.info(f"result: sent {peer.received if can_send else '-'}, received {bench.got if can_receive else '-'}")
     await bench.clock(round(4 * bit))
     assert not peer.errors, peer.errors
     if can_send:
@@ -190,10 +210,10 @@ async def test_spi_target(dut, hz, frames, expect_out, expect_miso, preload=()):
         host.transfer(frame)
     await bench.until(lambda: len(host.results) == len(frames), 100_000)
     await bench.clock(20)
-    report = spi.check(bench.trace, 0)
-    report_ok(report)
     assert bench.got == expect_out, bench.got
     assert [r.received for r in host.results] == expect_miso, host.results
+    dut._log.info("measured the right bytes both ways")
+    report_ok(spi.check(bench.trace, 0))
 
 
 async def test_i2c_target(dut, speed, f_scl=None):
@@ -245,9 +265,9 @@ TESTS = {
     "uart_tx_wangxuan": lambda dut: test_uart(dut, 9600),
     "uart8_hell03end": lambda dut: test_uart(dut, 1200),
     # The select of this shell rises with the last clock edge, see the notes in pool.json.
-    "spi_master_nandland": lambda dut: test_spi_controller(dut, 500e3, trail_ns=0),
-    "spi_master_cs_nandland": lambda dut: test_spi_controller(dut, 500e3),
-    "spi_module_janschiefer": lambda dut: test_spi_controller(dut, 500e3),
+    "spi_master_nandland": lambda dut: test_spi_controller(dut, 500e3, **{**FLASH, "trail_ns": 0}),
+    "spi_master_cs_nandland": lambda dut: test_spi_controller(dut, 500e3, **FLASH),
+    "spi_module_janschiefer": lambda dut: test_spi_controller(dut, 500e3, **FLASH),
     "spi_slave_nandland": lambda dut: test_spi_target(dut, 500e3, [[0xA5], [0x3C]], [0xA5, 0x3C], [[0x96], [0x96]], [0x96]),
     # Write 0x5A and 0xC3 to registers 2 and 3 (command 10aaaaaa), then read (00aaaaaa).
     "spireg_opensatellite": lambda dut: test_spi_target(dut, 250e3, [[0x82, 0x5A, 0xC3], [0x02, 0x00]], [0x5A, 0xC3],

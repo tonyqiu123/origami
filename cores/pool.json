@@ -10,7 +10,7 @@
  },
  "search": {
   "date": "2026-12-24",
-  "how": "GitHub repository search for each protocol name with the filter language:Verilog, sorted by stars, first ten results. From each list the first repositories with a licence file and a core that can stand alone were taken, plus well known collections. Size, speed and coding style were not reasons to leave a core out.",
+  "how": "GitHub repository search for each term with the filter language:Verilog, sorted by stars, first ten results. Repositories were picked from these lists by hand, plus a few well known collections. A core needs a licence file and has to stand alone. Size, speed and coding style were not reasons to leave a core out.",
   "terms": [
    "uart",
    "spi slave",
@@ -86,7 +86,8 @@
     "repository": "https://github.com/skristiansson/i2s",
     "reason": "no licence file"
    }
-  ]
+  ],
+  "still_open": "The lists have not been worked through to the end. No core has been taken yet for USB, 10BASE-T, PS/2, 1-Wire, SWD, MDIO, MIDI, DMX512, LIN, HDLC, SENT, DShot and Modbus."
  },
  "cores": [
   {
@@ -125,7 +126,7 @@
     "how": "In tb/uart_rx or tb/uart_tx: make SIM=icarus. Needs cocotb 1.7.2, cocotb-test 0.2.4, cocotbext-axi 0.1.20 and cocotbext-uart 0.1.2 (tox.ini). They test uart_rx and uart_tx alone, not the uart top, and set prescale from the bench."
    },
    "notes": "One byte of receive buffer. Baud is clock / (8 * prescale).",
-   "status": "checked: Icarus Verilog 13 and Yosys 0.72"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72 run"
   },
   {
    "name": "i2c_slave_alexforencich",
@@ -161,7 +162,7 @@
     "how": "In tb: python test_i2c_slave.py. Needs MyHDL and its VPI module for Icarus Verilog (myhdl.vpi)."
    },
    "notes": "The core moves SDA FILTER_LEN + 2 clocks after it can first see SCL low. UM10204 gives 3.45 us at 100 kHz, so three clocks plus the delay of the chip need about 1.2 MHz with FILTER_LEN 1. At a slower clock it still works with a controller that samples late, but it breaks tVD;DAT. Stretches SCL while it waits for a byte or for room.",
-   "status": "checked: Icarus Verilog 13 and Yosys 0.72"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72 run"
   },
   {
    "name": "spi_master_nandland",
@@ -198,7 +199,7 @@
     "how": "Compile the bench with SPI_Master.v and run it, MISO is looped back from MOSI. It prints values and does not check them."
    },
    "notes": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready, which rises together with the last clock edge. A flash accepts that (its hold time counts from the edge before), the half cycle of trail time in the Motorola SPI Block Guide is not met. spi_master_cs_nandland has a proper select. o_RX_DV is a pulse with no backpressure.",
-   "status": "checked: Icarus Verilog 13 and Yosys 0.72"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72 run"
   },
   {
    "name": "spi_master_cs_nandland",
@@ -238,7 +239,7 @@
     "how": "Not run yet. Compile with both sources and run. MISO is looped back from MOSI. It prints values and does not check them."
    },
    "notes": "Asynchronous active-low reset. The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop.",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "spi_slave_nandland",
@@ -273,8 +274,8 @@
     ],
     "how": "Not run yet. Compile with the core and run. It prints values and does not check them."
    },
-   "notes": "Awkward: two clocks, select as an asynchronous reset that loads data, and a high impedance value inside the core.",
-   "status": "not checked yet: Yosys"
+   "notes": "Awkward: two clocks, select as an asynchronous reset that loads data, and a high impedance value inside the core. MISO changes on the rising edge, which is the sampling edge in mode 0, and the first bit is sent twice. A controller that samples on the edge reads 0x96 as 0xCB. It needs a controller that samples later.",
+   "status": "receives right, but fails its simulation on MISO. Yosys not run yet"
   },
   {
    "name": "uart_rx_ben_marshall",
@@ -307,10 +308,10 @@
     "files": [
      "test/tb_rx.v"
     ],
-    "how": "Not run yet. make rx in the top folder builds it with iverilog. It counts passes and failures and prints them."
+    "how": "Not run yet. make rx in the top folder builds it with iverilog. It counts passes and failures and prints them. Icarus Verilog 13 refuses the core, so this needs another version or simulator."
    },
    "notes": "The bit counter counts one clock more than the number it works out: 105 clocks for 104. Harmless at 9,600 baud, 3.5 % slow at 115,200 baud with this clock. Valid is a pulse with no backpressure.",
-   "status": "not checked yet: Yosys"
+   "status": "not compiled: Icarus Verilog 13 refuses the core, because a port uses the parameter PAYLOAD_BITS before its declaration. Yosys not run yet"
   },
   {
    "name": "uart_tx_ben_marshall",
@@ -343,10 +344,10 @@
     "files": [
      "test/tb_tx.v"
     ],
-    "how": "Not run yet. make tx in the top folder builds it with iverilog. It makes a wave file and checks nothing."
+    "how": "Not run yet. make tx in the top folder builds it with iverilog. It makes a wave file and checks nothing. Icarus Verilog 13 refuses the core, so this needs another version or simulator."
    },
    "notes": "Same bit counter as uart_rx_ben_marshall.",
-   "status": "not checked yet: Yosys"
+   "status": "not compiled: Icarus Verilog 13 refuses the core, because a port uses the parameter PAYLOAD_BITS before its declaration. Yosys not run yet"
   },
   {
    "name": "uart_rx_wangxuan",
@@ -382,7 +383,7 @@
     "how": "Not run yet. Compile with RTL/uart_rx.v and RTL/uart_tx.v and run. It compares what it receives with what it sent."
    },
    "notes": "Asynchronous active-low reset. 32 bit counters and a table of fractional bit lengths.",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "uart_tx_wangxuan",
@@ -420,7 +421,7 @@
     "how": "Not run yet. The same bench as uart_rx_wangxuan."
    },
    "notes": "Asynchronous active-low reset. 32 bit counter.",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "rxuartlite_zipcpu",
@@ -454,7 +455,7 @@
     "how": "Not run yet. SymbiYosys proof of the core itself."
    },
    "notes": "Has its own three flip-flop synchroniser. Write strobe with no backpressure.",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "txuartlite_zipcpu",
@@ -488,7 +489,7 @@
     "how": "Not run yet. SymbiYosys proof of the core itself."
    },
    "notes": "",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "uart8_hell03end",
@@ -506,11 +507,11 @@
    ],
    "top": "Uart8",
    "parameters": {
-    "CLOCK_RATE": 1228800,
+    "CLOCK_RATE": 1111111,
     "BAUD_RATE": 1200
    },
    "shell": "shells/uart8_hell03end.v",
-   "virtual_clock_hz": 1228800,
+   "virtual_clock_hz": 1111111,
    "speed": "1,200 baud, 8N1",
    "clocks": 3,
    "edges": "posedge clk, posedge of two clocks made with registers",
@@ -525,8 +526,8 @@
     ],
     "how": "Not run yet. Only the transmitter has a bench, the other bench files are empty."
    },
-   "notes": "Awkward: two clocks derived in logic, no reset, blocking and non-blocking writes to the same registers in the receiver, state codes held in registers. The dividers count one clock too many, so the speed error grows with the baud rate.",
-   "status": "not checked yet: Yosys",
+   "notes": "Awkward: two clocks derived in logic, no reset, blocking and non-blocking writes to the same registers in the receiver, state codes held in registers. The dividers count one clock too many, and a count that is a power of two is cut to 0, so the clock has to be chosen with care: at 1,228,800 Hz the core does not work. The receiver takes each bit about 32 sixteenths of a bit after the start edge and later, so at the end of the bit and not in its middle, and its clock is never faster than the nominal one. 8 of 13 bytes were received wrong, for example 0x4F as 0xA7. The transmitter does not drive the line high in its stop state, so the top data bit stays there in place of the stop bit: only the 3 of 13 bytes with that bit set got through.",
+   "status": "fails its simulation in both directions. Yosys not run yet",
    "includes": [
     "uart/UartStates.vh"
    ],
@@ -577,7 +578,7 @@
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
    "notes": "Needs a running SCK as an input. Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample.",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "spireg_opensatellite",
@@ -614,7 +615,7 @@
     "how": "Not run yet. Compile with rtl/spireg.v and rtl/spireg_example.v. It prints values and does not check them."
    },
    "notes": "Samples SCK with three flip-flops, so it is a target with one clock. MISO is always driven.",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "i2c_master_alexforencich",
@@ -633,7 +634,7 @@
    },
    "shell": "shells/i2c_master_alexforencich.v",
    "virtual_clock_hz": 400000,
-   "speed": "about 100 kHz SCL, to be measured",
+   "speed": "40 kHz SCL measured",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -649,8 +650,8 @@
     ],
     "how": "Not run yet. In tb: python test_i2c_master.py. Needs MyHDL and its VPI module for Icarus Verilog (myhdl.vpi)."
    },
-   "notes": "The shell sends one data byte in each message to a fixed address. A larger shell could use the command inputs of the core.",
-   "status": "not checked yet: Yosys"
+   "notes": "With prescale 1 SCL is clk / 10 here, not clk / 4, because the core waits to see its own SCL rise. START is held for two clocks, so standard mode (4 us) needs clk at 500 kHz or less. The shell sends one data byte in each message to a fixed address. A larger shell could use the command inputs of the core.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "i2c_master_chance189",
@@ -712,7 +713,7 @@
     "how": "Not run yet. Compile with rtl/ws2812_sequence.v. It makes a wave file and checks nothing."
    },
    "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Only 12 slots a clock at this speed.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "i2s_top_tx_matejgomboc",
@@ -748,7 +749,7 @@
     "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
    },
    "notes": "Asynchronous reset.",
-   "status": "not checked yet: Yosys",
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet",
    "includes": [
     "bus_cnt_width.v"
    ],
@@ -789,7 +790,7 @@
     "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
    },
    "notes": "Awkward: both clock edges, and the clock itself is an output.",
-   "status": "not checked yet: Yosys",
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet",
    "includes": [
     "bus_cnt_width.v"
    ],
@@ -835,7 +836,7 @@
     "how": "The repository has no test bench for this module."
    },
    "notes": "clk is TCK, an edge of a pin. TDO uses the falling edge. Asynchronous reset.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "can_level_bit_wangxuan",
@@ -871,7 +872,7 @@
     "how": "Not run yet. Tests can_top, which contains this module."
    },
    "notes": "Asynchronous active-low reset. 17 bit counters for a count of 10.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "can_top_wangxuan",
@@ -909,7 +910,7 @@
     "how": "Not run yet. Compile with the three sources and run. It prints the frames that the nodes send and receive."
    },
    "notes": "Awkward: a memory of 1024 words of 32 bits and wide registers. Not expected to fit.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "diff_manchester_encoder_alxlcv",
@@ -944,7 +945,7 @@
     "how": "Not run yet. Compile with all files in rtl and common. It joins the encoder and the decoder."
    },
    "notes": "Asynchronous reset. One byte on the link for each bit.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "diff_manchester_decoder_alxlcv",
@@ -979,7 +980,7 @@
     "how": "Not run yet. The same bench as the encoder."
    },
    "notes": "Asynchronous reset. One byte on the link for each bit. A good match for a virtual clock that edges pull into step.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "servo_pwm_ch_ghlhub",
@@ -1012,7 +1013,7 @@
     "how": "Not run yet. Tests the whole AXI peripheral around this module. It checks itself."
    },
    "notes": "Awkward: a vendor output buffer inside the core. The pool uses the simulation model of it from the same repository (tb/OBUFT.v), which has a high impedance state.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "quad_decoder_swaathir",
@@ -1044,7 +1045,7 @@
     "how": "Not run yet. Tests the top around this module, with its input filters. It checks itself."
    },
    "notes": "The core wants filtered inputs. The shell gives it the pins as they are.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "tm1637_alangarf",
@@ -1077,7 +1078,7 @@
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
    "notes": "Open drain, two wires.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "ir_remote_matthewpoh",
@@ -1111,7 +1112,7 @@
     "how": "Not run yet. In test: make. Versions are in test/requirements.txt."
    },
    "notes": "A whole Tiny Tapeout design. The shell adds the handshake for its button inputs.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "spdif_rx_benpayne",
@@ -1144,7 +1145,7 @@
     "how": "Not run yet. In test: make. Tests the whole design around this module."
    },
    "notes": "Awkward: needs many samples in a half bit of 163 ns, so only two slots a clock. Not expected to fit.",
-   "status": "not checked yet: Yosys"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
   },
   {
    "name": "simpleuart_picorv32",
@@ -1176,7 +1177,7 @@
     "how": "The repository has no test bench for this module."
    },
    "notes": "A bus peripheral with 32 bit counters and a 32 bit divider register. The divider cannot be written here, so its value is a constant that the compiler may use.",
-   "status": "not checked yet: Yosys"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   }
  ]
 }

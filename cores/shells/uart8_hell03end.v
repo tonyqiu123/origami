@@ -1,5 +1,5 @@
 // Shell for the Uart8 core of github.com/hell03end/verilog-uart (MIT), core unchanged. Transmit and receive, 8N1, 1,200 baud
-// at clk = 1,228,800 Hz.
+// at clk = 1,111,111 Hz (60 MHz / 54). The dividers of the core stop working when a count is a power of two, this clock avoids it.
 // An awkward one: the core makes two slower clocks with registers and runs its receiver and transmitter on them. It has no
 // reset and relies on initial values.
 // in_data must stay steady until in_ready: the transmitter takes it at an edge of its own slow clock.
@@ -30,7 +30,7 @@ module uart8_hell03end (
     end
 
     Uart8 #(
-        .CLOCK_RATE(1228800),
+        .CLOCK_RATE(1111111),
         .BAUD_RATE (1200)
     ) core (
         .clk    (clk),

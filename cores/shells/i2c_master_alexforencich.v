@@ -2,7 +2,7 @@
 // the target at address 0x50.
 // Every byte on in_* makes one message: START, address, one data byte, STOP. With ui_in[0] at 0 the byte is written. With ui_in[0]
 // at 1 the message is a read, the byte on in_* is dropped and the byte read leaves on out_*.
-// SCL is about clk / (4 * PRESCALE).
+// SCL is clk / 10 with PRESCALE 1: 40 kHz at clk = 400 kHz. A faster clk breaks the START hold time of standard mode.
 // Pins: scl = uio[0], sda = uio[1], both open drain. read = ui_in[0].
 `default_nettype none
 
