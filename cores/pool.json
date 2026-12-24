@@ -1,0 +1,77 @@
+{
+ "about": "Pool of open-source protocol cores, fetched by fetch.py and never copied here. See the search object for how they were found and what was left out.",
+ "cores": [
+  {
+   "name": "uart_alexforencich",
+   "protocol": "UART",
+   "role": "transmit and receive",
+   "repository": "https://github.com/alexforencich/verilog-uart",
+   "commit": "1b867e53af738e4a8bc7c839ca2f1c07f40382dc",
+   "licence": "MIT",
+   "licence_file": "COPYING",
+   "sources": ["rtl/uart.v", "rtl/uart_rx.v", "rtl/uart_tx.v"],
+   "top": "uart",
+   "parameters": {"DATA_WIDTH": 8, "prescale (tied input)": 1},
+   "shell": "shells/uart_alexforencich.v",
+   "virtual_clock_hz": 921600,
+   "speed": "115,200 baud, 8N1, 8 clocks a bit",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {"rxd": "ui_in[0]", "txd": "uo_out[0]"},
+   "test_bench": {
+    "kind": "cocotb",
+    "files": ["tb/uart_rx/test_uart_rx.py", "tb/uart_tx/test_uart_tx.py"],
+    "how": "In tb/uart_rx or tb/uart_tx: make SIM=icarus. Needs cocotb 1.7.2, cocotb-test 0.2.4, cocotbext-axi 0.1.20 and cocotbext-uart 0.1.2 (tox.ini). They test uart_rx and uart_tx alone, not the uart top, and set prescale from the bench."
+   },
+   "notes": "One byte of receive buffer. Baud is clock / (8 * prescale)."
+  },
+  {
+   "name": "i2c_slave_alexforencich",
+   "protocol": "I2C",
+   "role": "target",
+   "repository": "https://github.com/alexforencich/verilog-i2c",
+   "commit": "a65be4045e898a52e791c6ee71f8f79a7cd2e129",
+   "licence": "MIT",
+   "licence_file": "COPYING",
+   "sources": ["rtl/i2c_slave.v"],
+   "top": "i2c_slave",
+   "parameters": {"FILTER_LEN": 1, "device_address (tied input)": "0x50"},
+   "shell": "shells/i2c_slave_alexforencich.v",
+   "virtual_clock_hz": 1200000,
+   "speed": "100 kHz Standard-mode",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {"scl": "uio[0]", "sda": "uio[1]"},
+   "test_bench": {
+    "kind": "myhdl",
+    "files": ["tb/test_i2c_slave.py", "tb/test_i2c_slave.v"],
+    "how": "In tb: python test_i2c_slave.py. Needs MyHDL and its VPI module for Icarus Verilog (myhdl.vpi)."
+   },
+   "notes": "The core moves SDA FILTER_LEN + 2 clocks after it can first see SCL low. UM10204 gives 3.45 us at 100 kHz, so three clocks plus the delay of the chip need about 1.2 MHz with FILTER_LEN 1. At a slower clock it still works with a controller that samples late, but it breaks tVD;DAT. Stretches SCL while it waits for a byte or for room."
+  },
+  {
+   "name": "spi_master_nandland",
+   "protocol": "SPI",
+   "role": "controller",
+   "repository": "https://github.com/nandland/spi-master",
+   "commit": "1ab581969f8ea2f794072a144b55cd74e5a54f34",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": ["Verilog/source/SPI_Master.v"],
+   "top": "SPI_Master",
+   "parameters": {"SPI_MODE": 0, "CLKS_PER_HALF_BIT": 2},
+   "shell": "shells/spi_master_nandland.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "500 kHz SCK, mode 0",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {"sck": "uo_out[0]", "mosi": "uo_out[1]", "cs_n": "uo_out[2]", "miso": "ui_in[0]"},
+   "test_bench": {
+    "kind": "systemverilog",
+    "files": ["Verilog/sim/SPI_Master_TB.sv"],
+    "how": "Compile the bench with SPI_Master.v and run it, MISO is looped back from MOSI. It prints values and does not check them."
+   },
+   "notes": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready. o_RX_DV is a pulse with no backpressure."
+  }
+ ]
+}
