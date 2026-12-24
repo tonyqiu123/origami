@@ -148,6 +148,10 @@ def test_a_piece_of_a_core_is_not_drawn(repo, monkeypatch):
     assert lines == ["module uart_baud_gen: a piece of a core, by its name", "no module is left"]
 
 
+def test_a_uart_with_parity_is_no_piece():
+    assert not draw.fits("uart_tx_parity", draw.PIECES) and draw.fits("uart_baud_gen", draw.PIECES)
+
+
 def test_repository_rules():
     good = {"full_name": "a/b", "description": None, "license": {"spdx_id": "MIT"}, "size": 10}
     assert draw.repository_reason(good, set()) is None
@@ -194,6 +198,9 @@ def test_list_then_draw(tmp_path, monkeypatch):
     assert len(listed["repositories"]) == 20 and listed["repositories"][1]["words"] == ["uart", "spi"]
     assert listed["words"]["spi"] == {"found": 20, "may_be_drawn": 10} and listed["words"]["usb"] == {"found": 0, "may_be_drawn": 0}
     assert set(listed["words"]) == set(draw.WORDS)
+    script = hashlib.sha256(Path(draw.__file__).read_bytes()).hexdigest()
+    assert listed["script"] == script
+    monkeypatch.setattr(draw, "script_hash", lambda: "other code")      # recorded, and no reason to refuse
     with pytest.raises(SystemExit):
         draw.make_list()                                # only once
     monkeypatch.setattr(draw, "draw_from", lambda seed, entry, log: log("bad") if entry["id"] < 5 else {
@@ -202,6 +209,7 @@ def test_list_then_draw(tmp_path, monkeypatch):
     result = json.loads(next((tmp_path / "draws").glob("draw_*.json")).read_text())
     want = [n for n in draw.order("5", [n for n in range(20) if n % 2], lambda n: n) if n >= 5][:3]
     assert [c["id"] for c in result["cores"]] == want
+    assert result["script"] == "other code"
     assert result["by_word"]["spi"] == 3 and result["by_word"]["uart"] == 0
     assert all(r["words"] == ["uart", "spi"] and r["reason"] == "bad" for r in result["rejected"])
     with pytest.raises(SystemExit):

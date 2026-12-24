@@ -6,13 +6,15 @@
 
 Order of events, so that nobody can steer the result:
   1. The rules in this file are committed.
-  2. `list` runs once. The list and its SHA-256 are committed. It has every repository that the search found, with the reason if a
+  2. The RTL and the compiler are frozen, both of them, and their commit is written down in draws/ and committed. So neither can be
+     changed to suit the candidates.
+  3. `list` runs once. The list and its SHA-256 are committed. It has every repository that the search found, with the reason if a
      rule leaves it out. Nothing is chosen yet.
-  3. The RTL and the compiler are frozen, both of them, and their commit is written down in draws/ and committed.
   4. The seed is one round of a public randomness beacon. Which beacon, the number of the round and its time are written down in
-     draws/ and committed before that round exists. So the seed is not known to anyone at step 3.
+     draws/ and committed before that round exists. So nobody knows the seed at steps 1 to 3.
   5. After that round `draw` runs with its value. The order is the SHA-256 of "seed:repository id", smallest first. Anyone can
      repeat it.
+The list and the result both have the SHA-256 of this file ("script"), so a reader can see if the code changed between the two.
 
 Search: every word of WORDS in the name or description of a repository, with the main language LANGUAGE, not a fork, created before
 CUTOFF. All results count, not only the first pages. Stars, age and quality do not matter.
@@ -62,7 +64,7 @@ HERE = Path(__file__).resolve().parent
 DRAWS = HERE / "draws"
 API = "https://api.github.com"
 
-# The rules. A change after step 2 of the order above makes the list invalid, `draw` checks that.
+# The rules. A change after step 3 of the order above makes the list invalid, `draw` checks that.
 LANGUAGE = "Verilog"
 CUTOFF = "2026-12-01"
 MAX_KB = 20_000                 # size of the repository as GitHub gives it
@@ -108,7 +110,7 @@ SAFE = [
     "mdio", "jtag", "swd", "ws28", "neopixel", "infrared", "hdlc", "modbus", "wiegand",
 ]
 # A module with one of these parts in its name is a piece of a core and too easy to count, such as uart_baud_gen.
-PIECES = ["baud", "baudrate", "prescaler", "divider", "clkdiv", "crc", "parity", "debounce", "debouncer"]
+PIECES = ["baud", "baudrate", "prescaler", "divider", "clkdiv", "crc", "debounce", "debouncer"]
 EXCLUDE = ["jane street", "janestreet", "jane-street", "jane_street", "protocol emulator", "protocol-emulator"]
 BENCH = re.compile(r"(^|[/_.\-])(tb|tbs|test|tests|testbench|testbenches|bench|sim|simulation|verif|formal)([/_.\-]|$)", re.I)
 
@@ -119,6 +121,11 @@ MODULE = re.compile(r"\bmodule\s+(\w+)(.*?)\bendmodule\b", re.S)       # used af
 def rules_hash():
     rules = [LANGUAGE, CUTOFF, MAX_KB, MAX_SOURCE, LICENCES, WORDS, SAFE, PIECES, EXCLUDE, BENCH.pattern]
     return hashlib.sha256(json.dumps(rules).encode()).hexdigest()
+
+
+def script_hash():
+    """Of this file. It is only recorded, a different one is no reason to stop."""
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 # GitHub
@@ -204,6 +211,7 @@ def make_list():
                 "size_kb": item["size"], "left_out": repository_reason(item, by_hand)})
             entry["words"].append(word)
     out = {"about": "Made by draw.py list, before the seed was known.", "date": str(datetime.date.today()), "rules": rules_hash(),
+           "script": script_hash(),
            "words": {word: tally(found.values(), word) for word in WORDS}, "repositories": sorted(found.values(), key=lambda e: e["id"])}
     DRAWS.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
@@ -366,7 +374,7 @@ def make_draw(seed, count):
     if listed["rules"] != rules_hash():
         sys.exit("The rules have changed since the list was made.")
     result = {"seed": seed, "count": count, "list_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "rules": rules_hash(),
-              "icarus": icarus_version(), "cores": [], "rejected": []}
+              "script": script_hash(), "icarus": icarus_version(), "cores": [], "rejected": []}
     out = DRAWS / f"draw_{hashlib.sha256(seed.encode()).hexdigest()[:12]}.json"
     if out.exists():
         sys.exit(f"{out.name} is there already. A seed is drawn once.")
