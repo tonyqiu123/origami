@@ -35,7 +35,7 @@ def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, 
     proof = None
     if do_prove:
         from .prove import prove
-        proof = prove(r, files, top, params)
+        proof = prove(r, files, top, params, keep=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'proof', top))
         log(f'{top}: proved equal to its source, {proof["seconds"]:.0f} s')
     return r, d, proof
 
