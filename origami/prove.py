@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from . import isa
+from .aig import tool
 from .front import YOSYS, prep_script, yosys_json
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
@@ -76,7 +77,7 @@ endmodule""")
 
 def run(script, d, name, count):
     open(f'{d}/{name}.ys', 'w').write(script)
-    x = subprocess.run([YOSYS, '-s', f'{d}/{name}.ys'], capture_output=True, text=True)
+    x = subprocess.run([tool(YOSYS), '-s', f'{d}/{name}.ys'], capture_output=True, text=True)
     open(f'{d}/{name}.log', 'w').write(x.stdout + x.stderr)
     return x.returncode == 0 and x.stdout.count('SAT proof finished - no model found: SUCCESS!') == count, x.stdout + x.stderr
 

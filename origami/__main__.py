@@ -15,7 +15,7 @@ def as_dict(r, d, files, params, fixed, proof):
     own = [0, 0]
     for a, l in r.p.out.items():
         if 232 <= a < 240 and l != 0: own[0] |= 1 << (a - 232)
-        if 240 <= a < 246: own[1] |= 1 << (a - 240)
+        if 240 <= a < 246 and l != 0: own[1] |= 1 << (a - 240)
     return {
         'name': d.top, 'words': [f'{w.encode():016x}' for w in r.words], 'image': r.image, 'commit': r.s.commit, 'longest_pass': r.n,
         'pages': None if len(r.parts) == 1 else {'register': r.reg, 'address_of_value': {v: at for v, (at, _, _) in r.parts.items()}},
@@ -25,11 +25,11 @@ def as_dict(r, d, files, params, fixed, proof):
         'parameters': params, 'fixed_inputs': fixed, 'proof': proof}
 
 
-def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, log=print, **kw):
+def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=True, shrinks=2, log=print, **kw):
     t = time.time()
     d = Design(files, top, params)
     p = Problem(d, fixed, **kw)
-    r = compile_design(p, seed=seed, tries=tries, page=page)
+    r = compile_design(p, seed=seed, tries=tries, page=page, abc=abc, shrinks=shrinks)
     check(r)
     log(f'{top}: {r.n} words a pass, {len(r.words)} in all, {r.counts[0]} table and {r.counts[1]} byte operations, {len(p.live)} flip-flops, {time.time() - t:.0f} s')
     proof = None

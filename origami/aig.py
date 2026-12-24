@@ -9,6 +9,13 @@ import tempfile
 from pysat.solvers import Cadical153
 
 ABC = os.environ.get('YOSYS_ABC', 'yosys-abc')
+HOLD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'HOLD')
+
+
+def tool(path):
+    """The program to run. While the file build/HOLD exists no outside tool is started, whichever script asks."""
+    if os.path.exists(HOLD): raise RuntimeError(f'{path} was not started: {HOLD} exists')
+    return path
 RESYN = 'balance; rewrite; refactor; balance; rewrite; rewrite -z; balance; refactor -z; rewrite -z; balance'
 
 
@@ -166,7 +173,7 @@ class Aig:
                        1: 'strash; dc2; dch -f; if -K %d -a; mfs2 -a -e; strash; dch -f; if -K %d -a; mfs2 -a -e' % (k, k),
                        2: f'strash; ifraig; dc2; dc2; {RESYN}; dch -f; if -K {k} -a; mfs2 -a -e; strash; {RESYN}; dc2; dch -f; if -K {k} -a; mfs2 -a -e; '
                           f'strash; {RESYN}; {RESYN}; dch -f; if -K {k} -a; mfs2 -a -e'}[effort]
-                r = subprocess.run([ABC, '-q', f'read_aiger {d}/a.aig; {opt}; write_blif {d}/o.blif'], capture_output=True, text=True)
+                r = subprocess.run([tool(ABC), '-q', f'read_aiger {d}/a.aig; {opt}; write_blif {d}/o.blif'], capture_output=True, text=True)
                 if not os.path.exists(d + '/o.blif'): raise RuntimeError('abc: ' + r.stdout[-500:] + r.stderr[-500:])
                 blif = open(d + '/o.blif').read().replace('\\\n', ' ')
             ins, outs, tabs = [], [], []

@@ -68,6 +68,9 @@ class Word:
             if n == 'mov': t = f'B{self.Y} = B{self.B}'
             elif n == 'ldi': t = f'B{self.Y} = 0x{(self.A & 7) << 5 | self.B:02x}'
             elif n in ('addi', 'adci'): t = f'B{self.Y} = B{self.A} {n[:3]} {self.B - 32 if self.B > 15 else self.B}'
+            elif n == 'sh' and self.B >> 3: t = {
+                1: f'f{self.Y & 7} = {"!" if self.Y & 16 else ""}B{self.A}[{"~" if self.Y & 8 else ""}B{2 + (self.B & 7)}]',
+                2: f'B{self.Y}[{"~" if self.A & 8 else ""}B{2 + (self.B & 7)}] = {"!" if self.A & 16 else ""}f{self.A & 7}'}.get(self.B >> 3, 'reserved')
             elif n == 'sh': t = f'B{self.Y} = B{self.A} {"shl" if self.B & 1 else "shr"} fill {("0", "1", "carry", "wrap")[self.B >> 1 & 3]}'
             elif n in ('ceq', 'ceqi', 'clti'):
                 rhs = f'B{self.B}' if n == 'ceq' else f'0x{(self.fl & 7) << 5 | self.B:02x}'
@@ -115,6 +118,13 @@ class Model:
         elif n == 'and': y = A & B
         elif n == 'or': y = A | B
         elif n == 'xor': y = A ^ B
+        elif n == 'sh' and w.B >> 3 == 1:
+            k = (old[2 + (w.B & 7)] & 7) ^ (7 if w.Y & 8 else 0)
+            if go: m[0] = m[0] & ~(1 << (w.Y & 7)) | (A >> k & 1 ^ w.Y >> 4) << (w.Y & 7)
+        elif n == 'sh' and w.B >> 3 == 2:
+            k = (old[2 + (w.B & 7)] & 7) ^ (7 if w.A & 8 else 0)
+            if go and not 24 <= w.Y < 28: m[w.Y] = m[w.Y] & ~(1 << k) | (flag(w.A & 7) ^ w.A >> 4) << k
+        elif n == 'sh' and w.B >> 3 == 3: pass
         elif n == 'sh':
             out = A >> 7 if w.B & 1 else A & 1
             fill = (0, 1, carry, out)[w.B >> 1 & 3]

@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 
+from .aig import tool
+
 YOSYS = os.environ.get('YOSYS', 'yosys')
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'yosys')
 
@@ -42,7 +44,7 @@ def yosys_json(script, files):
     os.makedirs(CACHE, exist_ok=True)
     out = os.path.join(CACHE, h.hexdigest()[:24] + '.json')
     if not os.path.exists(out):
-        r = subprocess.run([YOSYS, '-q', '-p', f'{script}; write_json {out}.tmp'], capture_output=True, text=True)
+        r = subprocess.run([tool(YOSYS), '-q', '-p', f'{script}; write_json {out}.tmp'], capture_output=True, text=True)
         if r.returncode: raise SourceError((r.stdout + r.stderr)[-1500:])
         os.replace(out + '.tmp', out)
     return open(out).read()

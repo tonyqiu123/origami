@@ -104,7 +104,7 @@ move bits while a slow one handles frames.
 One byte operation does a CRC or LFSR step over four state bytes with a polynomial held in four more. Any width up to 32, any
 polynomial. It costs one slot a bit.
 
-## 4. Instruction word (version 0.2)
+## 4. Instruction word (version 0.3)
 
 The machine sees one space of 32 bytes. The same space can be read as 256 bits: bit n is bit n mod 8 of byte n div 8.
 
@@ -141,14 +141,19 @@ The machine sees one space of 32 bytes. The same space can be read as 256 bits: 
 | 4, 5 | sub, sbc | Y = A - B (- borrow), carry is 1 when there is no borrow |
 | 6, 7 | addi, adci | Y = A + signed 5 bit constant B (+ carry), sets carry |
 | 8, 9, 10 | and, or, xor | Y = A op B |
-| 11 | sh | Y = A shifted by one. B[0]: 0 right, 1 left. B[2:1] fills with 0, 1, carry, or the bit that falls out. Carry = the bit that falls out |
+| 11 | sh | With B[4:3] = 0: Y = A shifted by one. B[0]: 0 right, 1 left. B[2:1] fills with 0, 1, carry, or the bit that falls out. Carry = the bit that falls out |
+| 11 | bget | With B[4:3] = 1: flag Y[2:0] = bit k of byte A, where k is the low 3 bits of byte 2 + B[2:0]. Y[3]: use 7 - k. Y[4]: invert the result |
+| 11 | bput | With B[4:3] = 2: bit k of byte Y = flag A[2:0], with the same k. A[3]: use 7 - k. A[4]: invert the flag |
 | 12 | ceq | flag Y[2:0] = (A == B). Y[3]: and with the old flag. Y[4]: invert the result |
 | 13 | ceqi | the same against an 8 bit constant {flag, B}, always runs |
 | 14 | clti | flag Y[2:0] = A < constant {flag, B}, unsigned, always runs. Y[3]: if equal, keep the old flag (for wide compares, low byte first) |
 | 15 | crc | one left shift of bytes 4 to 7 (byte 7 is the top), then xor with bytes 8 to 11 if (top bit xor flag B[2:0]) is 1. B[3]: shift only. Carry = old top bit. With flag 0 and invert set, this code means **end of pass** |
 
 Both slots read the state as it was before the word. If both write the same bit, the bit slot wins. There is no other hazard rule.
-Every constant form keeps the bit slot free.
+Every constant form keeps the bit slot free. B[4:3] = 3 of op 11 is reserved and does nothing.
+
+`bget` and `bput` were added after compiling started: by a text search of the sources (approximate), 12 of the 30
+cores in the pool read a bit of a register by index and 6 write one. Without `bget` a read of one bit in eight takes up to 7 tables.
 
 **Pages without a table.** The next pass starts at the address in byte 1. So the compiler can store a state machine's state as the
 address of the code for that state. Going to another state is one constant load.
@@ -204,6 +209,11 @@ Details that a design may depend on:
 
 What the pins do, exactly: at virtual clock edge k the design has state S(k) and sees inputs I(k). The pins then show the module's
 outputs for S(k) and I(k), a fixed number of chip clocks after the edge and never more than one virtual clock later. This is what a Verilog simulation shows, plus a constant delay.
+
+### Pins before a program runs
+An output changes only when its owner commits. From chip reset until the first commit of its program a `uo` pin is therefore 0 and a `uio`
+pin is not driven. A line that must rest at 1 from power-up, such as a UART's TXD, looks like a break to the other side during that
+time. Put such a line on a `uio` pin with a pull-up, or connect the other side after the program has started.
 
 ### Host
 Host commands: load a program, set the clock source, start, stop, step one virtual clock, read or write any state byte, move

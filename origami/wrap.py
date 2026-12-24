@@ -63,3 +63,72 @@ def wrapper(r, name, ports, inputs, outputs, clock_ps, params=None, fixed=None, 
     always @(posedge {clk}) if ({p} !== {val}) begin $display("{p} is %d, the program was made for {val}", {p}); $fatal(1); end''')
     v.append('endmodule\n`default_nettype wire\n')
     return '\n'.join(v)
+
+
+def shell_wrapper(j, clock_hz, virtual_hz):
+    """A module with the name and ports of a shell, with one sheet of the chip inside. j: a program made by `origami build`.
+
+    The sheet runs at clock_hz with its own free-running virtual clock, as on the chip. The byte ports go through the sheet's
+    links, used the way the host uses them. The bench's `clk` only times those transfers.
+
+    One difference from the chip: here the pins have the program's starting levels from time 0. On the chip the uo pins are 0 from
+    chip reset until the program's first commit (SPEC.md section 5), so a bench on this wrapper says nothing about that time.
+    """
+    from .host import divider
+    period, frac = divider(clock_hz, virtual_hz)
+    img = j['image']
+    num = sum(b << 8 * i for i, b in enumerate(img))
+    own = j['own']['uio'] | j['own']['uo'] << 8
+    half = round(5e11 / clock_hz)
+    mem = '\n'.join(f"        mem.sram.i_SRAM_1P_behavioral_bm_bist.memory[{k}] = 64'h{w};" for k, w in enumerate(j['words']))
+    return f'''// Made by origami/wrap.py: the shell {j['name']} as a program on the chip.
+`timescale 1ps/1ps
+`default_nettype none
+module {j['name']} (
+    input  wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in,
+    output wire [5:0] uo_out, input wire [7:0] in_data, input wire in_valid, output wire in_ready,
+    output wire [7:0] out_data, output wire out_valid, input wire out_ready
+);
+    reg fclk = 0; always #{half} fclk = ~fclk;
+    reg rst_n = 0, push = 0, pop = 0, want_push = 0, want_pop = 0;
+    reg [7:0] din = 0;
+    reg [12:0] pin_m = 0, pins = 0;
+    reg [21:0] pin_q = 0;
+    wire [21:0] staged; wire [13:0] own; wire commit, m_en, m_wr, late; wire [7:0] m_addr, levels; wire [63:0] mem_q;
+    always @(posedge fclk) begin pin_m <= {{ui_in, uio_in}}; pins <= pin_m; end
+    integer b;
+    always @(posedge fclk) if (rst_n && commit) begin
+        for (b = 0; b < 8; b = b + 1) if (own[b]) begin pin_q[b] <= staged[b]; pin_q[8 + b] <= staged[8 + b]; end
+        for (b = 0; b < 6; b = b + 1) if (own[8 + b]) pin_q[16 + b] <= staged[16 + b];
+    end
+    assign uio_out = pin_q[7:0], uio_oe = pin_q[15:8], uo_out = pin_q[21:16];
+    assign in_ready = rst_n & ~levels[6];
+
+    origami_slot slot (.clk(fclk), .rst_n(rst_n), .h_addr(8'd15), .h_word({{56'd0, din}}), .h_mem_wr(1'b0), .h_mem_rd(1'b0), .h_inj(1'b0),
+        .h_cfg_wr(1'b0), .h_push(push), .h_pop(pop), .levels(levels), .peek(), .m_en(m_en), .m_wr(m_wr), .m_addr(m_addr), .mem_q(mem_q),
+        .pins(pins), .staged(staged), .commit(commit), .own(own), .src(), .x_valid(1'b0), .x_data(8'd0), .x_take(),
+        .o_valid(out_valid), .o_data(out_data), .o_take(1'b0), .late(late));
+    origami_mem mem (.clk(fclk), .en(m_en), .wr(m_wr), .addr(m_addr), .din(64'd0), .dout(mem_q));
+
+    // bytes move at the bench's clock edges and reach the links one chip clock later
+    always @(posedge clk) if (rst_n) begin
+        if (in_valid && in_ready) begin din <= in_data; want_push = 1; end
+        if (out_valid && out_ready) want_pop = 1;
+    end
+    always @(negedge fclk) begin push = want_push; pop = want_pop; want_push = 0; want_pop = 0; end
+
+    // what the host does: program, starting state, starting pins, settings, run
+    initial begin #1;
+        pin_q = 22'h{(img[30] & 63) << 16 | img[29] << 8 | img[28]:x};     // see the note on starting pins above
+{mem}
+    end
+    always @(negedge rst) begin
+        @(negedge fclk) rst_n = 1;
+        #1 slot.sheet.st = 184'h{num >> 8 & (1 << 184) - 1:x}; slot.sheet.flags = 7'h{img[0] >> 1:x};
+        slot.sheet.so = {{8'h{img[31]:x}, 6'h{img[30] & 63:x}, 8'h{img[29]:x}, 8'h{img[28]:x}}};
+        slot.own = 14'h{own:x}; slot.period = 16'd{period}; slot.frac = 8'd{frac}; slot.mode = 6'b000011;
+    end
+    always @(posedge fclk) if (rst_n && late) begin $display("a pass was still running at a tick"); $fatal(1); end
+endmodule
+`default_nettype wire
+'''

@@ -1,5 +1,5 @@
 {
  "uart_alexforencich": {},
  "i2c_slave_alexforencich": {"page": "core.state_reg"},
- "spi_master_nandland": {}
+ "spi_master_nandland": {"seed": 2, "shrinks": 3}
 }

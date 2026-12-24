@@ -12,7 +12,33 @@ Tools: Yosys 0.72. Cell library: IHP-Open-PDK, sg13cmos5l standard cells, main b
 | Prototype execute step, slow corner, no wires | 4.57 ns | command B |
 | Slots and flip-flops of open cores | table in SPEC.md section 7 | command C |
 
-Not yet measured: anything after place and route. The slot counts come from a cost model, not from a compiler.
+Not yet measured: anything after place and route. The slot counts in SPEC.md section 7 come from a cost model, not from the compiler.
+
+## Compiled programs, 2026-12-24
+
+**None of these is proved yet.** The compiler's own random check passes for all three (200 random states for each page). Sources are unchanged.
+Tables were mapped by the Python mapper and `origami/resub.py`, without ABC.
+
+| Program | Words in the longest pass | Words in all | Fastest virtual clock at 60 MHz | Clock needed | On the chip RTL |
+|---|---|---|---|---|---|
+| uart_alexforencich, both directions | 29 | 29 | 2,068,965 Hz | 921,600 Hz | passes |
+| i2c_slave_alexforencich, 8 pages | 31 | 205 | 1,935,483 Hz | 1,200,000 Hz | passes |
+| spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz | **fails the bench**, see below |
+
+Programs: `python programs/build.py --no-prove --no-abc`. Chip column: `python test/pool/run.py` (RTL in Icarus Verilog, one sheet, bytes put
+straight into the links, benches of `cores/bench`). It starts with the pins at the program's starting levels, so it does not cover the time from
+chip reset to the first commit (SPEC.md section 5).
+
+SPI failure: all 14 bytes are right in both directions, but the bench also sees one select of 0.56 us with no clock edge right after reset. The
+source has the same state in reset, where its bench does not look. Open: whether that select is allowed.
+
+| Test | Result | How |
+|---|---|---|
+| `exec.v` against the Python model | 30,000 random words, 0 differences | `python test/lockstep/run.py 30000 3` |
+| Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
+| Whole chip, the UART program loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | `make -B COCOTB_TEST_MODULES=test_uart PROGRAM=<repo>/programs/build/uart_alexforencich.json` in test/ |
+
+## Estimates before the compiler
 
 A:
 ```

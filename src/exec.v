@@ -62,6 +62,15 @@ module origami_exec (
     wire       cin    = op[0] ? carry : is_sub;
     wire [8:0] sum    = {1'b0, A} + {1'b0, addb} + {8'd0, cin};
 
+    // bits by index
+    wire       is_sh  = (op == SH) & (fb[4:3] == 2'd0);
+    wire       is_get = (op == SH) & (fb[4:3] == 2'd1);
+    wire       is_put = (op == SH) & (fb[4:3] == 2'd2);
+    wire [4:0] kbyte  = {2'b00, fb[2:0]} + 5'd2;
+    wire [2:0] k      = m[{kbyte, 3'b000} +: 3] ^ {3{is_put ? fa[3] : fy[3]}};
+    wire       got    = A[k] ^ fy[4];
+    wire       put    = f8[fa[2:0]] ^ fa[4];
+
     // shift
     wire       shl  = fb[0];
     wire       sout = shl ? A[7] : A[0];
@@ -80,7 +89,7 @@ module origami_exec (
         AND: r = A & B;
         OR:  r = A | B;
         XOR: r = A ^ B;
-        SH:  r = shl ? {A[6:0], fill} : {fill, A[7:1]};
+        SH:  r = is_put ? {8{put}} : shl ? {A[6:0], fill} : {fill, A[7:1]};
         default: r = sum[7:0];
     endcase
 
@@ -89,8 +98,8 @@ module origami_exec (
     wire       eq   = (A == cb);
     wire       lt   = (A < cb);
     wire       old  = f8[fy[2:0]];
-    wire       cres = (op == CLTI) ? (lt | (eq & fy[3] & old)) : ((eq & (old | ~fy[3])) ^ fy[4]);
-    wire       cgo  = (op == CEQ) ? go : (op == CEQI) | (op == CLTI);
+    wire       cres = is_get ? got : (op == CLTI) ? (lt | (eq & fy[3] & old)) : ((eq & (old | ~fy[3])) ^ fy[4]);
+    wire       cgo  = (op == CEQ) | is_get ? go : (op == CEQI) | (op == CLTI);
 
     // crc step: bytes 4 to 7 shift left, then xor with bytes 8 to 11
     wire [31:0] crc  = m[63:32];
@@ -100,13 +109,15 @@ module origami_exec (
     wire        cwr  = (op == CRC) & go;
 
     // ---- write back
-    wire       ywr = go & (op <= SH);
+    wire       ywr = go & ((op < SH) | is_sh | is_put);
+    wire [7:0] wen = is_put ? 8'd1 << k : 8'hFF;
     reg  [255:0] n;
-    integer i;
+    integer i, j;
     always @* begin
         n = m;
         for (i = 0; i < 32; i = i + 1)
-            if (ywr && fy == i[4:0]) n[i*8 +: 8] = r;
+            for (j = 0; j < 8; j = j + 1)
+                if (ywr && fy == i[4:0] && wen[j]) n[i*8 + j] = r[j];
         if (cwr) n[63:32] = crcn;
         for (i = 0; i < 8; i = i + 1)
             if (cgo && fy[2:0] == i[2:0]) n[i] = cres;
@@ -117,7 +128,7 @@ module origami_exec (
     assign flags_n   = n[7:1];
     assign st_n      = n[191:8];
     assign specout_n = n[255:224];
-    assign carry_n   = go & (op == SH) ? sout
+    assign carry_n   = go & is_sh ? sout
                      : cwr             ? crc[31]
                      : go & (op >= ADD) & (op <= ADCI) ? sum[8]
                      : carry;

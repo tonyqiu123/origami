@@ -1,4 +1,4 @@
-"""Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove]
+"""Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove] [--no-abc]
 
 Reads cores/pool.json for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
@@ -31,7 +31,7 @@ def main():
     for n in names:
         core = pool[n]
         top, files = sources(core)
-        try: r, d, proof = build(files, top, do_prove='--no-prove' not in sys.argv, **settings.get(n, {}))
+        try: r, d, proof = build(files, top, do_prove='--no-prove' not in sys.argv, abc='--no-abc' not in sys.argv, **settings.get(n, {}))
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
         j = as_dict(r, d, files, {}, {}, proof)
