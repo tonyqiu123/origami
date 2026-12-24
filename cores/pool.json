@@ -1,5 +1,93 @@
 {
- "about": "Pool of open-source protocol cores, fetched by fetch.py and never copied here. See the search object for how they were found and what was left out.",
+ "about": "Pool of open-source protocol cores, fetched by fetch.py and never copied here.",
+ "fields": {
+  "licence": "SPDX name, read from licence_file at the pinned commit. or-later only if a source file says so",
+  "sources": "files to compile, all from the pinned commit",
+  "top": "the core module that the shell instantiates",
+  "virtual_clock_hz": "the clock for which speed is given. pin means that clk is an edge of a protocol pin",
+  "clocks": "clocks in the core inside its shell",
+  "status": "what has been run on the shell so far"
+ },
+ "search": {
+  "date": "2026-12-24",
+  "how": "GitHub repository search for each protocol name with the filter language:Verilog, sorted by stars, first ten results. From each list the first repositories with a licence file and a core that can stand alone were taken, plus well known collections. Size, speed and coding style were not reasons to leave a core out.",
+  "terms": [
+   "uart",
+   "spi slave",
+   "spi master",
+   "i2c master",
+   "i2c slave",
+   "ps2 keyboard",
+   "1-wire",
+   "onewire",
+   "ws2812",
+   "neopixel",
+   "i2s",
+   "jtag tap",
+   "swd",
+   "can bus controller",
+   "manchester",
+   "midi",
+   "infrared nec",
+   "ir decoder",
+   "quadrature encoder",
+   "servo pwm",
+   "usb low speed",
+   "usb device",
+   "lin bus",
+   "dmx512",
+   "sent protocol",
+   "mdio",
+   "spdif",
+   "hdlc",
+   "wiegand",
+   "10base-t",
+   "sigma delta",
+   "dht11",
+   "ultrasonic hc-sr04",
+   "smbus",
+   "max7219",
+   "tm1637",
+   "rc5",
+   "dshot",
+   "ds18b20",
+   "modbus"
+  ],
+  "no_results": [
+   "wiegand",
+   "smbus"
+  ],
+  "left_out": [
+   {
+    "repository": "https://github.com/calonso88/tt_1-wire",
+    "reason": "only the empty project template"
+   },
+   {
+    "repository": "https://github.com/smartfoxdata/ps2_ascii",
+    "reason": "turns scan codes into text, no protocol pins"
+   },
+   {
+    "repository": "https://github.com/suoglu/IR-Transreceiver",
+    "reason": "does not compile: the state name INISH is not declared (Sources/ir_decoder.v)"
+   },
+   {
+    "repository": "https://github.com/freecores/ps2",
+    "reason": "no licence file"
+   },
+   {
+    "repository": "https://github.com/freecores/simple_spi",
+    "reason": "no licence file"
+   },
+   {
+    "repository": "https://github.com/pbing/USB",
+    "reason": "no licence file"
+   },
+   {
+    "repository": "https://github.com/skristiansson/i2s",
+    "reason": "no licence file"
+   }
+  ]
+ },
  "cores": [
   {
    "name": "uart_alexforencich",
@@ -9,21 +97,35 @@
    "commit": "1b867e53af738e4a8bc7c839ca2f1c07f40382dc",
    "licence": "MIT",
    "licence_file": "COPYING",
-   "sources": ["rtl/uart.v", "rtl/uart_rx.v", "rtl/uart_tx.v"],
+   "sources": [
+    "rtl/uart.v",
+    "rtl/uart_rx.v",
+    "rtl/uart_tx.v"
+   ],
    "top": "uart",
-   "parameters": {"DATA_WIDTH": 8, "prescale (tied input)": 1},
+   "parameters": {
+    "DATA_WIDTH": 8,
+    "prescale (tied input)": 1
+   },
    "shell": "shells/uart_alexforencich.v",
    "virtual_clock_hz": 921600,
    "speed": "115,200 baud, 8N1, 8 clocks a bit",
    "clocks": 1,
    "edges": "posedge",
-   "pins": {"rxd": "ui_in[0]", "txd": "uo_out[0]"},
+   "pins": {
+    "rxd": "ui_in[0]",
+    "txd": "uo_out[0]"
+   },
    "test_bench": {
     "kind": "cocotb",
-    "files": ["tb/uart_rx/test_uart_rx.py", "tb/uart_tx/test_uart_tx.py"],
+    "files": [
+     "tb/uart_rx/test_uart_rx.py",
+     "tb/uart_tx/test_uart_tx.py"
+    ],
     "how": "In tb/uart_rx or tb/uart_tx: make SIM=icarus. Needs cocotb 1.7.2, cocotb-test 0.2.4, cocotbext-axi 0.1.20 and cocotbext-uart 0.1.2 (tox.ini). They test uart_rx and uart_tx alone, not the uart top, and set prescale from the bench."
    },
-   "notes": "One byte of receive buffer. Baud is clock / (8 * prescale)."
+   "notes": "One byte of receive buffer. Baud is clock / (8 * prescale).",
+   "status": "checked: Icarus Verilog 13 and Yosys 0.72"
   },
   {
    "name": "i2c_slave_alexforencich",
@@ -33,21 +135,33 @@
    "commit": "a65be4045e898a52e791c6ee71f8f79a7cd2e129",
    "licence": "MIT",
    "licence_file": "COPYING",
-   "sources": ["rtl/i2c_slave.v"],
+   "sources": [
+    "rtl/i2c_slave.v"
+   ],
    "top": "i2c_slave",
-   "parameters": {"FILTER_LEN": 1, "device_address (tied input)": "0x50"},
+   "parameters": {
+    "FILTER_LEN": 1,
+    "device_address (tied input)": "0x50"
+   },
    "shell": "shells/i2c_slave_alexforencich.v",
    "virtual_clock_hz": 1200000,
    "speed": "100 kHz Standard-mode",
    "clocks": 1,
    "edges": "posedge",
-   "pins": {"scl": "uio[0]", "sda": "uio[1]"},
+   "pins": {
+    "scl": "uio[0]",
+    "sda": "uio[1]"
+   },
    "test_bench": {
     "kind": "myhdl",
-    "files": ["tb/test_i2c_slave.py", "tb/test_i2c_slave.v"],
+    "files": [
+     "tb/test_i2c_slave.py",
+     "tb/test_i2c_slave.v"
+    ],
     "how": "In tb: python test_i2c_slave.py. Needs MyHDL and its VPI module for Icarus Verilog (myhdl.vpi)."
    },
-   "notes": "The core moves SDA FILTER_LEN + 2 clocks after it can first see SCL low. UM10204 gives 3.45 us at 100 kHz, so three clocks plus the delay of the chip need about 1.2 MHz with FILTER_LEN 1. At a slower clock it still works with a controller that samples late, but it breaks tVD;DAT. Stretches SCL while it waits for a byte or for room."
+   "notes": "The core moves SDA FILTER_LEN + 2 clocks after it can first see SCL low. UM10204 gives 3.45 us at 100 kHz, so three clocks plus the delay of the chip need about 1.2 MHz with FILTER_LEN 1. At a slower clock it still works with a controller that samples late, but it breaks tVD;DAT. Stretches SCL while it waits for a byte or for room.",
+   "status": "checked: Icarus Verilog 13 and Yosys 0.72"
   },
   {
    "name": "spi_master_nandland",
@@ -57,21 +171,1012 @@
    "commit": "1ab581969f8ea2f794072a144b55cd74e5a54f34",
    "licence": "MIT",
    "licence_file": "LICENSE",
-   "sources": ["Verilog/source/SPI_Master.v"],
+   "sources": [
+    "Verilog/source/SPI_Master.v"
+   ],
    "top": "SPI_Master",
-   "parameters": {"SPI_MODE": 0, "CLKS_PER_HALF_BIT": 2},
+   "parameters": {
+    "SPI_MODE": 0,
+    "CLKS_PER_HALF_BIT": 2
+   },
    "shell": "shells/spi_master_nandland.v",
    "virtual_clock_hz": 2000000,
    "speed": "500 kHz SCK, mode 0",
    "clocks": 1,
    "edges": "posedge",
-   "pins": {"sck": "uo_out[0]", "mosi": "uo_out[1]", "cs_n": "uo_out[2]", "miso": "ui_in[0]"},
+   "pins": {
+    "sck": "uo_out[0]",
+    "mosi": "uo_out[1]",
+    "cs_n": "uo_out[2]",
+    "miso": "ui_in[0]"
+   },
    "test_bench": {
     "kind": "systemverilog",
-    "files": ["Verilog/sim/SPI_Master_TB.sv"],
+    "files": [
+     "Verilog/sim/SPI_Master_TB.sv"
+    ],
     "how": "Compile the bench with SPI_Master.v and run it, MISO is looped back from MOSI. It prints values and does not check them."
    },
-   "notes": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready. o_RX_DV is a pulse with no backpressure."
+   "notes": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready, which rises together with the last clock edge. A flash accepts that (its hold time counts from the edge before), the half cycle of trail time in the Motorola SPI Block Guide is not met. spi_master_cs_nandland has a proper select. o_RX_DV is a pulse with no backpressure.",
+   "status": "checked: Icarus Verilog 13 and Yosys 0.72"
+  },
+  {
+   "name": "spi_master_cs_nandland",
+   "protocol": "SPI",
+   "role": "controller",
+   "repository": "https://github.com/nandland/spi-master",
+   "commit": "1ab581969f8ea2f794072a144b55cd74e5a54f34",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "Verilog/source/SPI_Master_With_Single_CS.v",
+    "Verilog/source/SPI_Master.v"
+   ],
+   "top": "SPI_Master_With_Single_CS",
+   "parameters": {
+    "SPI_MODE": 0,
+    "CLKS_PER_HALF_BIT": 2,
+    "MAX_BYTES_PER_CS": 1,
+    "CS_INACTIVE_CLKS": 2
+   },
+   "shell": "shells/spi_master_cs_nandland.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "500 kHz SCK, mode 0",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "sck": "uo_out[0]",
+    "mosi": "uo_out[1]",
+    "cs_n": "uo_out[2]",
+    "miso": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "systemverilog",
+    "files": [
+     "Verilog/sim/SPI_Master_With_Single_CS_TB.sv"
+    ],
+    "how": "Not run yet. Compile with both sources and run. MISO is looped back from MOSI. It prints values and does not check them."
+   },
+   "notes": "Asynchronous active-low reset. The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "spi_slave_nandland",
+   "protocol": "SPI",
+   "role": "target",
+   "repository": "https://github.com/nandland/spi-slave",
+   "commit": "e12af3489df78d30dd745b00d163a3848bdcea69",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "Verilog/source/SPI_Slave.v"
+   ],
+   "top": "SPI_Slave",
+   "parameters": {
+    "SPI_MODE": 0
+   },
+   "shell": "shells/spi_slave_nandland.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "SCK is a clock of its own here, clk only has to be faster than a byte",
+   "clocks": 2,
+   "edges": "posedge clk, posedge SCK, asynchronous select",
+   "pins": {
+    "sck": "ui_in[0]",
+    "mosi": "ui_in[1]",
+    "cs_n": "ui_in[2]",
+    "miso": "uio[0]"
+   },
+   "test_bench": {
+    "kind": "systemverilog",
+    "files": [
+     "Verilog/sim/SPI_Slave_TB.sv"
+    ],
+    "how": "Not run yet. Compile with the core and run. It prints values and does not check them."
+   },
+   "notes": "Awkward: two clocks, select as an asynchronous reset that loads data, and a high impedance value inside the core.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "uart_rx_ben_marshall",
+   "protocol": "UART",
+   "role": "receive",
+   "repository": "https://github.com/ben-marshall/uart",
+   "commit": "5fd2db850a41b65aa34f3a31c663fc8704c7abd8",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/uart_rx.v"
+   ],
+   "top": "uart_rx",
+   "parameters": {
+    "BIT_RATE": 9600,
+    "CLK_HZ": 1000000,
+    "PAYLOAD_BITS": 8,
+    "STOP_BITS": 1
+   },
+   "shell": "shells/uart_rx_ben_marshall.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "9,600 baud, 8N1",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "rxd": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "test/tb_rx.v"
+    ],
+    "how": "Not run yet. make rx in the top folder builds it with iverilog. It counts passes and failures and prints them."
+   },
+   "notes": "The bit counter counts one clock more than the number it works out: 105 clocks for 104. Harmless at 9,600 baud, 3.5 % slow at 115,200 baud with this clock. Valid is a pulse with no backpressure.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "uart_tx_ben_marshall",
+   "protocol": "UART",
+   "role": "transmit",
+   "repository": "https://github.com/ben-marshall/uart",
+   "commit": "5fd2db850a41b65aa34f3a31c663fc8704c7abd8",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/uart_tx.v"
+   ],
+   "top": "uart_tx",
+   "parameters": {
+    "BIT_RATE": 9600,
+    "CLK_HZ": 1000000,
+    "PAYLOAD_BITS": 8,
+    "STOP_BITS": 1
+   },
+   "shell": "shells/uart_tx_ben_marshall.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "9,600 baud, 8N1",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "txd": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "test/tb_tx.v"
+    ],
+    "how": "Not run yet. make tx in the top folder builds it with iverilog. It makes a wave file and checks nothing."
+   },
+   "notes": "Same bit counter as uart_rx_ben_marshall.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "uart_rx_wangxuan",
+   "protocol": "UART",
+   "role": "receive",
+   "repository": "https://github.com/WangXuan95/FPGA-UART",
+   "commit": "8feacde6d15cd01049cf08cc3bd0201382a39e6c",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "RTL/uart_rx.v"
+   ],
+   "top": "uart_rx",
+   "parameters": {
+    "CLK_FREQ": 1000000,
+    "BAUD_RATE": 9600,
+    "PARITY": "NONE",
+    "FIFO_EA": 0
+   },
+   "shell": "shells/uart_rx_wangxuan.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "9,600 baud, 8N1",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "rxd": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "SIM/tb_uart.v"
+    ],
+    "how": "Not run yet. Compile with RTL/uart_rx.v and RTL/uart_tx.v and run. It compares what it receives with what it sent."
+   },
+   "notes": "Asynchronous active-low reset. 32 bit counters and a table of fractional bit lengths.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "uart_tx_wangxuan",
+   "protocol": "UART",
+   "role": "transmit",
+   "repository": "https://github.com/WangXuan95/FPGA-UART",
+   "commit": "8feacde6d15cd01049cf08cc3bd0201382a39e6c",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "RTL/uart_tx.v"
+   ],
+   "top": "uart_tx",
+   "parameters": {
+    "CLK_FREQ": 1000000,
+    "BAUD_RATE": 9600,
+    "PARITY": "NONE",
+    "STOP_BITS": 1,
+    "BYTE_WIDTH": 1,
+    "FIFO_EA": 0
+   },
+   "shell": "shells/uart_tx_wangxuan.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "9,600 baud, 8N1",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "txd": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "SIM/tb_uart.v"
+    ],
+    "how": "Not run yet. The same bench as uart_rx_wangxuan."
+   },
+   "notes": "Asynchronous active-low reset. 32 bit counter.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "rxuartlite_zipcpu",
+   "protocol": "UART",
+   "role": "receive",
+   "repository": "https://github.com/ZipCPU/wbuart32",
+   "commit": "f43a6b83c3a70fb2ac0696a45c5545b233fb860b",
+   "licence": "GPL-3.0-or-later",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/rxuartlite.v"
+   ],
+   "top": "rxuartlite",
+   "parameters": {
+    "TIMER_BITS": 5,
+    "CLOCKS_PER_BAUD": 16
+   },
+   "shell": "shells/rxuartlite_zipcpu.v",
+   "virtual_clock_hz": 1843200,
+   "speed": "115,200 baud, 8N1",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "rxd": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "formal",
+    "files": [
+     "bench/formal/rxuartlite.sby"
+    ],
+    "how": "Not run yet. SymbiYosys proof of the core itself."
+   },
+   "notes": "Has its own three flip-flop synchroniser. Write strobe with no backpressure.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "txuartlite_zipcpu",
+   "protocol": "UART",
+   "role": "transmit",
+   "repository": "https://github.com/ZipCPU/wbuart32",
+   "commit": "f43a6b83c3a70fb2ac0696a45c5545b233fb860b",
+   "licence": "GPL-3.0-or-later",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/txuartlite.v"
+   ],
+   "top": "txuartlite",
+   "parameters": {
+    "TIMING_BITS": 5,
+    "CLOCKS_PER_BAUD": 8
+   },
+   "shell": "shells/txuartlite_zipcpu.v",
+   "virtual_clock_hz": 921600,
+   "speed": "115,200 baud, 8N1",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "txd": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "formal",
+    "files": [
+     "bench/formal/txuartlite.sby"
+    ],
+    "how": "Not run yet. SymbiYosys proof of the core itself."
+   },
+   "notes": "",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "uart8_hell03end",
+   "protocol": "UART",
+   "role": "transmit and receive",
+   "repository": "https://github.com/hell03end/verilog-uart",
+   "commit": "cad12f92f848973e8f63c95fe7a9af0601b8773b",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "uart/Uart8.v",
+    "uart/Uart8Receiver.v",
+    "uart/Uart8Transmitter.v",
+    "uart/BaudRateGenerator.v"
+   ],
+   "top": "Uart8",
+   "parameters": {
+    "CLOCK_RATE": 1228800,
+    "BAUD_RATE": 1200
+   },
+   "shell": "shells/uart8_hell03end.v",
+   "virtual_clock_hz": 1228800,
+   "speed": "1,200 baud, 8N1",
+   "clocks": 3,
+   "edges": "posedge clk, posedge of two clocks made with registers",
+   "pins": {
+    "rxd": "ui_in[0]",
+    "txd": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "testbench/Uart8Transmitter_tb.v"
+    ],
+    "how": "Not run yet. Only the transmitter has a bench, the other bench files are empty."
+   },
+   "notes": "Awkward: two clocks derived in logic, no reset, blocking and non-blocking writes to the same registers in the receiver, state codes held in registers. The dividers count one clock too many, so the speed error grows with the baud rate.",
+   "status": "not checked yet: Yosys",
+   "includes": [
+    "uart/UartStates.vh"
+   ],
+   "include_dirs": [
+    "uart"
+   ],
+   "language": "sv"
+  },
+  {
+   "name": "spi_module_janschiefer",
+   "protocol": "SPI",
+   "role": "controller",
+   "repository": "https://github.com/janschiefer/verilog_spi",
+   "commit": "b7ecd170f107e060fb57e267755bde7228b71fe9",
+   "licence": "LGPL-2.1-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "spi_module.v",
+    "pos_edge_det.v",
+    "neg_edge_det.v",
+    "clock_divider.v"
+   ],
+   "top": "spi_module",
+   "parameters": {
+    "CPOL": 0,
+    "CPHA": 0,
+    "INVERT_DATA_ORDER": 0,
+    "SPI_MASTER": 1,
+    "SPI_WORD_LEN": 8,
+    "clock_divider DIV_N": 2
+   },
+   "shell": "shells/spi_module_janschiefer.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "500 kHz SCK, mode 0",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "sck": "uo_out[0]",
+    "mosi": "uo_out[1]",
+    "cs_n": "uo_out[2]",
+    "miso": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "testbench.v"
+    ],
+    "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
+   },
+   "notes": "Needs a running SCK as an input. Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "spireg_opensatellite",
+   "protocol": "SPI",
+   "role": "target with registers",
+   "repository": "https://github.com/opensatellite/spireg",
+   "commit": "09fb5874f60c206df6ca7b093db1e804fcf159c4",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/spireg.v"
+   ],
+   "top": "spireg",
+   "parameters": {
+    "ADDR_W": 6,
+    "REG_W": 8
+   },
+   "shell": "shells/spireg_opensatellite.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "250 kHz SCK, mode 0",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "sck": "ui_in[0]",
+    "mosi": "ui_in[1]",
+    "cs_n": "ui_in[2]",
+    "miso": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "sim/spireg_tb.v"
+    ],
+    "how": "Not run yet. Compile with rtl/spireg.v and rtl/spireg_example.v. It prints values and does not check them."
+   },
+   "notes": "Samples SCK with three flip-flops, so it is a target with one clock. MISO is always driven.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "i2c_master_alexforencich",
+   "protocol": "I2C",
+   "role": "controller",
+   "repository": "https://github.com/alexforencich/verilog-i2c",
+   "commit": "a65be4045e898a52e791c6ee71f8f79a7cd2e129",
+   "licence": "MIT",
+   "licence_file": "COPYING",
+   "sources": [
+    "rtl/i2c_master.v"
+   ],
+   "top": "i2c_master",
+   "parameters": {
+    "prescale (tied input)": 1
+   },
+   "shell": "shells/i2c_master_alexforencich.v",
+   "virtual_clock_hz": 400000,
+   "speed": "about 100 kHz SCL, to be measured",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "scl": "uio[0]",
+    "sda": "uio[1]",
+    "read": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "myhdl",
+    "files": [
+     "tb/test_i2c_master.py",
+     "tb/test_i2c_master.v"
+    ],
+    "how": "Not run yet. In tb: python test_i2c_master.py. Needs MyHDL and its VPI module for Icarus Verilog (myhdl.vpi)."
+   },
+   "notes": "The shell sends one data byte in each message to a fixed address. A larger shell could use the command inputs of the core.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "i2c_master_chance189",
+   "protocol": "I2C",
+   "role": "controller",
+   "repository": "https://github.com/chance189/I2C_Master",
+   "commit": "84cdaab5cfd6e00d594e4273f7b978ca1a0a08a4",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "i2c_master.v"
+   ],
+   "top": "i2c_master",
+   "parameters": {},
+   "shell": null,
+   "virtual_clock_hz": 100000000,
+   "speed": "400 kHz SCL at the 100 MHz the core is written for",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {},
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "i2c_test_bench.v"
+    ],
+    "how": "Not run yet. Compile with i2c_master.v and run."
+   },
+   "notes": "Awkward: SDA and SCL are inout ports, and the shell form has separate in, out and enable signals. An unchanged core with inout pins cannot be wrapped in it, so there is no shell. The compiler could split such pins, Yosys has a pass for it (tribuf). See question 8.",
+   "status": "no shell possible"
+  },
+  {
+   "name": "ws2812_sequence_splinedrive",
+   "protocol": "WS2812",
+   "role": "transmit",
+   "repository": "https://github.com/splinedrive/fpga_neo_pixel",
+   "commit": "97d94be4d6a7136d295de21d3ced33495ba7af47",
+   "licence": "ISC",
+   "licence_file": "LICENSE.md",
+   "sources": [
+    "rtl/ws2812_sequence.v"
+   ],
+   "top": "ws2812_sequence",
+   "parameters": {
+    "SYSTEM_CLOCK_FREQ": 5000000
+   },
+   "shell": "shells/ws2812_sequence_splinedrive.v",
+   "virtual_clock_hz": 5000000,
+   "speed": "800 kbit/s, one LED",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "dout": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "rtl/ws2812_sequence_tb.v"
+    ],
+    "how": "Not run yet. Compile with rtl/ws2812_sequence.v. It makes a wave file and checks nothing."
+   },
+   "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Only 12 slots a clock at this speed.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "i2s_top_tx_matejgomboc",
+   "protocol": "I2S",
+   "role": "transmit, clock from the other side",
+   "repository": "https://github.com/MatejGomboc/Verilog-I2S-Transciever",
+   "commit": "8405c4718b61da3a39d1481cf72bff81beb8bd6d",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "i2s_top_tx.v",
+    "signal_sync.v"
+   ],
+   "top": "i2s_top_tx",
+   "parameters": {
+    "WORD_WIDTH": 8
+   },
+   "shell": "shells/i2s_top_tx_matejgomboc.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "8,000 samples a second, stereo, 8 bit, SCK 128 kHz",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "sck": "ui_in[0]",
+    "ws": "ui_in[1]",
+    "sd": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "test_i2s_top_tx.v"
+    ],
+    "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
+   },
+   "notes": "Asynchronous reset.",
+   "status": "not checked yet: Yosys",
+   "includes": [
+    "bus_cnt_width.v"
+   ],
+   "include_dirs": [
+    "."
+   ]
+  },
+  {
+   "name": "i2s_top_rx_matejgomboc",
+   "protocol": "I2S",
+   "role": "receive, makes the clock",
+   "repository": "https://github.com/MatejGomboc/Verilog-I2S-Transciever",
+   "commit": "8405c4718b61da3a39d1481cf72bff81beb8bd6d",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "i2s_top_rx.v"
+   ],
+   "top": "i2s_top_rx",
+   "parameters": {
+    "WORD_WIDTH": 8
+   },
+   "shell": "shells/i2s_top_rx_matejgomboc.v",
+   "virtual_clock_hz": 256000,
+   "speed": "8,000 samples a second, stereo, 8 bit, SCK 128 kHz",
+   "clocks": 2,
+   "edges": "posedge clk, both edges of a clock made in the shell",
+   "pins": {
+    "sck": "uo_out[0]",
+    "ws": "uo_out[1]",
+    "sd": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "test_i2s_top_rx.v"
+    ],
+    "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
+   },
+   "notes": "Awkward: both clock edges, and the clock itself is an output.",
+   "status": "not checked yet: Yosys",
+   "includes": [
+    "bus_cnt_width.v"
+   ],
+   "include_dirs": [
+    "."
+   ]
+  },
+  {
+   "name": "jtaglet_chrispville",
+   "protocol": "JTAG",
+   "role": "target",
+   "repository": "https://github.com/ChrisPVille/jtaglet",
+   "commit": "6cccf69db06c38cf46e8710358ac99c55cc48ca9",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "jtaglet.v",
+    "jtaglet/jtag_reg.v",
+    "jtaglet/jtag_state_machine.v"
+   ],
+   "top": "jtaglet",
+   "parameters": {
+    "IR_LEN": 4,
+    "USERDATA_LEN": 8,
+    "USEROP_LEN": 8,
+    "ID_PARTVER": 1,
+    "ID_PARTNUM": "0x0A11"
+   },
+   "shell": "shells/jtaglet_chrispville.v",
+   "virtual_clock_hz": "pin",
+   "speed": "TCK up to what the slots allow",
+   "clocks": 1,
+   "edges": "posedge and negedge",
+   "pins": {
+    "tck": "clk",
+    "tms": "ui_in[0]",
+    "tdi": "ui_in[1]",
+    "tdo": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "none",
+    "files": [],
+    "how": "The repository has no test bench for this module."
+   },
+   "notes": "clk is TCK, an edge of a pin. TDO uses the falling edge. Asynchronous reset.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "can_level_bit_wangxuan",
+   "protocol": "CAN",
+   "role": "bit timing",
+   "repository": "https://github.com/WangXuan95/FPGA-CAN",
+   "commit": "49e4413d2cd74747e42d00c2f079e4d8253147b3",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "RTL/can_level_bit.v"
+   ],
+   "top": "can_level_bit",
+   "parameters": {
+    "default_c_PTS": 5,
+    "default_c_PBS1": 2,
+    "default_c_PBS2": 2
+   },
+   "shell": "shells/can_level_bit_wangxuan.v",
+   "virtual_clock_hz": 1250000,
+   "speed": "125 kbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "can_rx": "ui_in[0]",
+    "can_tx": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "SIM/tb_can_top.v"
+    ],
+    "how": "Not run yet. Tests can_top, which contains this module."
+   },
+   "notes": "Asynchronous active-low reset. 17 bit counters for a count of 10.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "can_top_wangxuan",
+   "protocol": "CAN",
+   "role": "controller",
+   "repository": "https://github.com/WangXuan95/FPGA-CAN",
+   "commit": "49e4413d2cd74747e42d00c2f079e4d8253147b3",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "RTL/can_top.v",
+    "RTL/can_level_packet.v",
+    "RTL/can_level_bit.v"
+   ],
+   "top": "can_top",
+   "parameters": {
+    "default_c_PTS": 5,
+    "default_c_PBS1": 2,
+    "default_c_PBS2": 2
+   },
+   "shell": "shells/can_top_wangxuan.v",
+   "virtual_clock_hz": 1250000,
+   "speed": "125 kbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "can_rx": "ui_in[0]",
+    "can_tx": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "SIM/tb_can_top.v"
+    ],
+    "how": "Not run yet. Compile with the three sources and run. It prints the frames that the nodes send and receive."
+   },
+   "notes": "Awkward: a memory of 1024 words of 32 bits and wide registers. Not expected to fit.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "diff_manchester_encoder_alxlcv",
+   "protocol": "differential Manchester",
+   "role": "transmit",
+   "repository": "https://github.com/alxlcv/differential_manchester",
+   "commit": "bf75a6b67a990c48af306f868bec42ab00910042",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/encoder.v",
+    "rtl/brg.v"
+   ],
+   "top": "encoder",
+   "parameters": {
+    "brg COUNTER_WIDTH": 4,
+    "brg div (tied input)": 7
+   },
+   "shell": "shells/diff_manchester_encoder_alxlcv.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "62.5 kbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "txd": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "testbench/differential_manchester_tb.v"
+    ],
+    "how": "Not run yet. Compile with all files in rtl and common. It joins the encoder and the decoder."
+   },
+   "notes": "Asynchronous reset. One byte on the link for each bit.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "diff_manchester_decoder_alxlcv",
+   "protocol": "differential Manchester",
+   "role": "receive",
+   "repository": "https://github.com/alxlcv/differential_manchester",
+   "commit": "bf75a6b67a990c48af306f868bec42ab00910042",
+   "licence": "GPL-3.0-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/decoder.v",
+    "rtl/brg.v"
+   ],
+   "top": "decoder",
+   "parameters": {
+    "brg COUNTER_WIDTH": 4,
+    "brg div (tied input)": 7
+   },
+   "shell": "shells/diff_manchester_decoder_alxlcv.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "62.5 kbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "rxd": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "testbench/differential_manchester_tb.v"
+    ],
+    "how": "Not run yet. The same bench as the encoder."
+   },
+   "notes": "Asynchronous reset. One byte on the link for each bit. A good match for a virtual clock that edges pull into step.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "servo_pwm_ch_ghlhub",
+   "protocol": "servo PWM",
+   "role": "transmit",
+   "repository": "https://github.com/GhlHub/servo_pwm",
+   "commit": "336b4e3f83131d4ae96f756c5ea4dac0646bd368",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "src/servo_pwm_ch.v",
+    "src/servo_pwm_io_pin.v",
+    "tb/OBUFT.v"
+   ],
+   "top": "servo_pwm_ch",
+   "parameters": {},
+   "shell": "shells/servo_pwm_ch_ghlhub.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "0 to 2,040 us every 20 ms",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "pwm": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "systemverilog",
+    "files": [
+     "tb/servo_pwm_tb.sv"
+    ],
+    "how": "Not run yet. Tests the whole AXI peripheral around this module. It checks itself."
+   },
+   "notes": "Awkward: a vendor output buffer inside the core. The pool uses the simulation model of it from the same repository (tb/OBUFT.v), which has a high impedance state.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "quad_decoder_swaathir",
+   "protocol": "quadrature",
+   "role": "receive",
+   "repository": "https://github.com/swaathir0105/quadrature-encoder-fpga",
+   "commit": "32b0827f81817f3bf17b70298458707ec8e1c7cd",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "src/quad_decoder.v"
+   ],
+   "top": "quad_decoder",
+   "parameters": {},
+   "shell": "shells/quad_decoder_swaathir.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "up to 1 million steps a second",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "a": "ui_in[0]",
+    "b": "ui_in[1]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "sim/tb_quad_encoder.v"
+    ],
+    "how": "Not run yet. Tests the top around this module, with its input filters. It checks itself."
+   },
+   "notes": "The core wants filtered inputs. The shell gives it the pins as they are.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "tm1637_alangarf",
+   "protocol": "TM1637",
+   "role": "controller",
+   "repository": "https://github.com/alangarf/tm1637-verilog",
+   "commit": "e5f27e6f475334774aae581b11e17d75e7b63298",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "src/tm1637/tm1637.v"
+   ],
+   "top": "tm1637",
+   "parameters": {},
+   "shell": "shells/tm1637_alangarf.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "about 2.6 kHz clock line, from a fixed wait of 256 clocks",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "clk": "uio[0]",
+    "dio": "uio[1]",
+    "stop": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "src/tm1637/tm1637_tb.v"
+    ],
+    "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
+   },
+   "notes": "Open drain, two wires.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "ir_remote_matthewpoh",
+   "protocol": "infrared NEC",
+   "role": "transmit",
+   "repository": "https://github.com/matthewpoh-ops/ttgf-ir-remote",
+   "commit": "3d07f7c786021c629152b09ce5c33f3676368fc2",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "src/project.v"
+   ],
+   "top": "tt_um_matthewpoh_ir_remote",
+   "parameters": {},
+   "shell": "shells/ir_remote_matthewpoh.v",
+   "virtual_clock_hz": 2000000,
+   "speed": "NEC frame of 108 ms, 38 kHz carrier",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "ir": "uo_out[0]",
+    "busy": "uo_out[1]",
+    "set_address": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "cocotb",
+    "files": [
+     "test/test.py",
+     "test/tb.v"
+    ],
+    "how": "Not run yet. In test: make. Versions are in test/requirements.txt."
+   },
+   "notes": "A whole Tiny Tapeout design. The shell adds the handshake for its button inputs.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "spdif_rx_benpayne",
+   "protocol": "S/PDIF",
+   "role": "receive",
+   "repository": "https://github.com/benpayne/ttihp-spdif-recv",
+   "commit": "35d350231ad804e61580269eb1f80d0119148a95",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "src/spdif_rx.v"
+   ],
+   "top": "spdif_rx",
+   "parameters": {},
+   "shell": "shells/spdif_rx_benpayne.v",
+   "virtual_clock_hz": 25000000,
+   "speed": "48,000 samples a second, stereo",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "spdif": "ui_in[0]"
+   },
+   "test_bench": {
+    "kind": "cocotb",
+    "files": [
+     "test/test.py",
+     "test/spdif_model.py",
+     "test/tb.v"
+    ],
+    "how": "Not run yet. In test: make. Tests the whole design around this module."
+   },
+   "notes": "Awkward: needs many samples in a half bit of 163 ns, so only two slots a clock. Not expected to fit.",
+   "status": "not checked yet: Yosys"
+  },
+  {
+   "name": "simpleuart_picorv32",
+   "protocol": "UART",
+   "role": "transmit and receive",
+   "repository": "https://github.com/YosysHQ/picorv32",
+   "commit": "ef203c2b0a3fb793280f5114941416c425c5b461",
+   "licence": "ISC",
+   "licence_file": "COPYING",
+   "sources": [
+    "picosoc/simpleuart.v"
+   ],
+   "top": "simpleuart",
+   "parameters": {
+    "DEFAULT_DIV": 6
+   },
+   "shell": "shells/simpleuart_picorv32.v",
+   "virtual_clock_hz": 921600,
+   "speed": "115,200 baud, 8N1",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "rxd": "ui_in[0]",
+    "txd": "uo_out[0]"
+   },
+   "test_bench": {
+    "kind": "none",
+    "files": [],
+    "how": "The repository has no test bench for this module."
+   },
+   "notes": "A bus peripheral with 32 bit counters and a 32 bit divider register. The divider cannot be written here, so its value is a constant that the compiler may use.",
+   "status": "not checked yet: Yosys"
   }
  ]
 }

@@ -21,3 +21,6 @@ Each one has the assumption that the shells and checkers use until it is answere
    a free running clock and sample SCK.
 7. **Two clocks in one core (section 7).** Is it the shell or the compiler that turns the second clock into data? Assumed: the
    compiler, the core is instantiated with its real clock pin wired to a pin of the chip.
+8. **Cores with `inout` pins (section 5).** The shell has separate in, out and enable signals. An unchanged core that has `inout`
+   ports cannot be wrapped in it in plain Verilog. Will the compiler split such pins, for example with the `tribuf` pass of Yosys?
+   Assumed: no. Such cores are in the pool with `"shell": null`.

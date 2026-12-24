@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Measure the fetched cores: does each shell build, and what is inside?
 
-    survey.py [NAME ...]     needs iverilog and yosys on the PATH, and fetch.py run first
+    survey.py [--icarus] [NAME ...]     needs iverilog and yosys on the PATH, and fetch.py run first
+
+--icarus runs only the first step, which needs a few MB of memory.
 
 For each core: Icarus Verilog must elaborate the shell, the shell must have exactly the ports of the
 contract, and Yosys counts flip-flops, clock nets with their edges, latches and memory bits after
@@ -43,7 +45,7 @@ def param(cell, name):
     return int(cell["parameters"].get(name, "0"), 2)
 
 
-def survey(core):
+def survey(core, icarus_only=False):
     out = {"name": core["name"]}
     if not core.get("shell"):
         return {**out, "error": "no shell"}
@@ -52,6 +54,8 @@ def survey(core):
     flag = "-g2012" if standard == "sv" else "-g2005-sv"
     code, text = run(["iverilog", flag, "-t", "null", "-s", core["name"], *args])
     out["icarus"] = "ok" if code == 0 else last_error(text)
+    if icarus_only:
+        return out
 
     with tempfile.TemporaryDirectory() as tmp:
         net = Path(tmp) / "net.json"
@@ -106,17 +110,24 @@ def survey(core):
 
 
 def main():
-    pool = [c for c in fetch.load_pool() if not sys.argv[1:] or c["name"] in sys.argv[1:]]
+    names = [a for a in sys.argv[1:] if a != "--icarus"]
+    icarus_only = "--icarus" in sys.argv[1:]
+    pool = [c for c in fetch.load_pool() if not names or c["name"] in names]
     rows = []
     for core in pool:
-        row = survey(core)
+        row = survey(core, icarus_only)
         rows.append(row)
+        if icarus_only and "error" not in row:
+            print(f"{row['name']:32} icarus={row['icarus']}", flush=True)
+            continue
         if "error" in row:
             print(f"{row['name']:32} ERROR {row['error']}", flush=True)
             continue
         print(f"{row['name']:32} icarus={row['icarus']} ports={'ok' if row['ports_ok'] else row['ports_diff']} "
               f"ff={row['flip_flops']} latch={row['latches']} mem={row['memory_bits']} "
               f"clocks={row['clocks']} async={row['async_resets']} {row.get('black_boxes', '')}", flush=True)
+    if icarus_only:
+        return
     fetch.BUILD.mkdir(exist_ok=True)
     (fetch.BUILD / "survey.json").write_text(json.dumps(rows, indent=1) + "\n")
 
