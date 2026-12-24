@@ -3,7 +3,7 @@
 The left side is the source Verilog, read by Yosys with no other change than cutting its flip-flops.
 The right side is the chip's own datapath, src/exec.v, once per program word, with the word as a constant.
 For every reachable state, every input and every content of the unused bits, the two must agree on the next
-state, the pins at the commit, and the bytes moved on the links. "Reachable" means the facts listed in the
+state, the pins at the commit, and the bytes moved on the links. Every pass commits once, in the same word. "Reachable" means the facts listed in the
 report, and those are proved here as well: they hold after reset, and one clock keeps them.
 
 Yosys builds the miter and its SAT solver answers. None of the compiler's own logic code is used.
@@ -42,8 +42,25 @@ def cut_source(files, top, params, d):
     return where, len(q), ports
 
 
-def chain(words, d):
-    """The program as hardware: one copy of the chip's datapath per word."""
+def loaded_right(r):
+    """What the host loads against what is proved: the words at each page's address, and the starting state. Returns a list of faults."""
+    p, bad, top = r.p, [], 0
+    img_bit = lambda a: r.image[a >> 3] >> (a & 7) & 1
+    for v, (at, words, _) in r.parts.items():
+        if at != top: bad.append(f'page {v} starts at {at}, not at {top}')
+        if [w.encode() for w in r.words[at:at + len(words)]] != [w.encode() for w in words]: bad.append(f'the words loaded at {at} are not those of page {v}')
+        top = at + len(words)
+    if len(r.words) != top or top > 256: bad.append(f'{len(r.words)} words loaded, {top} proved')
+    for q, a in r.L.addr.items():
+        if img_bit(a) != p.init[q] ^ r.L.inv[q]: bad.append(f'{p.d.name.get(q)} does not start in its reset state')
+    if None in r.parts: start = r.parts[None][0]
+    else: start = r.parts[sum(p.init[b] << i for i, b in enumerate(p.d.regs[r.reg]))][0]
+    if r.image[isa.PAGE] != start: bad.append(f'the first pass starts at {r.image[isa.PAGE]}, not at {start}')
+    return bad
+
+
+def chain(words, d, commit):
+    """The program as hardware: one copy of the chip's datapath per word. commit: the word that must copy the pins, and no other."""
     v = []
     for k, w in enumerate(words):
         v.append(f"""module word_{k}(input [183:0] st, input [6:0] fl, input c, input [31:0] si, so,
@@ -68,9 +85,10 @@ endmodule""")
   assign pd[{k + 1}] = pu[{k}] ? so_n[{k}][31:24] : pd[{k}];
   assign po_seen[{k + 1}] = po_seen[{k}] | po[{k}], pu_seen[{k + 1}] = pu_seen[{k}] | pu[{k}];
   assign dbl[{k + 1}] = dbl[{k}] | (po_seen[{k}] & po[{k}]) | (pu_seen[{k}] & pu[{k}]);""")
+    # The next pass is fetched while the last word but one runs, so the page byte must not change in the last word.
     v.append(f"""  assign m1 = {{so[{n}], 8'd0, 8'd0, c[{n}], 7'd0, 8'd0, st[{n}], fl[{n}], 1'b1}};
   assign pins = pn[{n}], pop = po_seen[{n}], push = pu_seen[{n}], push_data = pd[{n}], twice = dbl[{n}];
-  assign shape_ok = (la == {n}'d{1 << (n - 1)});
+  assign shape_ok = (la == {n}'d{1 << (n - 1)}) && (cm == {n}'d{1 << commit}) && (st[{n - 1}][7:0] == st[{n}][7:0]);
 endmodule""")
     open(d + '/chain.v', 'w').write('\n'.join(v))
 
@@ -145,13 +163,16 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
 """, d, 'facts', 2)
     if not ok: raise RuntimeError(f'the facts are not proved, see {d}/facts.log\n{log[-800:]}')
 
+    wrong = loaded_right(r)
+    if wrong: raise RuntimeError(f'the loaded program is not the proved one: {wrong}')
+
     # ---- every page
     img_bit = lambda a: r.image[a >> 3] >> (a & 7) & 1
     addr = {v: at for v, (at, _, _) in r.parts.items()}
     cells = 0
     for v, (at, words, q) in r.parts.items():
         name = 'program' if v is None else f'page{v}'
-        chain(words, d)
+        chain(words, d, r.s.commit)
         m0 = [f'free[{a}]' for a in range(256)]
         m0[0] = "1'b1"
         fixed = list(r.fixed) + unit_padding(r)     # bits that must stay as in the image

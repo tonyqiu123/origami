@@ -62,6 +62,8 @@ module sheet_fetch (
         if (past && $past(dut.first)) assert (dut.pin_s == $past(pins) && x_v);
         if (past && !$past(dut.irv)) assert (dut.st == $past(dut.st) && dut.flags == $past(dut.flags) && dut.so == $past(dut.so));
         assert (!(commit | pop | push) | dut.irv);
+        // the fetch and the datapath, which the program proof uses, agree on what the end mark is
+        assert (dut.last_unused == (dut.ir[22:15] == 8'hF8));
         // needed for the induction
         if (d_v) assert (rd && ra == d_a);
         if (d_v) assert (dut.pc == d_a + 8'd1);
