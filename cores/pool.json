@@ -275,7 +275,7 @@
     "how": "Not run yet. Compile with the core and run. It prints values and does not check them."
    },
    "notes": "Awkward: two clocks, select as an asynchronous reset that loads data, and a high impedance value inside the core. MISO changes on the rising edge, which is the sampling edge in mode 0, and the first bit is sent twice. A controller that samples on the edge reads 0x96 as 0xCB. It needs a controller that samples later.",
-   "status": "receives right, but fails its simulation on MISO. Yosys not run yet"
+   "status": "receives right, but fails its simulation on MISO. Yosys not run yet. Needs two-clock support in the compiler (clk and SCK)"
   },
   {
    "name": "uart_rx_ben_marshall",
@@ -527,7 +527,7 @@
     "how": "Not run yet. Only the transmitter has a bench, the other bench files are empty."
    },
    "notes": "Awkward: two clocks derived in logic, no reset, blocking and non-blocking writes to the same registers in the receiver, state codes held in registers. The dividers count one clock too many, and a count that is a power of two is cut to 0, so the clock has to be chosen with care: at 1,228,800 Hz the core does not work. The receiver takes each bit about 32 sixteenths of a bit after the start edge and later, so at the end of the bit and not in its middle, and its clock is never faster than the nominal one. 8 of 13 bytes were received wrong, for example 0x4F as 0xA7. The transmitter does not drive the line high in its stop state, so the top data bit stays there in place of the stop bit: only the 3 of 13 bytes with that bit set got through.",
-   "status": "fails its simulation in both directions. Yosys not run yet",
+   "status": "fails its simulation in both directions. Yosys not run yet. Needs two-clock support in the compiler (clocks made with registers)",
    "includes": [
     "uart/UartStates.vh"
    ],
@@ -790,7 +790,7 @@
     "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
    },
    "notes": "Awkward: both clock edges, and the clock itself is an output.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet",
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet. Needs two-clock support in the compiler (both edges of a second clock)",
    "includes": [
     "bus_cnt_width.v"
    ],
@@ -836,7 +836,7 @@
     "how": "The repository has no test bench for this module."
    },
    "notes": "clk is TCK, an edge of a pin. TDO uses the falling edge. Asynchronous reset.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet. Needs two-clock support in the compiler (both edges of TCK)"
   },
   {
    "name": "can_level_bit_wangxuan",
