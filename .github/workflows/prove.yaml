@@ -42,6 +42,26 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: 'program-${{ matrix.core }}', path: programs/build/*.json }
 
+  on_chip:
+    needs: program
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: pip install -r test/requirements.txt
+      - uses: actions/download-artifact@v7
+        with: { name: 'program-${{ matrix.core }}', path: programs/build }
+      - run: python cores/fetch.py ${{ matrix.core }}
+      - name: The program on the chip's RTL, against the protocol checkers
+        run: python test/pool/run.py ${{ matrix.core }}
+
   upstream_make:
     runs-on: ubuntu-26.04
     steps:

@@ -2,6 +2,7 @@
 and know nothing about the chip: python test/pool/run.py [NAME ...]
 
 Build the programs first: python programs/build.py
+PROGRAMS=<folder> takes them from another folder.
 """
 import json
 import os
@@ -14,6 +15,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, 'cores')]
 from origami.wrap import shell_wrapper
 
 CLOCK_HZ = 60_000_000
+PROGRAMS = os.environ.get('PROGRAMS', os.path.join(ROOT, 'programs', 'build'))
 CHIP = [os.path.join(ROOT, 'src', f) for f in ('slot.v', 'sheet.v', 'exec.v', 'link.v', 'mem.v')] + \
        [os.path.join(ROOT, 'test', 'sram_model', f) for f in ('RM_IHPSG13_1P_256x64_c2_bm_bist.v', 'RM_IHPSG13_1P_core_behavioral_bm_bist.v')]
 
@@ -24,7 +26,7 @@ class TooSlow(Exception): pass
 def run(core, extra):
     from cocotb_tools.runner import get_runner
     name = core['name']
-    j = json.load(open(os.path.join(ROOT, 'programs', 'build', name + '.json')))
+    j = json.load(open(os.path.join(PROGRAMS, name + '.json')))
     if j['most_hz'] < core['virtual_clock_hz']:
         raise TooSlow(f"{j['longest_pass']} words a pass allow {j['most_hz']} Hz, the core needs {core['virtual_clock_hz']} Hz")
     build = os.path.join(HERE, 'build', name); os.makedirs(build, exist_ok=True)

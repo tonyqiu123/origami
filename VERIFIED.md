@@ -23,20 +23,25 @@ Tables were mapped by the Python mapper and `origami/resub.py`, without ABC.
 |---|---|---|---|---|---|
 | uart_alexforencich, both directions | 29 | 29 | 2,068,965 Hz | 921,600 Hz | passes |
 | i2c_slave_alexforencich, 8 pages | 31 | 205 | 1,935,483 Hz | 1,200,000 Hz | passes |
-| spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz | **fails the bench**, see below |
+| spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz | passes, see below |
 
 Programs: `python programs/build.py --no-prove --no-abc`. Chip column: `python test/pool/run.py` (RTL in Icarus Verilog, one sheet, bytes put
 straight into the links, benches of `cores/bench`). It starts with the pins at the program's starting levels, so it does not cover the time from
 chip reset to the first commit (SPEC.md section 5).
 
-SPI failure: all 14 bytes are right in both directions, but the bench also sees one select of 0.56 us with no clock edge right after reset. The
-source has the same state in reset, where its bench does not look. Open: whether that select is allowed.
+The SPI controller first failed its bench: one select of 0.56 us with no clock edge right after reset. That was settled from the flash data
+sheet as allowed (checkers/DISPUTES.md, 1), the bench now accepts exactly that case, and the unchanged program passes.
+
+**Planted faults, partly run.** One random bit of the SPI program flipped, four trials: the bench caught three. The fourth (word 14, table 44
+to 54) passed the bench. Open: whether it changes anything that can happen, or the bench misses it. The same trials on the UART were stopped
+before they finished.
 
 | Test | Result | How |
 |---|---|---|
 | `exec.v` against the Python model | 30,000 random words, 0 differences | `python test/lockstep/run.py 30000 3` |
 | Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
 | Whole chip, the UART program loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | `make -B COCOTB_TEST_MODULES=test_uart PROGRAM=<repo>/programs/build/uart_alexforencich.json` in test/ |
+| The upstream benches of uart_rx and uart_tx on the original source, as a baseline | pass, 2 tests each | `python test/upstream/run_uart.py --source` |
 
 ## Estimates before the compiler
 

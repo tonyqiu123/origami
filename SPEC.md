@@ -155,7 +155,8 @@ Every constant form keeps the bit slot free. B[4:3] = 3 of op 11 is reserved and
 `bget` and `bput` were added after compiling started: by a text search of the sources (approximate), 12 of the 30
 cores in the pool read a bit of a register by index and 6 write one. Without `bget` a read of one bit in eight takes up to 7 tables.
 
-**Pages without a table.** The next pass starts at the address in byte 1. So the compiler can store a state machine's state as the
+**Pages without a table.** The next pass starts at the address in byte 1. It is read while the last word but one of
+the pass runs, so the last word must not change byte 1. So the compiler can store a state machine's state as the
 address of the code for that state. Going to another state is one constant load.
 
 The set will be tuned by compiling a pool of open-source cores, then frozen with the RTL (section 11).

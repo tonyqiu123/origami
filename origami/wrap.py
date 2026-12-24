@@ -4,6 +4,10 @@ A test bench written for the core then runs on the chip without a change. Inside
 program memory, loaded with the compiled program at time 0. In every period of the core's clock it runs one pass.
 The pass starts shortly before the clock edge, so that inputs are sampled where the core would sample them.
 For this to look the same from outside, no output may depend on an input in the same clock. That is checked here.
+
+What `wrapper` does not show: speed, because the chip clock here is far faster than the real one so that a pass fits into any
+bench clock; and the time from chip reset to the first commit, because the pins start at the program's starting levels.
+`shell_wrapper` below runs at the real clock rate.
 """
 from . import isa
 
