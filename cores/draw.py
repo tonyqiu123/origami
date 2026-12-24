@@ -8,17 +8,33 @@ Order of events, so that nobody can steer the result:
   1. The rules in this file are committed.
   2. `list` runs once. The list and its SHA-256 are committed. It has every repository that the search found, with the reason if a
      rule leaves it out. Nothing is chosen yet.
-  3. The seed is announced. It must be a public number that nobody knew at step 2.
-  4. `draw` runs. The order is the SHA-256 of "seed:repository id", smallest first. Anyone can repeat it.
+  3. The RTL and the compiler are frozen, both of them, and their commit is written down in draws/ and committed.
+  4. The seed is one round of a public randomness beacon. Which beacon, the number of the round and its time are written down in
+     draws/ and committed before that round exists. So the seed is not known to anyone at step 3.
+  5. After that round `draw` runs with its value. The order is the SHA-256 of "seed:repository id", smallest first. Anyone can
+     repeat it.
 
 Search: every word of WORDS in the name or description of a repository, with the main language LANGUAGE, not a fork, created before
 CUTOFF. All results count, not only the first pages. Stars, age and quality do not matter.
 Repository rules: a licence of LICENCES as GitHub detects it, at most MAX_KB, not in pool.json (those were picked by hand), and not an
 entry to the competition that this chip is made for, as far as its name or description says so (EXCLUDE).
-Core rules: the state of the repository is its last commit before CUTOFF. A module counts if its name has the word that found the
-repository, it has ports, and it is no test bench. If one such module uses another, only the outer one counts. If several are left, the
+Core rules: the state of the repository is its last commit before CUTOFF. A module counts if its name has a mark of the word that found
+the repository, it has ports, and it is no test bench. Names are compared by whole parts, so "ir" is in ir_decoder and not in first or
+direct. If one such module uses another, only the outer one counts. A piece of a core (PIECES) does not count. If several are left, the
 seed gives the order, and the first one that elaborates in Icarus Verilog is taken. One core for each repository.
-Every repository and every module that was looked at is in the log with the reason why it was left out.
+Every repository that was reached and every module that was tried is in the log with the reason why it was left out.
+
+What these rules leave out, so the result says nothing about it:
+  - Repositories whose main language on GitHub is SystemVerilog or VHDL, or anything else but Verilog.
+  - Repositories with no licence that GitHub detects, and those with a licence that is not in LICENCES.
+  - Repositories that do not say the protocol in their name or description, and modules that do not say it in their name. A mark at
+    the end of a longer part, as in simpleuart, is missed too.
+  - Servo, PWM, quadrature encoders, plain LEDs and ultrasonic distance sensors. They are pulses and levels, not communication
+    protocols, and they are easy. A good result with them would say little.
+
+The result has the search words of every core that was drawn: "words" found the repository, "fits" are those whose marks are in the
+name of the module. "by_word" counts the cores by "fits". The list has the number of repositories for every word. So the result can be
+given for each protocol, a total alone hides which ones failed.
 
 Speed, size on the chip, number of clocks and inout ports are no reason to leave a core out. The result says what is known of them.
 Nothing that is downloaded is run. Icarus Verilog only elaborates it (-t null).
@@ -46,7 +62,7 @@ HERE = Path(__file__).resolve().parent
 DRAWS = HERE / "draws"
 API = "https://api.github.com"
 
-# The rules. A change after step 2 makes the list invalid, `draw` checks that.
+# The rules. A change after step 2 of the order above makes the list invalid, `draw` checks that.
 LANGUAGE = "Verilog"
 CUTOFF = "2026-12-01"
 MAX_KB = 20_000                 # size of the repository as GitHub gives it
@@ -55,26 +71,53 @@ LICENCES = [
     "MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "CC0-1.0", "Unlicense", "Zlib", "BSL-1.0", "MPL-2.0",
     "GPL-2.0", "GPL-3.0", "LGPL-2.1", "LGPL-3.0", "AGPL-3.0", "CERN-OHL-P-2.0", "CERN-OHL-W-2.0", "CERN-OHL-S-2.0",
 ]
-# search word: what the name of a module must have (lower case, any of them)
+# Search word: the marks of its protocol, one of them has to be in the name of a module. See fits() for how they are compared.
 WORDS = {
-    "uart": ["uart"], "rs232": ["rs232", "uart"], "rs485": ["rs485", "uart"], "spi": ["spi"], "i2c": ["i2c", "iic"],
-    "smbus": ["smb", "i2c"],
-    "i2s": ["i2s"], "spdif": ["spdif"], "can bus": ["can"], "lin bus": ["lin"],
-    "1-wire": ["wire", "owm", "w1"], "onewire": ["wire", "owm", "w1"],
-    "ps2": ["ps2", "kbd", "keyboard", "mouse"], "usb": ["usb"], "10base-t": ["eth", "mac", "tx", "manchester"], "manchester": ["manch"],
-    "mdio": ["mdio", "smi"], "jtag": ["jtag", "tap"], "swd": ["swd"], "ws2812": ["ws28", "neopixel", "led"], "midi": ["midi"],
-    "dmx512": ["dmx"], "infrared": ["ir", "nec", "rc5"], "hdlc": ["hdlc"], "modbus": ["modbus"], "quadrature": ["quad", "enc"],
-    "servo": ["servo", "pwm"], "dht11": ["dht"], "hc-sr04": ["sr04", "ultra", "sonic"], "wiegand": ["wiegand"], "sent protocol": ["sent"],
+    "uart": ["uart"],
+    "rs232": ["rs232", "uart"],
+    "rs485": ["rs485", "uart"],
+    "spi": ["spi", "spimaster", "spislave"],
+    "i2c": ["i2c", "iic"],
+    "smbus": ["smbus", "smb", "i2c"],
+    "i2s": ["i2s"],
+    "spdif": ["spdif"],
+    "can bus": ["can", "canfd", "canbus"],
+    "lin bus": ["lin", "linbus"],
+    "1-wire": ["onewire", "one_wire", "1wire", "owm", "w1", "ds18b20"],
+    "onewire": ["onewire", "one_wire", "1wire", "owm", "w1", "ds18b20"],
+    "ps2": ["ps2"],
+    "usb": ["usb"],
+    "10base-t": ["10base", "tenbase", "manch", "ethernet", "eth"],
+    "manchester": ["manch"],
+    "mdio": ["mdio", "smi"],
+    "jtag": ["jtag", "tap"],
+    "swd": ["swd"],
+    "ws2812": ["ws28", "neopixel"],
+    "midi": ["midi"],
+    "dmx512": ["dmx"],
+    "infrared": ["infrared", "ir", "irda", "nec", "rc5"],
+    "hdlc": ["hdlc"],
+    "modbus": ["modbus"],
+    "dht11": ["dht"],
+    "wiegand": ["wiegand"],
+    "sent protocol": ["sent"],
 }
+# Marks that say enough on their own: a part of the name may go on after them, as in uartlite or manchester. No other mark may do that.
+SAFE = [
+    "uart", "rs232", "rs485", "i2c", "smbus", "spdif", "canbus", "linbus", "onewire", "ds18b20", "usb", "10base", "tenbase", "manch",
+    "mdio", "jtag", "swd", "ws28", "neopixel", "infrared", "hdlc", "modbus", "wiegand",
+]
+# A module with one of these parts in its name is a piece of a core and too easy to count, such as uart_baud_gen.
+PIECES = ["baud", "baudrate", "prescaler", "divider", "clkdiv", "crc", "parity", "debounce", "debouncer"]
 EXCLUDE = ["jane street", "janestreet", "jane-street", "jane_street", "protocol emulator", "protocol-emulator"]
 BENCH = re.compile(r"(^|[/_.\-])(tb|tbs|test|tests|testbench|testbenches|bench|sim|simulation|verif|formal)([/_.\-]|$)", re.I)
 
 COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*|\"(?:[^\"\\\n]|\\.)*\"", re.S)
-MODULE = re.compile(r"^[ \t]*(?:\(\*.*?\*\)\s*)?module\s+(\w+)(.*?)^[ \t]*endmodule\b", re.S | re.M)
+MODULE = re.compile(r"\bmodule\s+(\w+)(.*?)\bendmodule\b", re.S)       # used after COMMENTS are taken out
 
 
 def rules_hash():
-    rules = [LANGUAGE, CUTOFF, MAX_KB, MAX_SOURCE, LICENCES, WORDS, EXCLUDE, BENCH.pattern]
+    rules = [LANGUAGE, CUTOFF, MAX_KB, MAX_SOURCE, LICENCES, WORDS, SAFE, PIECES, EXCLUDE, BENCH.pattern]
     return hashlib.sha256(json.dumps(rules).encode()).hexdigest()
 
 
@@ -140,6 +183,12 @@ def repository_reason(item, by_hand):
     return None
 
 
+def tally(entries, word):
+    """How many repositories a word found, and how many of them may be drawn. A repository can count for several words."""
+    mine = [e for e in entries if word in e["words"]]
+    return {"found": len(mine), "may_be_drawn": sum(e["left_out"] is None for e in mine)}
+
+
 def make_list():
     path = DRAWS / "candidates.json"
     if path.exists():
@@ -155,7 +204,7 @@ def make_list():
                 "size_kb": item["size"], "left_out": repository_reason(item, by_hand)})
             entry["words"].append(word)
     out = {"about": "Made by draw.py list, before the seed was known.", "date": str(datetime.date.today()), "rules": rules_hash(),
-           "repositories": sorted(found.values(), key=lambda e: e["id"])}
+           "words": {word: tally(found.values(), word) for word in WORDS}, "repositories": sorted(found.values(), key=lambda e: e["id"])}
     DRAWS.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     good = sum(e["left_out"] is None for e in out["repositories"])
@@ -168,6 +217,32 @@ def make_list():
 def order(seed, items, key):
     """The lot: sorted by SHA-256 of "seed:key"."""
     return sorted(items, key=lambda item: hashlib.sha256(f"{seed}:{key(item)}".encode()).hexdigest())
+
+
+def readings(name):
+    """The parts of a module name in small letters. It is cut at every character that is no letter, at digits and at changes of case.
+
+    A run of capitals can end in two ways: SPIMaster is SPI + Master, SPIslave is SPI + slave. So there are two readings.
+    """
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name)
+    cuts = (r"(?<=[A-Z])(?=[A-Z][a-z])", r"(?<=[A-Z][A-Z])(?=[a-z])")
+    return [[part.lower() for part in re.findall(r"[A-Za-z]+|\d+", re.sub(cut, "_", name))] for cut in cuts]
+
+
+def fits(name, marks):
+    """True if one of the marks is in the name: as a whole part, or as whole parts in a row (i2s is i + 2 + s).
+
+    A mark of SAFE only has to begin a part. It does not count in the middle of one: quartus, passwd and statusbit have no protocol.
+    """
+    small = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower()
+    for mark in marks:
+        before = r"(?<!\d)" if mark[0].isdigit() else r"(?<![a-z])"
+        if mark in SAFE and re.search(before + re.escape(mark), small):
+            return True
+        want = re.findall(r"[a-z]+|\d+", mark)
+        if any(parts[n:n + len(want)] == want for parts in readings(name) for n in range(len(parts))):
+            return True
+    return False
 
 
 def modules_of(root, files):
@@ -246,11 +321,11 @@ def draw_from(seed, entry, log):
     sources = [p for p in paths if p.endswith((".v", ".sv")) and not BENCH.search(p)]
     folders = sorted({str(Path(p).parent) for p in paths if p.endswith((".vh", ".svh", ".h", ".v"))})
     modules = modules_of(root, sources)
-    marks = {mark for word in entry["words"] for mark in WORDS[word]}
+    marks = sorted({mark for word in entry["words"] for mark in WORDS[word]})
     fitting = {}
     for name, places in modules.items():
         for path, text in places:
-            if any(mark in name.lower() for mark in marks) and has_ports(text) and not BENCH.search(name) \
+            if fits(name, marks) and has_ports(text) and not BENCH.search(name) \
                     and not re.search(r"\$(finish|stop|dumpfile)\b", text):
                 fitting[name] = path
     inner = {used for name in fitting for _, text in modules[name] for used in uses(text, set(fitting)) if used != name}
@@ -258,25 +333,29 @@ def draw_from(seed, entry, log):
     if not outer:
         return log(f"no module of a protocol among {len(modules)}")
     for name in outer:
+        if fits(name, PIECES):
+            log(f"module {name}: a piece of a core, by its name")
+            continue
         files, reason = closure(name, modules, str(Path(fitting[name]).parent))
         if files and sum((root / f).stat().st_size for f in files) > MAX_SOURCE:
             reason = f"more than {MAX_SOURCE} bytes of source"
         reason = reason or elaborate(root, files, folders, name)
         if reason:
-            log(f"module {name}: {reason}", again=True)
+            log(f"module {name}: {reason}")
             continue
         core.update(licence=entry["licence"], licence_file=licence_files[0], sources=files)
         fetch.check(core)
         text = " ".join(t for f in files for n in modules for p, t in modules[n] if p == f)
         own = next(t for p, t in modules[name] if p == fitting[name])
         return {
-            "name": f"{name}_{owner_name.split('/')[0]}".lower().replace("-", "_"), "words": entry["words"], **core,
+            "name": f"{name}_{owner_name.split('/')[0]}".lower().replace("-", "_"), "words": entry["words"],
+            "fits": [word for word in entry["words"] if fits(name, WORDS[word])], **core,
             "include_dirs": folders, "top": name, "parameters": {}, "shell": None,
             "inout": bool(re.search(r"\binout\b", own)),
             "clock_edges": sorted(set(re.findall(r"\b(?:pos|neg)edge\s+\w+", text))),
             "notes": "Drawn by lot. The licence is what GitHub detects, it still has to be read.", "status": "elaborates in Icarus Verilog",
         }
-    return log("no module elaborates")
+    return log("no module is left")
 
 
 def make_draw(seed, count):
@@ -296,8 +375,8 @@ def make_draw(seed, count):
         if len(result["cores"]) == count:
             break
 
-        def log(reason, again=False):
-            result["rejected"].append({"place": place, "repository": entry["repository"], "reason": reason})
+        def log(reason):
+            result["rejected"].append({"place": place, "repository": entry["repository"], "words": entry["words"], "reason": reason})
             print(f"{place:4} out   {entry['repository']}: {reason}", flush=True)
 
         try:
@@ -307,6 +386,7 @@ def make_draw(seed, count):
         if core:
             result["cores"].append({"place": place, **core})
             print(f"{place:4} TAKEN {entry['repository']}: {core['top']}", flush=True)
+    result["by_word"] = {word: sum(word in core["fits"] for core in result["cores"]) for word in WORDS}
     out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     print(f"{len(result['cores'])} of {count} cores drawn, {len(result['rejected'])} lines of rejections, in {out.name}")
 
@@ -316,7 +396,7 @@ def main():
     sub = ap.add_subparsers(dest="what", required=True)
     sub.add_parser("list", help="search and write the list of candidates, once")
     draw = sub.add_parser("draw", help="draw cores from the list")
-    draw.add_argument("--seed", required=True, help="the public number, as text")
+    draw.add_argument("--seed", required=True, help="the value of the beacon round, as it is published")
     draw.add_argument("--count", required=True, type=int)
     opts = ap.parse_args()
     if opts.what == "list":
