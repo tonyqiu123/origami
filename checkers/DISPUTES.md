@@ -32,4 +32,5 @@ by another. An empty select anywhere else, or a second one, still fails (`spi.us
 Not covered by this: the time before the program runs. The data sheet (sections 4.1 and 6.5) wants /CS to follow VCC at power-up until
 the voltage is right and tVSL has passed, and names a pull-up resistor for it. A `uo` pin is 0 from chip reset until the first commit
 of its program (SPEC.md section 5), so a real flash should have its select on a `uio` pin with a pull-up. The bench starts after that
-time and does not judge it. All SPI controller shells here have the select on a `uo` pin.
+time and does not judge it. The three SPI controller shells here had the select on a `uo` pin at that time. It is on `uio[0]` now, always
+driven while the program runs, and their headers ask for the pull-up.

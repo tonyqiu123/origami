@@ -246,7 +246,7 @@
    "pins": {
     "sck": "uo_out[0]",
     "mosi": "uo_out[1]",
-    "cs_n": "uo_out[2]",
+    "cs_n": "uio[0]",
     "miso": "ui_in[0]"
    },
    "test_bench": {
@@ -256,8 +256,8 @@
     ],
     "how": "Compile the bench with SPI_Master.v and run it, MISO is looped back from MOSI. It prints values and does not check them."
    },
-   "notes": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready, which rises together with the last clock edge. A flash accepts that (its hold time counts from the edge before), the half cycle of trail time in the Motorola SPI Block Guide is not met. spi_master_cs_nandland has a proper select. o_RX_DV is a pulse with no backpressure.",
-   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72 run"
+   "notes": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready, which rises together with the last clock edge. A flash accepts that (its hold time counts from the edge before), the half cycle of trail time in the Motorola SPI Block Guide is not met. spi_master_cs_nandland has a proper select. o_RX_DV is a pulse with no backpressure. The select needs a pull-up, a uio pin is not driven until the program starts.",
+   "status": "its shell was changed: select moved from uo_out[2] to uio[0], and nothing has been run since. With the old shell it passed its simulation against the models and checkers (bench/run.py), and Yosys 0.72 had been run"
   },
   {
    "name": "spi_master_cs_nandland",
@@ -286,7 +286,7 @@
    "pins": {
     "sck": "uo_out[0]",
     "mosi": "uo_out[1]",
-    "cs_n": "uo_out[2]",
+    "cs_n": "uio[0]",
     "miso": "ui_in[0]"
    },
    "test_bench": {
@@ -296,8 +296,8 @@
     ],
     "how": "Not run yet. Compile with both sources and run. MISO is looped back from MOSI. It prints values and does not check them."
    },
-   "notes": "Asynchronous active-low reset. The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop.",
-   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
+   "notes": "Asynchronous active-low reset. The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop. The select needs a pull-up, a uio pin is not driven until the program starts.",
+   "status": "its shell was changed: select moved from uo_out[2] to uio[0], and nothing has been run since. With the old shell it passed its simulation against the models and checkers (bench/run.py), and Yosys had not been run"
   },
   {
    "name": "spi_slave_nandland",
@@ -625,7 +625,7 @@
    "pins": {
     "sck": "uo_out[0]",
     "mosi": "uo_out[1]",
-    "cs_n": "uo_out[2]",
+    "cs_n": "uio[0]",
     "miso": "ui_in[0]"
    },
    "test_bench": {
@@ -635,8 +635,8 @@
     ],
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
-   "notes": "Needs a running SCK as an input. Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample.",
-   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
+   "notes": "Needs a running SCK as an input. Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample. The select needs a pull-up, a uio pin is not driven until the program starts.",
+   "status": "its shell was changed: select moved from uo_out[2] to uio[0], and nothing has been run since. With the old shell it passed its simulation against the models and checkers (bench/run.py), and Yosys had not been run"
   },
   {
    "name": "spireg_opensatellite",

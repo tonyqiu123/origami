@@ -46,15 +46,14 @@ class Bench:
         """What the shell drives now: {pin name: 0, 1 or None}."""
         out = {}
         for name, (port, bit) in self.pins.items():
-            if port == "uo_out":
-                value = str(self.dut.uo_out.value[bit])
+            if port == "uio" and str(self.dut.uio_oe.value[bit]) != "1":
+                out[name] = None
+            elif port in ("uo_out", "uio"):
+                value = str(self.dut.uo_out.value[bit] if port == "uo_out" else self.dut.uio_out.value[bit])
                 if value not in "01":       # a register with no reset: keep the resting level, but say so
                     self._note_unknown(name)
                     value = self.level[name]
                 out[name] = int(value)
-            elif port == "uio":
-                enabled = str(self.dut.uio_oe.value[bit]) == "1"
-                out[name] = int(self.dut.uio_out.value[bit]) if enabled else None
         return out
 
     def _note_unknown(self, name):

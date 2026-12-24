@@ -1,6 +1,7 @@
 // Shell for the uart_tx core of github.com/WangXuan95/FPGA-UART (GPL-3.0), core unchanged. Transmit only, 9,600 baud, 8N1 at
 // clk = 1 MHz.
 // Pins: txd = uo_out[0].
+// txd is 0 from chip reset until the program starts, which the other side can take for a break.
 `default_nettype none
 
 module uart_tx_wangxuan (

@@ -3,6 +3,7 @@
 // The core is a bus peripheral with 32 bit counters and a 32 bit divider register. The divider is not writable here.
 // The first byte waits for 15 bit times after reset.
 // Pins: rxd = ui_in[0], txd = uo_out[0].
+// txd is 0 from chip reset until the program starts, which the other side can take for a break.
 `default_nettype none
 
 module simpleuart_picorv32 (

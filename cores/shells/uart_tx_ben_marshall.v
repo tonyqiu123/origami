@@ -1,6 +1,7 @@
 // Shell for the uart_tx core of github.com/ben-marshall/uart (MIT), core unchanged. Transmit only, 8N1.
 // At clk = 1 MHz the core counts 105 clocks a bit, which is 9,524 baud for 9,600.
 // Pins: txd = uo_out[0].
+// txd is 0 from chip reset until the program starts, which the other side can take for a break.
 `default_nettype none
 
 module uart_tx_ben_marshall (

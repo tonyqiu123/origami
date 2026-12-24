@@ -1,6 +1,7 @@
 // Shell for the txuartlite core of github.com/ZipCPU/wbuart32 (GPL-3.0), core unchanged. Transmit only, 8N1.
 // 8 clocks a bit: 115,200 baud at clk = 921,600 Hz.
 // Pins: txd = uo_out[0].
+// txd is 0 from chip reset until the program starts, which the other side can take for a break.
 `default_nettype none
 
 module txuartlite_zipcpu (
