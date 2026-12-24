@@ -2,6 +2,7 @@
 // Transmit and receive, 8 data bits, no parity, 1 stop bit.
 // Baud = clk / (8 * PRESCALE). At clk = 921,600 Hz this is 115,200 baud.
 // Pins: rxd = ui_in[0] (chip ui[3]), txd = uo_out[0] (chip uo[2]).
+// txd is 0 from chip reset until the program starts, which the other side can take for a break.
 `default_nettype none
 
 module uart_alexforencich (
