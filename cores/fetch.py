@@ -68,7 +68,12 @@ def fetch(core):
 
 
 def used_files(core):
-    return [core["licence_file"], *core["sources"], *core.get("includes", [])]
+    return [core["licence_file"], *core["sources"], *core.get("includes", []), *core.get("data", [])]
+
+
+def work_dir(core):
+    """Where to start a tool. A core that reads a file while it is compiled or simulated gives its path from the repository."""
+    return repo_dir(core) if core.get("data") else None
 
 
 def blob_hash(path):

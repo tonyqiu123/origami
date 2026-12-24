@@ -28,9 +28,9 @@ PORTS = {
 TIMEOUT = 300
 
 
-def run(cmd):
+def run(cmd, cwd=None):
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, cwd=cwd)
     except subprocess.TimeoutExpired:
         return 1, f"timed out after {TIMEOUT} s"
     return done.returncode, done.stdout + done.stderr
@@ -52,7 +52,7 @@ def survey(core, icarus_only=False):
     args = fetch.compile_args(core)
     standard = core.get("language", "2005")
     flag = "-g2012" if standard == "sv" else "-g2005-sv"
-    code, text = run(["iverilog", flag, "-t", "null", "-s", core["name"], *args])
+    code, text = run(["iverilog", flag, "-t", "null", "-s", core["name"], *args], fetch.work_dir(core))
     out["icarus"] = "ok" if code == 0 else last_error(text)
     if icarus_only:
         return out
@@ -68,7 +68,7 @@ def survey(core, icarus_only=False):
         )
         path = Path(tmp) / "run.ys"
         path.write_text(script)
-        code, text = run(["yosys", "-q", "-s", str(path)])
+        code, text = run(["yosys", "-q", "-s", str(path)], fetch.work_dir(core))
         if code:
             return {**out, "error": last_error(text)}
         module = json.loads(net.read_text())["modules"][core["name"]]

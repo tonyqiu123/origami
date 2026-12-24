@@ -6,11 +6,12 @@
   "top": "the core module that the shell instantiates",
   "virtual_clock_hz": "the clock for which speed is given. pin means that clk is an edge of a protocol pin",
   "clocks": "clocks in the core inside its shell",
-  "status": "what has been run on the shell so far"
+  "status": "what has been run on the shell so far",
+  "data": "files that the core reads while it is compiled or simulated, by their path from the repository. Start the tool there"
  },
  "search": {
   "date": "2026-12-24",
-  "how": "GitHub repository search for each term with the filter language:Verilog, sorted by stars, first ten results. Repositories were picked from these lists by hand, plus a few well known collections. A core needs a licence file and has to stand alone. Size, speed and coding style were not reasons to leave a core out.",
+  "how": "GitHub repository search for each term with the filter language:Verilog, sorted by stars, first ten results. Repositories were picked from these lists by hand, plus a few well known collections. A core needs a licence file and has to stand alone. Size, speed and coding style were not reasons to leave a core out. The terms from \"10baset\" to the end of the list were searched in Verilog and in SystemVerilog, and 10BASE-T also without a language. For the terms from \"usb hid\" on, only the first 8 to 12 results by stars were looked at. Entries to the competition that this chip is made for came up in that search and were not opened.",
   "terms": [
    "uart",
    "spi slave",
@@ -51,11 +52,34 @@
    "rc5",
    "dshot",
    "ds18b20",
-   "modbus"
+   "modbus",
+   "usb hid",
+   "usb keyboard",
+   "ethernet 10mbps",
+   "ps2",
+   "ps/2 mouse",
+   "serial wire debug",
+   "10baset",
+   "10BASE-T in:readme,description ethernet",
+   "ethernet transmitter manchester",
+   "manchester ethernet",
+   "ethernet phy 10mbit",
+   "10base-t tiny tapeout",
+   "opendap swd",
+   "swd debug port",
+   "cmsis-dap",
+   "jtag swd target"
   ],
   "no_results": [
    "wiegand",
-   "smbus"
+   "smbus",
+   "ethernet 10mbps",
+   "serial wire debug",
+   "10baset",
+   "ethernet transmitter manchester",
+   "manchester ethernet",
+   "ethernet phy 10mbit",
+   "10base-t tiny tapeout"
   ],
   "left_out": [
    {
@@ -85,9 +109,43 @@
    {
     "repository": "https://github.com/skristiansson/i2s",
     "reason": "no licence file"
+   },
+   {
+    "repository": "https://github.com/Xilinx/axi_1wire_host-design",
+    "reason": "src/clk_div.v is encrypted, no open tool can compile it (MIT)"
+   },
+   {
+    "repository": "https://github.com/www-asics-ws/usb1_device",
+    "reason": "no protocol pins, it speaks UTMI to a transceiver chip"
+   },
+   {
+    "repository": "https://github.com/mng2/slowwormUSB",
+    "reason": "only a UART and a string printer so far, no USB"
+   },
+   {
+    "repository": "https://github.com/mayukhmali-das-instruct-sota-v1/Serial-Communication-using-Verilog",
+    "reason": "the PS/2 part works on bytes, no protocol pins"
+   },
+   {
+    "repository": "https://github.com/Dmitriy0111/ETH10base_t",
+    "reason": "no licence file"
+   },
+   {
+    "repository": "https://github.com/deanm1278/FPGA_SWD",
+    "reason": "no licence file"
+   },
+   {
+    "repository": "https://github.com/YZ775/Ethernet-FPGA-Direct",
+    "reason": "no licence file"
    }
   ],
-  "still_open": "The lists have not been worked through to the end. No core has been taken yet for USB, 10BASE-T, PS/2, 1-Wire, SWD, MDIO, MIDI, DMX512, LIN, HDLC, SENT, DShot and Modbus."
+  "still_open": "The lists have not been worked through to the end. No core has been taken yet for MIDI, DMX512, LIN, HDLC, SENT, DShot and Modbus.",
+  "no_core": [
+   {
+    "protocol": "10BASE-T",
+    "result": "No usable open core found. Two repositories have Verilog source for it, Dmitriy0111/ETH10base_t (SystemVerilog) and YZ775/Ethernet-FPGA-Direct, and neither has a licence. The others are VHDL without a licence, or programs for microcontrollers."
+   }
+  ]
  },
  "cores": [
   {
@@ -1178,6 +1236,343 @@
    },
    "notes": "A bus peripheral with 32 bit counters and a 32 bit divider register. The divider cannot be written here, so its value is a constant that the compiler may use.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
+  },
+  {
+   "name": "ps2_controller_jku",
+   "protocol": "PS/2",
+   "role": "host, receive only",
+   "repository": "https://github.com/byte-me404/jku-tt06-ps2-morse-encoder",
+   "commit": "fb406bfaf96f54959c61deb36feb2c6f3ed56635",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "src/ps2_controller.v"
+   ],
+   "top": "ps2_controller",
+   "parameters": {},
+   "shell": "shells/ps2_controller_jku.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "10 to 16.7 kHz clock from the device",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "clk": "ui_in[0]",
+    "data": "ui_in[1]"
+   },
+   "test_bench": {
+    "kind": "verilog and cocotb",
+    "files": [
+     "test/tb.v",
+     "test/test.py"
+    ],
+    "how": "Not run. The bench is for the whole Tiny Tapeout design, not for this module alone."
+   },
+   "notes": "Data is taken at the rising clock edge, the description of the protocol says falling edge. Parity and stop bit are not checked. The register with the last clock level has no reset.",
+   "status": "Written, but nothing has been run on it yet"
+  },
+  {
+   "name": "usb_hid_host_min_nand2mario",
+   "protocol": "USB low speed",
+   "role": "host",
+   "repository": "https://github.com/nand2mario/usb_hid_host",
+   "commit": "746c9aa58e8b0990bd207361a25322c6dc5fc148",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "rtl/usb_hid_host_min.v"
+   ],
+   "data": [
+    "rtl/usb_hid_host_min_rom.hex"
+   ],
+   "top": "usb_hid_host_min",
+   "parameters": {
+    "ROM_HEX": "rtl/usb_hid_host_min_rom.hex"
+   },
+   "shell": "shells/usb_hid_host_min_nand2mario.v",
+   "virtual_clock_hz": 12000000,
+   "speed": "1.5 Mbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "dp": "uio[0]",
+    "dm": "uio[1]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "sim/tb_minimal.v",
+     "sim/usb_phy_gpio.v"
+    ],
+    "how": "Not run. The target sim-minimal of the Makefile compiles it with Icarus Verilog, with SIM_FAST defined."
+   },
+   "notes": "Awkward: its program is a ROM of 700 words of 4 bits, read from a file. The path starts at the root of the repository, so tools have to be started there (fetch.work_dir). Not expected to fit.",
+   "status": "Written, but nothing has been run on it yet"
+  },
+  {
+   "name": "usb_avakar",
+   "protocol": "USB full speed",
+   "role": "device, up to transactions",
+   "repository": "https://github.com/avakar/usbcorev",
+   "commit": "8f799bb9f188f0266ff7926fdc93fad0fc754eae",
+   "licence": "MIT-0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "usb.v",
+    "usb_recv.v",
+    "usb_tx.v",
+    "usb_utils.v",
+    "utils.v"
+   ],
+   "top": "usb",
+   "parameters": {},
+   "shell": "shells/usb_avakar.v",
+   "virtual_clock_hz": 48000000,
+   "speed": "12 Mbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "dp": "uio[0]",
+    "dm": "uio[1]"
+   },
+   "test_bench": {
+    "kind": "none",
+    "files": [],
+    "how": "The repository has no test bench for this module."
+   },
+   "notes": "Awkward: 48 MHz leaves one slot at 60 MHz, so it can not run on the chip at full speed. No control requests in the core, a host can not enumerate it. The licence file calls itself No-notice MIT License, its text is that of MIT-0. Asynchronous reset.",
+   "status": "Written, but nothing has been run on it yet"
+  },
+  {
+   "name": "usb_keyboard_wangxuan",
+   "protocol": "USB full speed",
+   "role": "device, keyboard",
+   "repository": "https://github.com/WangXuan95/FPGA-USB-Device",
+   "commit": "ebf0696f0b1dc604a4ed8eedee4c3eae1643e66f",
+   "licence": "LGPL-2.1-only",
+   "licence_file": "LICENSE",
+   "sources": [
+    "RTL/usb_class/usb_keyboard_top.v",
+    "RTL/usbfs_core/usbfs_core_top.v",
+    "RTL/usbfs_core/usbfs_bitlevel.v",
+    "RTL/usbfs_core/usbfs_packet_rx.v",
+    "RTL/usbfs_core/usbfs_packet_tx.v",
+    "RTL/usbfs_core/usbfs_transaction.v",
+    "RTL/usbfs_core/usbfs_debug_monitor.v",
+    "RTL/usbfs_core/usbfs_debug_uart_tx.v"
+   ],
+   "top": "usb_keyboard_top",
+   "parameters": {},
+   "shell": null,
+   "virtual_clock_hz": 60000000,
+   "speed": "12 Mbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {},
+   "test_bench": {
+    "kind": "none",
+    "files": [],
+    "how": "The repository has no test bench for this module."
+   },
+   "notes": "Awkward: D+ and D- are inout ports, so there is no shell, see question 8. It needs 60 MHz, which is one slot on the chip. No file header names a version of the licence, so the licence is taken as it stands in the licence file.",
+   "status": "no shell possible"
+  },
+  {
+   "name": "sockit_owm_freecores",
+   "protocol": "1-Wire",
+   "role": "master",
+   "repository": "https://github.com/freecores/sockit_owm",
+   "commit": "c962c05043cf9f1140fd0910f992a6775562523a",
+   "licence": "LGPL-3.0-or-later",
+   "licence_file": "LICENSE",
+   "sources": [
+    "hdl/sockit_owm.v"
+   ],
+   "top": "sockit_owm",
+   "parameters": {
+    "BDW": 8,
+    "BAW": 2,
+    "OWN": 1,
+    "CDR_N": 4,
+    "CDR_O": 0
+   },
+   "shell": "shells/sockit_owm_freecores.v",
+   "virtual_clock_hz": 1000000,
+   "speed": "standard speed, time slots of 65 us",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "dq": "uio[0]"
+   },
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "hdl/onewire_tb.v",
+     "hdl/onewire_slave_model.v"
+    ],
+    "how": "Not run. Compile both with the source and run."
+   },
+   "notes": "The default of BAW depends on the tool: 2 with Icarus Verilog, 1 with others, which is too short for a bus of 8 bits. The shell sets it. Asynchronous reset. The text of the licence is in lic/lgpl.txt.",
+   "status": "Written, but nothing has been run on it yet"
+  },
+  {
+   "name": "one_wire_tx_cometisland",
+   "protocol": "1-Wire",
+   "role": "master, transmit only",
+   "repository": "https://github.com/CometIsland/OneWire-Transceiver-Verilog",
+   "commit": "d0d6f2f1beeb788b33bf9125ab65877a08bc29fe",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "one_wire_tx.v"
+   ],
+   "top": "one_wire_tx",
+   "parameters": {},
+   "shell": null,
+   "virtual_clock_hz": 100000000,
+   "speed": "standard speed",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {},
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "tb_onewire_tx.v"
+    ],
+    "how": "Not run. Compile with the source and run."
+   },
+   "notes": "Awkward: the wire is an inout port, so there is no shell, see question 8. The times are fixed for 100 MHz.",
+   "status": "no shell possible"
+  },
+  {
+   "name": "one_wire_rx_cometisland",
+   "protocol": "1-Wire",
+   "role": "slave, receive only",
+   "repository": "https://github.com/CometIsland/OneWire-Transceiver-Verilog",
+   "commit": "d0d6f2f1beeb788b33bf9125ab65877a08bc29fe",
+   "licence": "MIT",
+   "licence_file": "LICENSE",
+   "sources": [
+    "one_wire_rx.v"
+   ],
+   "top": "one_wire_rx",
+   "parameters": {},
+   "shell": null,
+   "virtual_clock_hz": 100000000,
+   "speed": "standard speed",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {},
+   "test_bench": {
+    "kind": "verilog",
+    "files": [
+     "one_wire_rx_tb.v"
+    ],
+    "how": "Not run. Compile with the source and run."
+   },
+   "notes": "Awkward: the wire is an inout port, so there is no shell, see question 8. The times are fixed for 100 MHz.",
+   "status": "no shell possible"
+  },
+  {
+   "name": "opendap_sw_dp_wren6991",
+   "protocol": "SWD",
+   "role": "target",
+   "repository": "https://github.com/Wren6991/OpenDAP",
+   "commit": "0fdf995be06c9f26379d811d08d0cbc104f34c03",
+   "licence": "CC0-1.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "hdl/opendap_sw_dp.v",
+    "hdl/opendap_sw_dp_serial_comms.v",
+    "hdl/opendap_swd_dormant_monitor.v",
+    "hdl/cells/opendap_swdio_registers.v"
+   ],
+   "top": "opendap_sw_dp",
+   "parameters": {
+    "DPIDR": "0x0BC12001",
+    "TARGETID": "0x00010001"
+   },
+   "shell": "shells/opendap_sw_dp_wren6991.v",
+   "virtual_clock_hz": "pin",
+   "speed": "SWCLK up to what the slots allow",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "swclk": "clk",
+    "swdio": "uio[0]"
+   },
+   "test_bench": {
+    "kind": "C++ with CXXRTL",
+    "files": [
+     "test/dp/tb/tb.cpp",
+     "test/dp/testcase/Makefile"
+    ],
+    "how": "Not run. It is built with Yosys and a C++ compiler."
+   },
+   "notes": "clk is SWCLK, an edge of a pin. The core starts in the dormant state, the host has to wake it up (Arm IHI 0031G, B5.3.4). The access port is made in the shell. Asynchronous reset.",
+   "status": "Written, but nothing has been run on it yet"
+  },
+  {
+   "name": "swdcap_disdi",
+   "protocol": "SWD",
+   "role": "target with inputs and outputs",
+   "repository": "https://github.com/disdi/ttsky-swdcap",
+   "commit": "7a933530d271a597b55f6a6a0d17b0682789a78d",
+   "licence": "Apache-2.0",
+   "licence_file": "LICENSE",
+   "sources": [
+    "src/SwdcapTop.v"
+   ],
+   "top": "SwdcapTop",
+   "parameters": {},
+   "shell": "shells/swdcap_disdi.v",
+   "virtual_clock_hz": 10000000,
+   "speed": "SWCLK below clk",
+   "clocks": 2,
+   "edges": "posedge clk, posedge SWCLK",
+   "pins": {
+    "swclk": "ui_in[0]",
+    "swdio": "uio[0]"
+   },
+   "test_bench": {
+    "kind": "verilog and cocotb",
+    "files": [
+     "test/tb.v",
+     "test/test.py"
+    ],
+    "how": "Not run. The bench is for the Tiny Tapeout wrapper around this module."
+   },
+   "notes": "Awkward: two clocks with synchronisers between them, and generated source.",
+   "status": "Written, but nothing has been run on it yet. Needs two-clock support in the compiler (clk and SWCLK)"
+  },
+  {
+   "name": "mdio_master_alexforencich",
+   "protocol": "MDIO",
+   "role": "controller",
+   "repository": "https://github.com/alexforencich/verilog-ethernet",
+   "commit": "77320a9471d19c7dd383914bc049e02d9f4f1ffb",
+   "licence": "MIT",
+   "licence_file": "COPYING",
+   "sources": [
+    "example/VCU118/fpga_1g/rtl/mdio_master.v"
+   ],
+   "top": "mdio_master",
+   "parameters": {},
+   "shell": "shells/mdio_master_alexforencich.v",
+   "virtual_clock_hz": 20000000,
+   "speed": "MDC at 2 MHz",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "mdc": "uo_out[0]",
+    "mdio": "uio[0]"
+   },
+   "test_bench": {
+    "kind": "none",
+    "files": [],
+    "how": "The repository has no test bench for this module."
+   },
+   "notes": "The prescaler is an input of the core and is tied to 4.",
+   "status": "Written, but nothing has been run on it yet"
   }
  ]
 }
