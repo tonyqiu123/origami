@@ -1,0 +1,12 @@
+private/
+research/
+runs/
+__pycache__/
+*.pyc
+sim_build/
+build/
+*.vcd
+*.fst
+results.xml
+.venv/
+.DS_Store
