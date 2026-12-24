@@ -73,6 +73,8 @@ jobs:
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: $(cat python_path) cores/fetch.py uart_alexforencich
       - run: $(cat python_path) test/upstream/run_uart.py --make uart_rx uart_tx
+      - name: States that an earlier compiler got wrong
+        run: $(cat python_path) test/compiler/counterexamples.py
       - uses: actions/upload-artifact@v7
         with: { name: upstream-uart, path: 'test/upstream/build/*' }
 

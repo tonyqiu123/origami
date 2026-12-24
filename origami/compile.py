@@ -602,6 +602,11 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
             if r and (len(r) > 1 or o.id not in r) and any(x != o.id for x in r): return False
         return True
 
+    def clash(o, w):
+        """Both halves of a word would write the same bit. The table half wins, and a patch that does not fire writes the old bit back,
+        so it may share a word only with the update that it belongs to."""
+        return any(o.writes & x.writes and getattr(o, 'own', None) is not x and getattr(x, 'own', None) is not o for x in w.values())
+
     def put(o, w):
         time[o.id] = t; del todo[o.id]
         for a in o.reads: readers[a].discard(o.id)
@@ -622,7 +627,7 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
             for kind in (('byte', 'lut') if rng.random() < 0.5 else ('lut', 'byte')):
                 if kind in w: continue
                 reclaim()
-                c = [o for o in todo.values() if o.kind == kind and ready(o)]
+                c = [o for o in todo.values() if o.kind == kind and ready(o) and not clash(o, w)]
                 c.sort(key=lambda o: -prio[o.id])
                 for o in c:
                     if o.dest[0] in ('temp', 'flag'):
