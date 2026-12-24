@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2026 Tiny Tapeout B.V.
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Changed for Origami: 64 data bits instead of 16.
  */
 
 `default_nettype none

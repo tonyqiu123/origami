@@ -1,0 +1,22 @@
+# Origami
+
+A Tiny Tapeout chip that runs ordinary Verilog by folding it in time. Entry for the Jane Street Protocol Emulator ASIC competition.
+
+Claude Code designed and wrote this project, at tonyqiu123's request.
+
+Work in progress. [SPEC.md](SPEC.md) describes the design. [VERIFIED.md](VERIFIED.md) lists what has been measured.
+
+## Third-party files
+
+These files are not our work.
+
+| File | What it does | From | Licence |
+|---|---|---|---|
+| `odb_stripes.py`, `librelane_plugin_sram_pdn.py` | A step in the layout flow that connects the power stripes to the memory blocks | Written by Ken Pettit for [ihp-um-janestreet-prism](https://github.com/kdp1965/ihp-um-janestreet-prism), adapted by Tiny Tapeout. Copied unchanged from [TinyTapeout/ttihp-cmos5l-sram-example](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example) at commit `15ac9bc8560384d1ca7b24e5df0b7b82357d98db` | Apache-2.0 |
+| `src/pdn_cfg.tcl` | Power grid settings for the same step | LibreLane and Efabless, edited by Tiny Tapeout. Copied unchanged from the same commit | Apache-2.0 |
+| `src/sram_bb.v` | Empty declaration of the memory block | Tiny Tapeout, same commit. Changed by us from 16 to 64 bits | Apache-2.0 |
+| `test/sram_model/*.v` | Simulation model of the memory block | [IHP-Open-PDK](https://github.com/IHP-GmbH/IHP-Open-PDK) at commit `87d87d893bf6e0d61432e4ef22de8f9d616b31b0`, unchanged | Apache-2.0 |
+| `.github/workflows`, `test/Makefile`, `test/tb.v`, `src/config.json`, `info.yaml` | Project frame, with our changes | [Tiny Tapeout's Verilog template](https://github.com/TinyTapeout/ttihp-verilog-template) | Apache-2.0 |
+
+[LICENSE](LICENSE) holds the Apache-2.0 text. None of the sources ships a NOTICE file.
+The protocol cores that the chip runs are not in this repository: `cores/fetch.py` downloads them, and `cores/pool.json` names each author and licence.
