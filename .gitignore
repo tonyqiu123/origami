@@ -10,3 +10,8 @@ build/
 results.xml
 .venv/
 .DS_Store
+.venv-upstream/
+tt_submission/
+src/user_config.json
+src/config_merged.json
+test/gate_level_netlist.v

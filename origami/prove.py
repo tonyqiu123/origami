@@ -1,0 +1,200 @@
+"""Proof that one pass of a program is one clock of the source design.
+
+The left side is the source Verilog, read by Yosys with no other change than cutting its flip-flops.
+The right side is the chip's own datapath, src/exec.v, once per program word, with the word as a constant.
+For every reachable state, every input and every content of the unused bits, the two must agree on the next
+state, the pins at the commit, and the bytes moved on the links. "Reachable" means the facts listed in the
+report, and those are proved here as well: they hold after reset, and one clock keeps them.
+
+Yosys builds the miter and its SAT solver answers. None of the compiler's own logic code is used.
+"""
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+
+from . import isa
+from .front import YOSYS, prep_script
+
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
+
+
+def cut_source(files, top, params, d):
+    """The source with flip-flops turned into ports S (state) and D (next state). Returns {(name, i): index}."""
+    r = subprocess.run([YOSYS, '-q', '-p', f'{prep_script(files, top, params)}; write_json {d}/prep.json'], capture_output=True, text=True)
+    if r.returncode: raise RuntimeError(r.stdout + r.stderr)
+    j = json.load(open(d + '/prep.json'))
+    mod = j['modules'][top]
+    q, dd = [], []
+    for n, c in list(mod['cells'].items()):
+        if c['type'] == '$dff':
+            q += c['connections']['Q']; dd += c['connections']['D']; del mod['cells'][n]
+        elif 'dff' in c['type'] or 'latch' in c['type'] or 'mem' in c['type']: raise RuntimeError(f'unexpected {c["type"]}')
+    mod['ports']['S__'] = {'direction': 'input', 'bits': q}
+    mod['ports']['D__'] = {'direction': 'output', 'bits': dd}
+    mod['attributes'] = {}
+    for n in mod['netnames'].values(): n['attributes'].pop('init', None)
+    pos = {b: i for i, b in enumerate(q)}
+    where = {(nm, i): pos[b] for nm, n in mod['netnames'].items() for i, b in enumerate(n['bits']) if b in pos}
+    ports = {n: (p['direction'], len(p['bits'])) for n, p in mod['ports'].items() if n not in ('S__', 'D__')}
+    json.dump({'creator': 'origami', 'modules': {'source_cut': mod}}, open(d + '/cut.json', 'w'))
+    return where, len(q), ports
+
+
+def chain(words, d):
+    """The program as hardware: one copy of the chip's datapath per word."""
+    v = []
+    for k, w in enumerate(words):
+        v.append(f"""module word_{k}(input [183:0] st, input [6:0] fl, input c, input [31:0] si, so,
+  output [183:0] st_n, output [6:0] fl_n, output c_n, output [31:0] so_n, output commit, last);
+  origami_exec x(.word(64'h{w.encode():016x}), .st(st), .flags(fl), .carry(c), .specin(si), .specout(so),
+    .st_n(st_n), .flags_n(fl_n), .carry_n(c_n), .specout_n(so_n), .commit(commit), .last(last), .a_byte());
+endmodule""")
+    n = len(words)
+    v.append(f"""module program_chain(input [255:0] m0, input [7:0] uio_in, input [4:0] ui_in, input in_valid, out_ready, input [7:0] in_data,
+  input [{16 * n - 1}:0] junk, output [255:0] m1, output [21:0] pins, output pop, push, output [7:0] push_data, output twice, shape_ok);
+  wire [183:0] st [0:{n}]; wire [6:0] fl [0:{n}]; wire c [0:{n}]; wire [31:0] so [0:{n}]; wire [31:0] so_n [0:{n - 1}];
+  wire [21:0] pn [0:{n}]; wire [{n - 1}:0] cm, la, po, pu; wire [7:0] pd [0:{n}];
+  wire [{n}:0] po_seen, pu_seen, dbl;
+  assign st[0] = m0[191:8], fl[0] = m0[7:1], c[0] = m0[207], so[0] = {{m0[255:248], 2'b00, m0[245:224]}};
+  assign pn[0] = 22'd0, pd[0] = 8'd0, po_seen[0] = 0, pu_seen[0] = 0, dbl[0] = 0;""")
+    for k in range(n):
+        # The link byte is only promised while in_valid is 1. The live pins (byte 27) are never promised.
+        v.append(f"""  word_{k} w{k}(st[{k}], fl[{k}], c[{k}], {{junk[{16 * k} +: 8], in_valid ? in_data : junk[{16 * k + 8} +: 8], 1'b0, out_ready, in_valid, ui_in, uio_in}}, so[{k}],
+    st[{k + 1}], fl[{k + 1}], c[{k + 1}], so_n[{k}], cm[{k}], la[{k}]);
+  assign so[{k + 1}] = {{so_n[{k}][31:24], 2'b00, so_n[{k}][21:0]}}, pn[{k + 1}] = cm[{k}] ? so_n[{k}][21:0] : pn[{k}];
+  assign po[{k}] = so_n[{k}][22] & in_valid, pu[{k}] = so_n[{k}][23] & out_ready;
+  assign pd[{k + 1}] = pu[{k}] ? so_n[{k}][31:24] : pd[{k}];
+  assign po_seen[{k + 1}] = po_seen[{k}] | po[{k}], pu_seen[{k + 1}] = pu_seen[{k}] | pu[{k}];
+  assign dbl[{k + 1}] = dbl[{k}] | (po_seen[{k}] & po[{k}]) | (pu_seen[{k}] & pu[{k}]);""")
+    v.append(f"""  assign m1 = {{so[{n}], 8'd0, 8'd0, c[{n}], 7'd0, 8'd0, st[{n}], fl[{n}], 1'b1}};
+  assign pins = pn[{n}], pop = po_seen[{n}], push = pu_seen[{n}], push_data = pd[{n}], twice = dbl[{n}];
+  assign shape_ok = (la == {n}'d{1 << (n - 1)});
+endmodule""")
+    open(d + '/chain.v', 'w').write('\n'.join(v))
+
+
+def prove(r, files, top, params=None, keep=None, log=print):
+    """r: result of compile_design. Raises if anything is not proved. Returns a report."""
+    from .compile import image, unit_padding
+    t0 = time.time()
+    p = r.p
+    tmp = tempfile.TemporaryDirectory()
+    d = keep or tmp.name
+    os.makedirs(d, exist_ok=True)
+    where, ns, ports = cut_source(files, top, params, d)
+    chain(r.words, d)
+    img = image(r)
+    img_bit = lambda a: img[a >> 3] >> (a & 7) & 1
+    idx = {q: where[p.d.name[q]] for q in p.d.q}
+    # ---- the state as the program sees it
+    m0 = [f'free[{a}]' for a in range(256)]
+    m0[0] = "1'b1"
+    fixed = []                                  # bits that must stay as in the image
+    for a in range(8, 16): fixed.append(a)
+    for a in r.prog.image: fixed.append(a)
+    fixed += unit_padding(r)
+    for a in fixed: m0[a] = f"1'b{img_bit(a)}"
+    for q, a in r.L.addr.items(): m0[a] = f'S[{idx[q]}] ^ 1\'b{r.L.inv[q]}'
+    # ---- facts
+    facts, start = [], []
+    def fact(sig):
+        f = [f"{sig}[{idx[q]}] == 1'b{v}" for q, v in p.facts.const.items()]
+        for n, vals in p.facts.sets.items():
+            v = '{' + ', '.join(f'{sig}[{idx[b]}]' for b in reversed(p.d.regs[n])) + '}'
+            w = len(p.d.regs[n])
+            f.append('(' + ' || '.join(f"{v} == {w}'d{x}" for x in vals) + ')')
+        return ' && '.join(f) or "1'b1"
+    known = [q for q in p.d.q if q not in p.unset]
+    init = lambda sig: ' && '.join(f"{sig}[{idx[q]}] == 1'b{p.init[q]}" for q in known) or "1'b1"
+    s0 = ['1\'b0'] * ns
+    for q in p.d.q: s0[idx[q]] = f"1'b{p.init[q]}"
+    # ---- ports
+    given, conn, con_rst = [], [], []
+    bad = []
+    names = {'uio_in': 8, 'ui_in': 5, 'in_valid': 1, 'out_ready': 1, 'in_data': 8}
+    chip = {}                                   # static address -> source of the signal
+    for n, (dr, w) in ports.items():
+        if dr == 'input' and n != 'clk':
+            if n in p.fixed: conn.append(f'.{n}({w}\'d{p.fixed[n]})')
+            else:
+                given.append(f'input [{w - 1}:0] i_{n}'); conn.append(f'.{n}(i_{n})')
+                for i in range(w): chip[p.inputs[n][i]] = f'i_{n}[{i}]'
+            con_rst.append(f'.{n}(1\'b1)' if n == 'rst' else f'.{n}(any_{n})')
+        elif dr == 'output':
+            conn.append(f'.{n}(o_{n})')
+    if 'clk' in ports: conn.append(".clk(1'b0)"); con_rst.append(".clk(1'b0)")
+    bus = lambda b, w: '{' + ', '.join(chip.get(b + i, f'other[{(b + i) & 31}]') for i in reversed(range(w))) + '}'
+    for q, a in r.L.addr.items(): bad.append(f"m1[{a}] != (D[{idx[q]}] ^ 1'b{r.L.inv[q]})")
+    for a in fixed: bad.append(f'm1[{a}] != m0[{a}]')
+    pop = push = "1'b0"
+    data = {}
+    for n, (dr, w) in ports.items():
+        if dr != 'output': continue
+        for i in range(w):
+            a = p.outputs[n][i]; s = f'o_{n}[{i}]'
+            if a == isa.POP: pop = s
+            elif a == isa.PUSH: push = s
+            elif a >= 248: data[a - 248] = s
+            else: bad.append(f'pins[{a - 224}] != {s}')
+    bad += [f'pop != ({pop} & in_valid)', f'push != ({push} & out_ready)', 'twice', '!shape_ok']
+    bad += [f'(push & (push_data[{i}] != {s}))' for i, s in data.items()]
+    outs = '\n'.join(f'  wire [{w - 1}:0] o_{n};' for n, (dr, w) in ports.items() if dr == 'output')
+    n = len(r.words)
+    wide = {k: w for k, (dr, w) in ports.items() if dr == 'input' and k not in ('clk', 'rst')}
+    nl = ',\n    '
+    top_v = f"""module proof({nl.join([f'input [{ns - 1}:0] S', 'input [255:0] free', 'input [31:0] other', f'input [{16 * n - 1}:0] junk'] + given)},
+    output bad, output bad_fact);
+{outs}
+  wire [{ns - 1}:0] D; wire [255:0] m1; wire [21:0] pins; wire pop, push, twice, shape_ok; wire [7:0] push_data;
+  wire [255:0] m0 = {{{', '.join(reversed(m0))}}};
+  wire in_valid = {chip.get(isa.IN_VALID, "1'b0")}, out_ready = {chip.get(isa.OUT_READY, "1'b1")};
+  source_cut source(.S__(S), .D__(D), {', '.join(conn)});
+  program_chain chip(.m0(m0), .uio_in({bus(192, 8)}), .ui_in({bus(200, 5)}), .in_valid(in_valid), .out_ready(out_ready),
+    .in_data({bus(208, 8)}), .junk(junk), .m1(m1), .pins(pins), .pop(pop), .push(push), .push_data(push_data), .twice(twice), .shape_ok(shape_ok));
+  wire facts = {fact('S')};
+  wire [{len(bad) - 1}:0] why = {{{', '.join(f'({b})' for b in reversed(bad))}}};
+  assign bad = facts & (|why);
+  assign bad_fact = facts & !({fact('D')});
+endmodule
+module proof_start({nl.join([f'input [{ns - 1}:0] S'] + [f'input [{w - 1}:0] any_{k}' for k, w in wide.items()])}, output bad);
+  wire [{ns - 1}:0] D1, D2;
+  source_cut a(.S__(S), .D__(D1), {', '.join(con_rst)});
+  source_cut b(.S__(D1), .D__(D2), {', '.join(con_rst)});
+  wire [{ns - 1}:0] S0 = {{{', '.join(reversed(s0))}}};
+  assign bad = !({init('D2') if 'rst' in ports else "1'b1"}) | !({fact('S0')});
+endmodule"""
+    open(d + '/proof.v', 'w').write(top_v)
+    script = f"""read_verilog {SRC}/exec.v
+read_verilog {d}/chain.v
+proc
+flatten word_*
+delete origami_exec
+opt -full word_*
+hierarchy -top program_chain
+flatten
+opt -full
+design -stash chain
+read_json {d}/cut.json
+read_verilog -sv {d}/proof.v
+design -import chain -as program_chain program_chain
+hierarchy -check -top proof
+flatten proof proof_start
+opt -full
+stat proof
+sat -verify -show S,why -prove bad 0 -set-def-inputs proof
+sat -verify -show-ports -prove bad_fact 0 -set-def-inputs proof
+sat -verify -show-ports -prove bad 0 -set-def-inputs proof_start
+"""
+    open(d + '/proof.ys', 'w').write(script)
+    x = subprocess.run([YOSYS, '-s', d + '/proof.ys'], capture_output=True, text=True)
+    open(d + '/proof.log', 'w').write(x.stdout + x.stderr)
+    ok = x.returncode == 0 and x.stdout.count('SAT proof finished - no model found: SUCCESS!') == 3
+    rep = dict(proved=ok, seconds=round(time.time() - t0, 1), words=n, state_bits=len(r.L.addr), constants=len(p.facts.const), ranges=len(p.facts.sets))
+    if not ok:
+        m = re.search(r'\\why\s+\S+\s+\S+\s+([01x]+)', x.stdout)
+        which = [bad[i] for i, c in enumerate(m.group(1)[::-1]) if c == '1'] if m else (x.stdout + x.stderr)[-600:]
+        raise RuntimeError(f'not proved, see {d}/proof.log: {which}')
+    return rep

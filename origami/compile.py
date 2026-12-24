@@ -1,0 +1,782 @@
+"""The Origami compiler: one clock of a synchronous Verilog design becomes one pass of a program.
+
+  1. front.py reads the design. invariant.py finds flip-flops that never change and small registers' ranges.
+  2. Registers become bytes updated by guarded byte operations where that is cheaper, else single bits
+     updated by three-input lookup tables.
+  3. ABC maps all remaining logic to three-input tables.
+  4. A scheduler packs one table and one byte operation into each word, so that nothing is overwritten
+     before its last use.
+Nothing here has to be trusted: prove.py checks the result against the chip's Verilog and the source.
+"""
+import random
+
+from . import isa
+from .aig import Aig
+from .front import Design
+from .invariant import find
+from .isa import OP, Word
+
+IN_PORTS = {'uio_in': 8 * isa.PIN_UIO, 'ui_in': 8 * isa.PIN_UI, 'in_valid': isa.IN_VALID, 'out_ready': isa.OUT_READY,
+            'in_data': 8 * isa.IN_DATA}
+OUT_PORTS = {'uio_out': 8 * isa.OUT, 'uio_oe': 8 * isa.OE, 'uo_out': 8 * isa.UO, 'in_ready': isa.POP,
+             'out_valid': isa.PUSH, 'out_data': 8 * isa.OUT_DATA}
+STATE_BYTES = range(2, 24)
+WIDTH = 256                     # random vectors used to guess, SAT decides
+
+
+class CompileError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- operations
+
+class Op:
+    """One slot. dest is ('bit', address), ('temp',), ('flag',) or, for a byte operation, ('byte', Y)."""
+    n = 0
+
+    def __init__(self, kind, dest, **k):
+        Op.n += 1
+        self.id = Op.n
+        self.kind, self.dest = kind, dest
+        self.ins = []           # table inputs: ('s', bit address) or ('o', Op), each with an inversion
+        self.tt = 0
+        self.neg = 0            # the stored value is the complement of the logic value
+        self.guard = None       # (value, inversion)
+        self.fields = {}
+        self.deps = []          # (Op, least distance in words)
+        self.reads = set()      # bit addresses whose old content is needed
+        self.writes = set()
+        self.note = ''
+        self.__dict__.update(k)
+
+    def values(self):
+        return [v for v, _ in self.ins] + ([self.guard[0]] if self.guard else [])
+
+
+# ---------------------------------------------------------------- the design as logic
+
+class Problem:
+    def __init__(self, design, fixed=None, keep_rst=False, outputs=None, inputs=None):
+        """fixed: {input port: constant}. inputs and outputs rename ports of designs that do not use the shell."""
+        self.d = design
+        self.fixed = dict(fixed or {})
+        if not keep_rst: self.fixed.setdefault('rst', 0)
+        self.inputs = inputs or {p: [a + i for i in range(8)] for p, a in IN_PORTS.items()}
+        self.outputs = outputs or {p: [a + i for i in range(8)] for p, a in OUT_PORTS.items()}
+        self.facts, self.init, self.unset = find(design, self.fix)
+        g = self.g = Aig()
+        self.src = {}
+        self.q_pi = {}                          # q bit -> node
+        self.addr_of_pi = {}                    # node -> static bit address, for inputs now, for state later
+        for q in design.q:
+            if q in self.facts.const: self.src[q] = self.facts.const[q]
+            else:
+                l = g.pi(('q', q)); self.src[q] = l; self.q_pi[q] = l >> 1
+        for n, (dr, bits) in design.ports.items():
+            if dr != 'input' or n == 'clk': continue
+            for i, b in enumerate(bits):
+                v = self.fix(n, i)
+                if v is not None: self.src[b] = v; continue
+                if n not in self.inputs: raise CompileError(f'input {n} is not a port of the shell')
+                l = g.pi(('i', n, i)); self.src[b] = l; self.addr_of_pi[l >> 1] = self.inputs[n][i]
+        self.lit = design.blast(g, self.src)
+        # what is visible, and what that depends on
+        self.out = {}                           # static bit address -> literal
+        for n, (dr, bits) in design.ports.items():
+            if dr != 'output': continue
+            if n not in self.outputs: raise CompileError(f'output {n} is not a port of the shell')
+            for i, l in enumerate(self.lit(bits)): self.out[self.outputs[n][i]] = l
+        d_of = design.d_of()
+        live, todo = set(), g.support(self.out.values())
+        node_q = {n: q for q, n in self.q_pi.items()}
+        while todo:
+            n = todo.pop()
+            if n in node_q and n not in live:
+                live.add(n); todo |= g.support(self.lit([d_of[node_q[n]]])) - live
+        self.live = [q for q in design.q if q in self.q_pi and self.q_pi[q] in live]
+        self.dbits = d_of
+        self.d_lit = {q: self.lit([d_of[q]])[0] for q in self.live}
+        self.regs = {n: bits for n, bits in design.regs.items() if any(q in self.d_lit for q in bits)}
+        # assumptions for SAT and samples
+        self.sat = g.solver()
+        self.assume = []
+        for n, vals in self.facts.sets.items():
+            bits = design.regs[n]
+            self.assume.append(g.any_([self.value_is(bits, v) for v in vals]))
+        for a in self.assume: self.sat.add([a])
+        self.samples = self.make_samples(random.Random(1))
+
+    def fix(self, n, i):
+        return self.fixed[n] >> i & 1 if n in self.fixed else None
+
+    def value_is(self, bits, v):
+        return self.g.all_([self.src[b] ^ (v >> i & 1) ^ 1 for i, b in enumerate(bits)])
+
+    def make_samples(self, rng, width=WIDTH):
+        v = {n: rng.getrandbits(width) for n in self.g.pis}
+        for name, vals in self.facts.sets.items():
+            pick = [rng.choice(vals) for _ in range(width)]
+            for i, b in enumerate(self.d.regs[name]):
+                if b in self.q_pi: v[self.q_pi[b]] = sum((p >> i & 1) << j for j, p in enumerate(pick))
+        return v
+
+    def true(self, lits, given=()):
+        """Do all literals hold whenever `given` holds, in every reachable state?"""
+        return all(l == 1 or not self.sat.sat(list(given) + [l ^ 1]) for l in lits)
+
+    # ---- choices of a register's next value
+    def leaves(self, dbits, limit=24):
+        """Split a chunk of next-state bits into [(condition, bits)] along its two-way choices."""
+        g, drv, cells = self.g, self.d.drv, self.d.cells
+        out = []
+
+        def mux(b):
+            if b in drv:
+                c = cells[drv[b][0]]
+                if c['type'] in ('$mux', '$_MUX_'): return c['connections'], drv[b][1]
+
+        def go(bits, cond, known):
+            if len(out) > limit: return
+            for b in bits:
+                m = mux(b)
+                if m: s = m[0]['S'][0]; break
+            else:
+                out.append((cond, bits)); return
+            sl = self.lit([s])[0]
+            for v in (0, 1):
+                val = known.get(sl, sl if sl < 2 else None)
+                if val is not None and val != v: continue
+                c = g.and_(cond, sl ^ v ^ 1)
+                if c == 0: continue
+                nb = []
+                for b in bits:
+                    m = mux(b)
+                    nb.append(m[0]['B' if v else 'A'][m[1]] if m and self.lit([m[0]['S'][0]])[0] == sl else b)
+                go(nb, c, {**known, sl: v, sl ^ 1: 1 - v})
+        go(list(dbits), 1, {})
+        return out if len(out) <= limit else None
+
+
+# ---------------------------------------------------------------- byte registers
+
+class Unit:
+    """Up to eight neighbouring bits of a register, kept in one byte."""
+
+    def __init__(self, p, name, bits, part):
+        self.p, self.name, self.part = p, name, part
+        self.q = bits
+        self.cur = [p.src[b] for b in bits] + [0] * (8 - len(bits))
+        self.live = [i for i, b in enumerate(bits) if b in p.d_lit]
+        self.home = None
+        self.choices = None
+
+    def analyse(self, bytes_, assume=1):
+        """Find guarded byte operations for every choice. bytes_: {name: 8 literals} that can be copied from.
+        Returns [(guard, op, params, patches)] or None."""
+        p, g = self.p, self.p.g
+        dbits = [p.dbits[b] for b in self.q]
+        lv = p.leaves(dbits)
+        if lv is None: return None
+        merged = {}
+        for cond, bits in lv:
+            cond = g.and_(cond, assume)
+            if not p.sat.sat([cond]): continue
+            v = tuple(p.lit(bits) + [0] * (8 - len(bits)))
+            merged[v] = g.or_(merged.get(v, 0), cond)
+        res = {}
+        for v, cond in merged.items():
+            same = [i for i in self.live if v[i] != self.cur[i]]
+            if not same: continue               # keeps its value
+            m = self.match(list(v), cond, bytes_)
+            if m is None: return None
+            op, par, patches = m
+            k = (op, par, tuple(patches))
+            res[k] = g.or_(res.get(k, 0), cond)
+        guards = []
+        full = [p.d_lit.get(b, None) for b in self.q]
+        items = list(res.items())
+        for j, ((op, par, patches), cond) in enumerate(items):
+            others = g.any_([c for i, (_, c) in enumerate(items) if i != j])
+            cond = self.relax(cond, op, par, patches, others, full, bytes_)
+            items[j] = ((op, par, patches), cond)
+        return [(c, op, par, list(patches)) for (op, par, patches), c in items]
+
+    def result(self, op, par, bytes_):
+        g, c = self.p.g, self.cur
+        if op == 'ldi': return [par >> i & 1 for i in range(8)]
+        if op == 'addi': return g.add(c, [(par & 255) >> i & 1 for i in range(8)])[0]
+        if op == 'mov': return list(bytes_[par])
+        if op == 'shr': return c[1:] + [{0: 0, 1: 1, 3: c[0]}[par]]
+        if op == 'shl': return [{0: 0, 1: 1, 3: c[7]}[par]] + c[:7]
+
+    def relax(self, cond, op, par, patches, others, full, bytes_):
+        """Drop parts of a guard that do not matter."""
+        p, g = self.p, self.p.g
+        want = [f if f is not None else None for f in full] + [0] * (8 - len(full))
+        res = self.result(op, par, bytes_)
+        for i, l in patches: res[i] = l
+        ok = g.all_([g.xor(r, w) ^ 1 for r, w in zip(res, want) if w is not None])
+
+        def fine(c): return not p.sat.sat([c, ok ^ 1]) and not p.sat.sat([c, others])
+        terms, stack = [], [cond]
+        while stack:
+            l = stack.pop()
+            f = g.fan[l >> 1]
+            if f and not l & 1: stack += list(f)
+            else: terms.append(l)
+        if len(terms) > 40: return cond
+        for t in sorted(terms, key=lambda l: -len(g.cone([l]))):
+            rest = [x for x in terms if x != t]
+            if len(rest) < len(terms) and fine(g.all_(rest)): terms = rest
+        return g.all_(terms)
+
+    def match(self, v, cond, bytes_):
+        p, g = self.p, self.p.g
+        if all(l < 2 for l in v): return 'ldi', sum(l << i for i, l in enumerate(v)), []
+        names = list(bytes_)
+        sig = g.sim(p.samples, v + self.cur + [b for n in names for b in bytes_[n]], WIDTH)
+        V, C, rest = sig[:8], sig[8:16], sig[16:]
+        live = self.live
+        cand = []
+        num = lambda S, j: sum((S[i] >> j & 1) << i for i in live)
+        mask = sum(1 << i for i in live)
+        diffs = {(num(V, j) - num(C, j)) & mask for j in range(64)}
+        top = max(live) + 1
+        if len(diffs) <= 2 and live == list(range(top)):
+            for d in diffs:
+                for c in (d, d - (1 << top)):
+                    if -16 <= c <= 15 and c: cand.append(('addi', c))
+        for f in (0, 1, 3): cand += [('shr', f), ('shl', f)]
+        for k, n in enumerate(names):
+            if sum(V[i] == rest[8 * k + i] for i in live) >= len(live) - 2: cand.append(('mov', n))
+        best = None
+        for op, par in cand:
+            r = self.result(op, par, bytes_)
+            bad = [i for i in range(8) if i in live and v[i] != r[i] and not p.true([g.xor(v[i], r[i]) ^ 1], [cond])]
+            # bits that hold no state must stay as they are
+            dead = [i for i in range(8) if i not in live]
+            if any(r[i] != self.cur[i] and not p.true([g.xor(r[i], self.cur[i]) ^ 1], [cond]) for i in dead): continue
+            if op == 'addi' and bad: continue
+            if len(bad) > 2 or (len(live) > 2 and len(bad) * 2 > len(live)): continue
+            if best is None or len(bad) < len(best[2]): best = (op, par, [(i, v[i]) for i in bad])
+            if not bad: break
+        return best
+
+
+# ---------------------------------------------------------------- choosing homes and building operations
+
+class Layout:
+    """Where every flip-flop lives. The same for every page of a program."""
+
+    def __init__(self):
+        self.addr = {}          # q bit -> bit address
+        self.inv = {}           # q bit -> 1 if stored inverted
+        self.free = []          # bit addresses for temporaries
+        self.flags = []         # flag bits for temporaries
+
+
+def layout(p, units, in_flags):
+    """Give every live flip-flop a place. Flip-flops that drive a port directly live in the port's register."""
+    L = Layout()
+    where = {}
+    for a, l in p.out.items():
+        if l > 1 and p.g.is_pi(l) and a not in (isa.POP, isa.PUSH): where.setdefault(l >> 1, []).append((a, l & 1))
+    used = set(p.out)
+    bytes_ = list(STATE_BYTES)
+    unit_bits = set()
+    for u in units:
+        # a whole byte that is a port
+        spots = [set((a >> 3) for a, inv in where.get(l >> 1, []) if not inv and a & 7 == i) for i, l in enumerate(u.cur) if l > 1]
+        both = set.intersection(*spots) if spots else set()
+        port_only = [b for b in both if all((8 * b + i) in p.out for i in range(8))]
+        u.home = port_only[0] if port_only and len(u.live) == 8 else bytes_.pop(0)
+        for i in u.live: L.addr[u.q[i]] = 8 * u.home + i; L.inv[u.q[i]] = 0
+        unit_bits |= set(u.q)
+    singles = [q for q in p.live if q not in unit_bits]
+    flags = list(range(1, 8))
+    gen = [8 * b + i for b in bytes_ for i in range(8)]
+    for q in singles:
+        w = [x for x in where.get(p.q_pi[q], []) if x[0] in p.out]
+        if w: L.addr[q], L.inv[q] = w[0]
+        elif q in in_flags and flags: L.addr[q], L.inv[q] = flags.pop(0), 0
+        else:
+            if not gen: raise CompileError('more state than one sheet holds')
+            L.addr[q], L.inv[q] = gen.pop(0), 0
+    L.flags, L.free = flags, gen
+    return L
+
+
+class Program:
+    """The operations of one pass, before scheduling."""
+
+    def __init__(self, p, L, units, effort=1, targets_extra=()):
+        g = p.g
+        self.p, self.L, self.ops = p, L, []
+        node_addr = dict(p.addr_of_pi)
+        node_inv = {}
+        for q, a in L.addr.items(): node_addr[p.q_pi[q]] = a; node_inv[p.q_pi[q]] = L.inv[q]
+        unit_bits = {b for u in units for b in u.q}
+        byte_home = {u.name: u.home for u in units}
+        # ---- targets for the table mapper
+        want = []                               # (literal, what)
+        for q in p.live:
+            if q not in unit_bits and p.d_lit[q] != p.src[q]: want.append((p.d_lit[q], ('q', q)))
+        for u in units:
+            for k, (cond, op, par, patches) in enumerate(u.choices):
+                if cond != 1: want.append((cond, ('guard', u, k)))
+                for i, l in patches:
+                    if l > 1: want.append((l, ('patch', u, k, i)))
+        homes = {a: q for q, a in L.addr.items()}
+        self.image = {}
+        self.port_ops = []
+        for a, l in p.out.items():
+            if a in homes: continue
+            if l < 2: self.image[a] = l
+            if l > 1 or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
+        luts, outs = g.map_luts([l for l, _ in want], 3, effort)
+        self.nlut_logic = len(luts)
+        # ---- tables
+        vals = {}
+        by_id = {}
+
+        def value(ref):                         # -> (value, inversion)
+            if ref[0] == 'pi': return ('s', node_addr[ref[1]]), node_inv.get(ref[1], 0)
+            o = by_id[ref[1]]
+            return ('o', o), 0
+        for i, ins, tt in luts:
+            o = Op('lut', ('temp',), tt=tt)
+            o.ins = [value(x) for x in ins]
+            by_id[i] = o; self.ops.append(o)
+        taken = set()
+
+        def table_to(ref, inv, dest):
+            """An operation that leaves the literal in dest. Reuses the table that makes it when that is free."""
+            if ref[0] == 'lut' and ref[1] not in taken:
+                o = by_id[ref[1]]; taken.add(ref[1]); o.dest = dest; o.neg = inv
+                return o
+            o = Op('lut', dest)
+            if ref[0] == 'const': o.tt = 0b1 * (ref[1] ^ inv); o.ins = []
+            else: o.ins = [value(ref)]; o.tt = 0b01 if inv else 0b10
+            self.ops.append(o)
+            return o
+        lit_ref = {}
+        for (l, what), r in zip(want, outs): lit_ref[what] = (r if r[0] == 'const' else r[:2], 0 if r[0] == 'const' else r[2])
+        order = sorted(lit_ref, key=lambda w: {'q': 0, 'port': 1, 'guard': 2, 'patch': 3}[w[0]])
+        push = pop = None
+        own = {}
+        for w in order:
+            ref, inv = lit_ref[w]
+            if w[0] == 'q':
+                q = w[1]; a = L.addr[q]
+                o = table_to(ref, inv ^ L.inv[q], ('bit', a)); o.writes = {a}; o.note = 'q'
+            elif w[0] == 'port':
+                a = w[1]
+                if a in (isa.POP, isa.PUSH) and ref == ('const', 0): continue
+                o = table_to(ref, inv, ('bit', a)); o.writes = {a}; o.note = 'port'
+                if a == isa.POP: pop = o
+                elif a == isa.PUSH: push = o
+                else: self.port_ops.append(o)
+        guards = {}                             # literal -> (value, inversion)
+
+        def guard_value(u, k):
+            cond = u.choices[k][0]
+            if cond == 1: return None
+            if cond in guards: return guards[cond]
+            if cond ^ 1 in guards: v, i = guards[cond ^ 1]; return v, i ^ 1
+            ref, inv = lit_ref[('guard', u, k)]
+            if ref[0] == 'pi':
+                a = node_addr[ref[1]]
+                if a < 8: r = (('s', a), inv ^ node_inv.get(ref[1], 0))
+                else:
+                    o = table_to(ref, node_inv.get(ref[1], 0), ('flag',)); r = (('o', o), inv)
+            else:
+                o = by_id[ref[1]]
+                if ref[1] in taken:
+                    if o.dest[0] == 'bit' and o.dest[1] < 8: r = (('o', o), inv ^ o.neg)
+                    elif o.dest[0] == 'flag': r = (('o', o), inv)
+                    else: o2 = table_to(ref, 0, ('flag',)); r = (('o', o2), inv)
+                else: taken.add(ref[1]); o.dest = ('flag',); r = (('o', o), inv)
+            guards[cond] = r
+            return r
+        for u in units:
+            mine = []
+            for k, (cond, op, par, patches) in enumerate(u.choices):
+                gv = guard_value(u, k)
+                o = Op('byte', ('byte', u.home), guard=gv, note=u.name)
+                f = o.fields
+                if op == 'ldi': f.update(op='ldi', const=par)
+                elif op == 'addi': f.update(op='addi', A=u.home, B=par & 31)
+                elif op == 'mov':
+                    src = byte_home.get(par, None)
+                    if src is None: src = {'uio_in': isa.PIN_UIO, 'in_data': isa.IN_DATA}[par]
+                    f.update(op='mov', B=src); o.reads |= {8 * src + i for i in range(8)}
+                else: f.update(op='sh', A=u.home, B=(op == 'shl') | par << 1)
+                o.writes = {8 * u.home + i for i in range(8)}
+                self.ops.append(o); mine.append(o)
+                for i, l in patches:
+                    a = 8 * u.home + i
+                    t = Op('lut', ('bit', a), note='patch', writes={a}, own=o)
+                    gi = [(gv[0], gv[1])] if gv else []
+                    if l < 2: ins, fn = [], lambda x: l
+                    else:
+                        ref, inv = lit_ref[('patch', u, k, i)]
+                        v, vi = value(ref)
+                        if v[0] == 'o' and ref[0] == 'lut' and ref[1] in taken: pass
+                        ins, fn = [(v, vi ^ inv)], None
+                    t.ins = gi + ins + [(('s', a), 0)]
+                    n = len(t.ins)
+                    for j in range(1 << n):
+                        b = [j >> x & 1 for x in range(n)]
+                        go = b[0] if gv else 1
+                        new = l if l < 2 else b[1 if gv else 0]
+                        t.tt |= (new if go else b[-1]) << j
+                    t.deps.append((o, 0)); t.cur = a
+                    self.ops.append(t)
+            for o in mine: o.group = set(x.id for x in mine)
+        # ---- inversions: a table that stores the complement changes how its readers see it
+        for o in self.ops:
+            o.ins = [(v, i ^ (v[1].neg if v[0] == 'o' else 0)) for v, i in o.ins]
+            if o.kind == 'lut':
+                n = len(o.ins); tt = 0
+                for j in range(1 << n):
+                    k = sum(((j >> x & 1) ^ o.ins[x][1]) << x for x in range(n))
+                    tt |= (o.tt >> k & 1) << j
+                o.tt = tt ^ ((1 << (1 << n)) - 1 if o.neg else 0)
+                o.ins = [(v, 0) for v, _ in o.ins]
+                for v, _ in o.ins:
+                    if v[0] == 's' and v[1] != getattr(o, 'cur', None): o.reads.add(v[1])
+            elif o.guard and o.guard[0][0] == 's': o.reads.add(o.guard[0][1])
+        for o in self.ops:
+            for v in o.values():
+                if v[0] == 'o': o.deps.append((v[1], 1))
+        # ---- links: the byte must be in place when the strobe is written, and must still be there
+        self.push, self.pop = push, pop
+        if push:
+            for o in self.ops:
+                if o is not push and any(248 <= a < 256 for a in o.writes):
+                    if all(a in homes for a in o.writes if a in p.out): o.deps.append((push, 1))
+                    else: push.deps.append((o, 0))
+        if pop: pop.writes |= {8 * isa.IN_DATA + i for i in range(8)}
+        # pins held in flip-flops must be shown before they change
+        self.after_commit = [o for o in self.ops if any(224 <= a < 246 and a in homes and a in p.out for a in o.writes)]
+        self.commit_needed = any(224 <= a < 246 for a in p.out)
+
+    def counts(self):
+        return sum(o.kind == 'lut' for o in self.ops), sum(o.kind == 'byte' for o in self.ops)
+
+
+# ---------------------------------------------------------------- scheduling
+
+class Schedule:
+    pass
+
+
+def schedule(prog, rng, commit, limit=250, noise=1.5):
+    """Greedy list scheduling. Returns a Schedule, or None if this attempt got stuck."""
+    ops = [o for o in prog.ops]
+    extra = {}
+    # users of every operation, and heights
+    height = {o.id: 0 for o in ops}
+    succ = {o.id: [] for o in ops}
+    for o in ops:
+        for d, w in o.deps: succ[d.id].append((o, w))
+    readers = {}                                # bit address -> operations that still need the old content
+    for o in ops:
+        for a in o.reads: readers.setdefault(a, set()).add(o.id)
+    writers = {}
+    for o in ops:
+        for a in o.writes: writers.setdefault(a, []).append(o)
+    for _ in range(12):
+        ch = False
+        for o in ops:
+            h = max([height[s.id] + w for s, w in succ[o.id]] + [height[x.id] for a in o.reads for x in writers.get(a, []) if x is not o] + [0])
+            if h > height[o.id] and h < 60: height[o.id] = h; ch = True
+        if not ch: break
+    left_users = {}                             # temp -> set of ids still to read it
+    for o in ops:
+        for v in o.values():
+            if v[0] == 'o': left_users.setdefault(v[1].id, set()).add(o.id)
+    prio = {o.id: height[o.id] + noise * rng.random() + (0.6 if o.kind == 'lut' and o.dest[0] == 'temp' else 0) for o in ops}
+    if commit is not None:
+        # everything that a pin output needs goes first
+        st = list(prog.port_ops)
+        seen = set()
+        while st:
+            o = st.pop()
+            if o.id in seen: continue
+            seen.add(o.id); prio[o.id] += 100
+            st += [d for d, _ in o.deps]
+    late = {o.id for o in prog.after_commit}
+    ports = {o.id for o in prog.port_ops}
+    time, loc = {}, {}
+    flags, free = list(prog.L.flags), list(prog.L.free)
+    rng.shuffle(flags)
+    todo = {o.id: o for o in ops}
+    words = []
+    copies = {}                                 # id -> home address for tables split by a cycle
+    t = 0
+    idle = 0
+
+    def dead_after(done_now, pool, kind):
+        """Free temporaries whose last reader has run."""
+        for i in list(loc):
+            if i in left_users and left_users[i]: continue
+            a = loc[i]
+            if time[i] >= t and not done_now: continue
+            if (a < 8) == (kind == 'flag') and time[i] < t: pool.append(a); del loc[i]
+    gone = {}
+
+    def ready(o):
+        for d, w in o.deps:
+            if d.id in todo or time[d.id] + w > t: return False
+        if o.id in late and commit is not None and t <= commit: return False
+        for a in o.writes:
+            r = readers.get(a)
+            if r and (len(r) > 1 or o.id not in r) and any(x != o.id for x in r): return False
+        return True
+
+    def put(o, w):
+        time[o.id] = t; del todo[o.id]
+        for a in o.reads: readers[a].discard(o.id)
+        for v in o.values():
+            if v[0] == 'o': left_users[v[1].id].discard(o.id)
+        w[o.kind] = o
+
+    def reclaim():
+        for i in list(loc):
+            if not left_users.get(i) and time[i] < t:
+                a = loc.pop(i); gone[i] = a
+                (flags if a < 8 else free).append(a)
+    while todo:
+        if t > limit: return None
+        w = {}
+        for _ in range(3):
+            did = False
+            for kind in (('byte', 'lut') if rng.random() < 0.5 else ('lut', 'byte')):
+                if kind in w: continue
+                reclaim()
+                c = [o for o in todo.values() if o.kind == kind and ready(o)]
+                c.sort(key=lambda o: -prio[o.id])
+                for o in c:
+                    if kind == 'lut' and o.dest[0] in ('temp', 'flag'):
+                        pool = flags if o.dest[0] == 'flag' else free if free else flags
+                        if o.dest[0] == 'flag':
+                            # do not take a flag long before it can be used
+                            if not pool: continue
+                            us = [todo[i] for i in left_users.get(o.id, ()) if i in todo and todo[i].kind == 'byte']
+                            if us and len(pool) <= 2 and not any(all(d is o or d.id not in todo for d, _ in x.deps) and
+                                                                 not any(any(y != x.id for y in readers.get(a, ())) for a in x.writes) for x in us): continue
+                        if not pool: continue
+                        loc[o.id] = pool.pop(0)
+                    put(o, w); did = True
+                    break
+            if not did: break
+        if not w:
+            idle += 1
+            if idle >= 1 and not (commit is not None and t <= commit and late & set(todo)):
+                # A ring of values that wait for each other. Compute one early, into a temporary.
+                c = [o for o in todo.values() if o.kind == 'lut' and o.dest[0] == 'bit' and o.note == 'q' and o.id not in copies and
+                     all(d.id not in todo and time[d.id] + dw <= t for d, dw in o.deps)]
+                if not c or not free: return None
+                # prefer the one whose inputs block most others
+                c.sort(key=lambda o: -sum(len(readers.get(a, ())) == 1 for a in o.reads) + rng.random())
+                o = c[0]
+                n = Op('lut', o.dest, ins=[(('o', o), 0)], tt=0b10, note='copy', writes=set(o.writes))
+                n.deps = [(o, 1)] + [d for d in o.deps if d[0] is prog.push]
+                copies[n.id] = o; extra[o.id] = n
+                loc[o.id] = free.pop(0); time[o.id] = t; del todo[o.id]
+                for a in o.reads: readers[a].discard(o.id)
+                for v in o.values():
+                    if v[0] == 'o': left_users[v[1].id].discard(o.id)
+                left_users.setdefault(o.id, set()).add(n.id)
+                todo[n.id] = n; prio[n.id] = prio[o.id]
+                if o.id in late: late = late | {n.id}
+                w['lut'] = o
+            elif idle > 8 and not (commit is not None and t <= commit): return None
+        else: idle = 0
+        if any(o.id in ports and time[o.id] > (commit if commit is not None else 999) for o in w.values()): return None
+        words.append(w); t += 1
+    n = len(words)
+    if 'byte' in words[-1]: words.append({}); n += 1
+    if commit is not None and commit >= n: 
+        while len(words) <= commit: words.append({})
+        if 'byte' in words[-1]: words.append({})
+    s = Schedule()
+    s.words, s.loc, s.commit = words, {**gone, **loc}, commit
+    s.split = set(extra)
+    return s
+
+
+def emit(prog, s):
+    """Turn a schedule into program words."""
+    def addr(v):
+        if v[0] == 's': return v[1]
+        o = v[1]
+        return s.loc[o.id] if o.id in s.loc else o.dest[1]
+    out = []
+    for t, w in enumerate(s.words):
+        x = Word()
+        if t == s.commit: x.commit = 1
+        if 'lut' in w:
+            o = w['lut']
+            src = [addr(v) for v, _ in o.ins] + [0] * (3 - len(o.ins))
+            n = len(o.ins)
+            x.a, x.b, x.c = src
+            x.tt = sum((o.tt >> (j & ((1 << n) - 1)) & 1) << j for j in range(8))
+            x.d = s.loc[o.id] if o.id in s.loc else o.dest[1]
+            x.note = o.note
+        if 'byte' in w:
+            o = w['byte']; f = o.fields
+            x.op, x.Y = OP[f['op']], o.dest[1]
+            x.A, x.B = f.get('A', 0), f.get('B', 0)
+            if 'const' in f: x.A, x.B = f['const'] >> 5, f['const'] & 31
+            x.fl = isa.ALWAYS if o.guard is None else addr(o.guard[0]) | o.guard[1] << 3
+            x.note += ' ' + o.note
+        elif t == len(s.words) - 1: x.op, x.fl = OP['crc'], isa.NEVER
+        out.append(x)
+    return out
+
+
+# ---------------------------------------------------------------- the whole thing
+
+def chunks(p):
+    """Registers that could be bytes."""
+    out = []
+    for n, bits in p.regs.items():
+        for i in range(0, len(bits), 8):
+            b = bits[i:i + 8]
+            if sum(x in p.d_lit for x in b) >= 3: out.append(Unit(p, f'{n}[{i}]' if len(bits) > 8 else n, b, i // 8))
+    return out
+
+
+def port_bytes(p):
+    b = {}
+    for n in ('uio_in', 'in_data'):
+        l = [2 * k for k, nm in p.g.pi_name.items() if nm[0] == 'i' and nm[1] == n]
+        if len(l) == 8: b[n] = l
+    return b
+
+
+class Result:
+    pass
+
+
+def solve(p, units, in_flags, rng, tries=60, effort=1, best=None):
+    L = layout(p, units, in_flags)
+    prog = Program(p, L, units, effort)
+    r = None
+    commits = [None] if not prog.commit_needed else [0] if not prog.port_ops else list(range(1, 14))
+    for c in commits:
+        for _ in range(tries):
+            s = schedule(prog, rng, c, limit=(r.n if r else 250), noise=rng.choice((0.5, 1.5, 4)))
+            if s and (r is None or len(s.words) < r.n):
+                r = Result(); r.n, r.s, r.prog, r.L, r.units = len(s.words), s, prog, L, units
+        if r and len(commits) > 1 and r.n <= max(prog.counts()) + 1: break
+    if r: r.counts = prog.counts()
+    return r
+
+
+def compile_design(p, seed=1, tries=60, verbose=False):
+    rng = random.Random(seed)
+    cand = chunks(p)
+    say = print if verbose else (lambda *a: None)
+    # which registers can be bytes at all; copies between registers need both to be bytes
+    names = {u.name: u for u in cand}
+    ok = list(cand)
+    while True:
+        srcs = {**port_bytes(p), **{u.name: u.cur for u in ok}}
+        bad = []
+        for u in ok:
+            u.choices = u.analyse(srcs)
+            if u.choices is None: bad.append(u)
+        if not bad: break
+        ok = [u for u in ok if u not in bad]
+    for u in ok: say('  byte', u.name, [(op, par, len(pt)) for _, op, par, pt in u.choices])
+    for u in cand:
+        if u not in ok: say('  bits', u.name)
+
+    def deps_ok(sel):
+        names = {u.name for u in sel} | set(port_bytes(p))
+        return all(par in names for u in sel for _, op, par, _ in u.choices if op == 'mov')
+
+    def attempt(sel, fl, tries, effort=1):
+        try: return solve(p, sel, fl, rng, tries, effort)
+        except CompileError: return None
+    sel, fl = list(ok), set()
+    best = attempt(sel, fl, tries)
+    if best: say('  all bytes', best.n, best.counts)
+    improved = True
+    while improved:
+        improved = False
+        for u in list(ok):
+            s2 = [x for x in sel if x is not u] if u in sel else sel + [u]
+            if not deps_ok(s2): continue
+            r = attempt(s2, fl, tries // 2)
+            if r and (best is None or (r.n, sum(r.counts)) < (best.n, sum(best.counts))):
+                best, sel, improved = r, s2, True
+                say('  flip', u.name, r.n, r.counts)
+    if best is None: raise CompileError('no schedule found')
+    # flip-flops that act as guards are better off among the flags
+    single = [q for q in p.live if q not in {b for u in sel for b in u.q}]
+    for q in single:
+        r = attempt(sel, fl | {q}, tries // 2)
+        if r and (r.n, sum(r.counts)) < (best.n, sum(best.counts)):
+            best = r; fl |= {q}; say('  flag', p.d.name.get(q), r.n, r.counts)
+    for e in (2, 1):
+        r = attempt(sel, fl, tries * 4, e)
+        if r and (r.n, sum(r.counts)) < (best.n, sum(best.counts)): best = r; say('  effort', e, r.n, r.counts)
+    best.words = emit(best.prog, best.s)
+    best.p = p
+    return best
+
+
+def image(r):
+    """The 32 state bytes at the start."""
+    m = [0] * 256
+    for a, v in r.prog.image.items(): m[a] = v
+    for q, a in r.L.addr.items(): m[a] = r.p.init[q] ^ r.L.inv[q]
+    m[0] = 1
+    return [sum(m[8 * b + i] << i for i in range(8)) for b in range(32)]
+
+
+def unit_padding(r):
+    """Bits of a register's byte that hold no state. They keep the value from the image."""
+    used = set(r.L.addr.values()) | set(r.prog.image)
+    return [8 * u.home + i for u in r.units for i in range(8) if 8 * u.home + i not in used]
+
+
+def check(r, n=200, seed=7):
+    """Quick random comparison of the program with the logic it came from. prove.py is the real check."""
+    p, g = r.p, r.p.g
+    rng = random.Random(seed)
+    v = p.make_samples(rng, n)
+    outs = list(p.out)
+    qs = list(r.L.addr)
+    res = g.sim(v, [p.d_lit[q] for q in qs] + [p.out[a] for a in outs], n)
+    img = image(r)
+    for j in range(n):
+        m = isa.Model()
+        for b in range(32): m.m[b] = img[b]
+        def setb(a, x): m.m[a >> 3] = m.m[a >> 3] & ~(1 << (a & 7)) | x << (a & 7)
+        junk = {a for a in range(1, 248) if not 8 <= a < 16 and not 192 <= a < 224} | {isa.CARRY}
+        for a in junk - set(r.prog.image) - set(unit_padding(r)): setb(a, rng.getrandbits(1))
+        for q, a in r.L.addr.items(): setb(a, (v[p.q_pi[q]] >> j & 1) ^ r.L.inv[q])
+        for nd, a in p.addr_of_pi.items(): setb(a, v[nd] >> j & 1)
+        got = {isa.POP: 0, isa.PUSH: 0}
+        for k, w in enumerate(r.words):
+            end = m.step(w)
+            if w.commit:
+                for a in outs:
+                    if 224 <= a < 246: got[a] = m.pins >> (a - 224) & 1
+            if m.popped: got[isa.POP] = 1
+            if m.pushed is not None:
+                got[isa.PUSH] = 1
+                for i in range(8): got[248 + i] = m.pushed >> i & 1
+            assert end == (k == len(r.words) - 1)
+        for a in list(r.prog.image) + unit_padding(r): assert m.bit(a) == img[a >> 3] >> (a & 7) & 1, ('fixed bit', a, j)
+        for x, q in zip(res, qs):
+            assert m.bit(r.L.addr[q]) ^ r.L.inv[q] == x >> j & 1, ('state', p.d.name.get(q), j)
+        for x, a in zip(res[len(qs):], outs):
+            if a >= 248 and not got[isa.PUSH]: continue
+            assert got[a] == x >> j & 1, ('port', a, j)
+    return True

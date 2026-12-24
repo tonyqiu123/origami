@@ -1,0 +1,127 @@
+// Origami: one sheet with its program memory, settings and links.
+// Copyright (c) 2026 tonyqiu123. SPDX-License-Identifier: Apache-2.0
+`default_nettype none
+
+module origami_slot (
+    input  wire         clk,
+    input  wire         rst_n,
+
+    // from the host, for this sheet
+    input  wire [7:0]   h_addr,
+    input  wire [63:0]  h_word,
+    input  wire         h_mem_wr,
+    input  wire         h_mem_rd,
+    input  wire         h_inj,
+    input  wire         h_cfg_wr,
+    input  wire         h_push,
+    input  wire         h_pop,
+    output wire [7:0]   peek,
+    output wire [63:0]  mem_q,
+    output wire [7:0]   levels,
+
+    // pins
+    input  wire [12:0]  pins,
+    output wire [21:0]  staged,
+    output wire         commit,
+    output reg  [13:0]  own,           // {uo[7:2], uio[7:0]} driven by this sheet
+
+    // link in from the host or from another sheet, link out to either
+    output reg  [2:0]   src,           // bit 2: from sheet src[1:0]
+    input  wire         x_valid,       // the other sheet's link out
+    input  wire [7:0]   x_data,
+    output wire         x_take,
+    output wire         o_valid,
+    output wire [7:0]   o_data,
+    input  wire         o_take,        // another sheet takes a byte
+    output wire         late
+);
+    // ---- settings
+    reg  [5:0]  mode;                  // {edge_fall, edge_rise, lock, event, timer, run}
+    reg  [15:0] period;
+    reg  [7:0]  frac, lock_at, lock_win;
+    reg  [12:0] watch;
+    reg         step, clear_late, clear_links;
+    wire [7:0]  d = h_word[7:0];
+
+    always @(posedge clk or negedge rst_n)
+        if (!rst_n) begin
+            mode <= 6'd0; period <= 16'd0; frac <= 8'd0; lock_at <= 8'd0; lock_win <= 8'd0; watch <= 13'd0;
+            own <= 14'd0; src <= 3'd0; step <= 1'b0; clear_late <= 1'b0; clear_links <= 1'b0;
+        end else begin
+            step <= 1'b0; clear_late <= 1'b0; clear_links <= 1'b0;
+            if (h_cfg_wr) case (h_addr[3:0])
+                4'd0:  mode         <= d[5:0];
+                4'd1:  period[7:0]  <= d;
+                4'd2:  period[15:8] <= d;
+                4'd3:  frac         <= d;
+                4'd4:  lock_at      <= d;
+                4'd5:  lock_win     <= d;
+                4'd6:  watch[7:0]   <= d;
+                4'd7:  watch[12:8]  <= d[4:0];
+                4'd8:  own[7:0]     <= d;
+                4'd9:  own[13:8]    <= d[5:0];
+                4'd10: src          <= d[2:0];
+                4'd11: {clear_links, clear_late, step} <= d[2:0];
+                default: ;
+            endcase
+        end
+
+    // ---- links
+    wire       pop, push, in_valid, in_valid_n, in_ready, out_valid, out_ready_n;
+    wire [7:0] in_data, out_data;
+    wire [2:0] in_used, out_used;
+    wire       unused_ready;
+
+    assign x_take = src[2] & x_valid & in_ready;
+    origami_link link_in (
+        .clk(clk), .rst_n(rst_n), .clear(clear_links),
+        .push(src[2] ? x_valid : h_push), .din(src[2] ? x_data : d),
+        .pop(pop), .dout(in_data), .valid(in_valid), .valid_n(in_valid_n), .ready(in_ready), .ready_n(), .used(in_used)
+    );
+    origami_link link_out (
+        .clk(clk), .rst_n(rst_n), .clear(clear_links),
+        .push(push), .din(out_data),
+        .pop(h_pop | o_take), .dout(o_data), .valid(out_valid), .valid_n(), .ready(unused_ready), .ready_n(out_ready_n), .used(out_used)
+    );
+    assign o_valid = out_valid;
+    assign levels  = {1'b0, in_used, 1'b0, out_used};
+
+    // ---- the sheet and its program memory
+    wire       mem_en, busy;
+    wire [7:0] mem_addr;
+
+    origami_sheet sheet (
+        .clk(clk), .rst_n(rst_n),
+        .run(mode[0]), .step(step), .clear(clear_late), .timer_en(mode[1]), .event_en(mode[2]), .lock_en(mode[3]),
+        .edge_rise(mode[4]), .edge_fall(mode[5]), .period(period), .frac(frac), .lock_at(lock_at), .lock_win(lock_win), .watch(watch),
+        .inj(h_inj), .inj_word(h_word), .peek(peek),
+        .mem_en(mem_en), .mem_addr(mem_addr), .mem_q(mem_q),
+        .pins(pins), .staged(staged), .commit(commit),
+        .in_data(in_data), .in_valid(in_valid_n), .pop(pop), .out_data(out_data), .push(push), .out_ready(out_ready_n),
+        .busy(busy), .late(late)
+    );
+
+    RM_IHPSG13_1P_256x64_c2_bm_bist sram (
+        .A_CLK      (clk),
+        .A_MEN      (mem_en | h_mem_wr | h_mem_rd),
+        .A_WEN      (h_mem_wr),
+        .A_REN      (~h_mem_wr),
+        .A_ADDR     (mem_en ? mem_addr : h_addr),
+        .A_DIN      (h_word),
+        .A_DLY      (1'b1),             // must be tied high, see the macro's datasheet
+        .A_DOUT     (mem_q),
+        .A_BM       ({64{1'b1}}),
+        .A_BIST_CLK (1'b0),
+        .A_BIST_EN  (1'b0),
+        .A_BIST_MEN (1'b0),
+        .A_BIST_WEN (1'b0),
+        .A_BIST_REN (1'b0),
+        .A_BIST_ADDR(8'd0),
+        .A_BIST_DIN (64'd0),
+        .A_BIST_BM  (64'd0)
+    );
+
+    wire _unused = &{1'b0, busy, in_valid, unused_ready, h_addr[7:4], 1'b0};
+endmodule
+
+`default_nettype wire

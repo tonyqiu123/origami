@@ -1,40 +1,73 @@
-# SPDX-FileCopyrightText: © 2024 Tiny Tapeout
-# SPDX-License-Identifier: Apache-2.0
+"""Whole-chip tests through the pins only, so the same file runs on the RTL and on the finished layout's netlist."""
+import random
 
 import cocotb
-from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles
+
+from chip import Chip, CLOCK_HZ, host
+from origami import isa
+from origami.isa import OP, Word
+
+AND = 0x88
+SHEETS = [0]
 
 
 @cocotb.test()
-async def test_project(dut):
-    dut._log.info("Start")
+async def memory(dut):
+    """Every bit of the program memory holds both values, and addresses do not alias."""
+    c = Chip(dut); await c.reset()
+    rng = random.Random(1)
+    for s in SHEETS:
+        words = [rng.getrandbits(64) for _ in range(256)]
+        for flip in (0, (1 << 64) - 1):
+            data = b''.join((w ^ flip).to_bytes(8, 'big') for w in words)
+            await c.transfer(host.cmd(host.PROG, s, 0, data))
+            got = await c.transfer(host.cmd(host.READ, s, 0, bytes(1 + len(data))))
+            assert got[3:] == data
 
-    # Set the clock period to 10 us (100 KHz)
-    clock = Clock(dut.clk, 10, unit="us")
-    cocotb.start_soon(clock.start())
 
-    # Reset
-    dut._log.info("Reset")
-    dut.ena.value = 1
-    dut.ui_in.value = 0
-    dut.uio_in.value = 0
-    dut.rst_n.value = 0
-    await ClockCycles(dut.clk, 10)
-    dut.rst_n.value = 1
+@cocotb.test()
+async def state(dut):
+    """All state bytes can be written and read back, through words that the host runs."""
+    c = Chip(dut); await c.reset()
+    rng = random.Random(2)
+    for s in SHEETS:
+        img = [rng.getrandbits(8) for _ in range(32)]
+        img[0] |= 1; img[30] &= 0x3F
+        await c.send_all(host.load(s, [0], img))
+        for b in list(range(24)) + list(range(28, 32)): assert await c.peek(s, b) == img[b], b
 
-    dut._log.info("Test project behavior")
 
-    # Set the input values you want to test
-    dut.ui_in.value = 20
-    dut.uio_in.value = 30
+def echo():
+    """Sends back every byte plus one, and counts passes on the uio pins."""
+    return [
+        Word(op=OP['addi'], fl=0, Y=isa.OUT_DATA, A=isa.IN_DATA, B=1),
+        Word(op=OP['addi'], fl=0, Y=isa.OUT, A=isa.OUT, B=1, tt=AND, a=isa.IN_VALID, b=isa.OUT_READY, c=0, d=isa.PUSH, commit=1),
+        Word(tt=AND, a=isa.IN_VALID, b=isa.OUT_READY, c=0, d=isa.POP),
+        Word(op=OP['crc'], fl=isa.NEVER),
+    ]
 
-    # Wait for one clock cycle to see the output values
-    await ClockCycles(dut.clk, 1)
 
-    # The following assersion is just an example of how to check the output values.
-    # Change it to match the actual expected output of your module:
-    assert dut.uo_out.value == 50
-
-    # Keep testing the module by changing the input values, waiting for
-    # one or more clock cycles, and asserting the expected output values.
+@cocotb.test()
+async def links_and_clock(dut):
+    """Bytes go in and out in order, and the virtual clock has the right average rate."""
+    c = Chip(dut); await c.reset()
+    rng = random.Random(3)
+    for s in SHEETS:
+        img = [0] * 32; img[0] = 1; img[isa.OE] = 0xFF; img[isa.OUT] = 0xA5
+        await c.send_all(host.load(s, echo(), img, own_uio=0xFF))
+        assert int(dut.uio_oe.value) == 0xFF and int(dut.uio_out.value) == 0xA5
+        await c.send_all(host.free_run(s, CLOCK_HZ, 7_000_000))
+        await ClockCycles(dut.clk, 20)
+        a = int(dut.uio_out.value); await ClockCycles(dut.clk, 1200); b = int(dut.uio_out.value)
+        assert abs((b - a) % 256 - 140) <= 1, (a, b)
+        sent, got = [rng.getrandbits(8) for _ in range(40)], []
+        for i in range(0, 40, 4):
+            r = await c.transfer(host.send(s, sent[i:i + 4]))
+            assert r[1] == 0x00
+            r = await c.transfer(host.receive(s, 5))
+            assert r[1] & 7 == 4 and r[0] == 1 << s, r.hex()
+            got += r[2:6]
+        assert got == [(x + 1) & 255 for x in sent]
+        await c.transfer(host.config(s, host.OWN, 0, 0))
+        assert int(dut.uio_oe.value) == 0

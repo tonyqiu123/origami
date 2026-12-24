@@ -1,0 +1,209 @@
+"""Read Verilog through Yosys and keep both views of it: the word-level cells and a bit-level logic graph."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+
+YOSYS = os.environ.get('YOSYS', 'yosys')
+CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'yosys')
+
+# The proof (prove.py) starts from exactly this script too, so both see the same circuit.
+PREP = ('read_verilog -sv {files}; {params} hierarchy -check -top {top}; proc; flatten; '
+        'chformal -remove; delete t:$print t:$check t:$scopeinfo; memory_map; async2sync; dffunmap; setundef -zero; '
+        'opt_expr; opt_clean')
+
+
+class SourceError(Exception):
+    pass
+
+
+def prep_script(files, top, params=None):
+    ps = ''.join(f'chparam -set {k} {v} {top}; ' for k, v in (params or {}).items())
+    return PREP.format(files=' '.join(files), params=ps, top=top)
+
+
+def yosys_json(script, files):
+    """Run Yosys and return its JSON. Kept in build/yosys under a hash of the script and the sources."""
+    h = hashlib.sha256(script.encode())
+    for f in files: h.update(open(f, 'rb').read())
+    os.makedirs(CACHE, exist_ok=True)
+    out = os.path.join(CACHE, h.hexdigest()[:24] + '.json')
+    if not os.path.exists(out):
+        r = subprocess.run([YOSYS, '-q', '-p', f'{script}; write_json {out}.tmp'], capture_output=True, text=True)
+        if r.returncode: raise SourceError((r.stdout + r.stderr)[-1500:])
+        os.replace(out + '.tmp', out)
+    return open(out).read()
+
+
+class Design:
+    """One module: inputs, outputs and flip-flops, with the next state as word cells."""
+
+    def __init__(self, files, top, params=None):
+        script = prep_script(files, top, params)
+        # Simplify, but keep every flip-flop: the proof matches them by name. pmuxtree leaves only two-way choices.
+        script += ('; pmuxtree; opt_expr -mux_undef -undriven -fine; opt_merge; opt_muxtree; opt_reduce -full; opt_merge; opt_share; '
+                   'opt_expr -fine; opt_merge; opt_muxtree; opt_reduce -full; opt_merge; opt_expr -fine; opt_clean; wreduce t:* t:$dff %d; opt_clean; dffunmap; '
+                   'techmap t:$shift t:$shiftx t:$shl t:$shr t:$sshl t:$sshr t:$mul t:$div t:$mod t:$pow t:$macc t:$alu t:$lcu %u %u %u %u %u %u %u %u %u %u %u; '
+                   'opt_expr; opt_merge; opt_clean')
+        mod = json.loads(yosys_json(script, files))['modules'][top]
+        self.top = top
+        self.ports = {n: (p['direction'], p['bits']) for n, p in mod['ports'].items()}
+        self.cells = mod['cells']
+        self.drv = {}
+        self.ffs = []                       # (q bit, d bit)
+        self.clocks = set()
+        for n, c in self.cells.items():
+            con = c['connections']
+            if c['type'] in ('$dff', '$_DFF_P_', '$_DFF_N_'):
+                pol = c['type'] == '$_DFF_P_' or (c['type'] == '$dff' and int(c['parameters']['CLK_POLARITY'], 2) == 1)
+                clk = con['CLK' if c['type'] == '$dff' else 'C'][0]
+                self.clocks.add((clk, pol))
+                self.ffs += list(zip(con['Q'], con['D']))
+            elif c['type'] in ('$dlatch', '$_DLATCH_P_', '$_DLATCH_N_', '$sr', '$dffsr', '$aldff', '$tribuf', '$_TBUF_') or 'mem' in c['type']:
+                raise SourceError(f'{c["type"]} is not supported ({n})')
+            else:
+                for i, b in enumerate(con.get('Y', [])): self.drv[b] = (n, i)
+        clk = self.ports.get('clk', (0, [None]))[1][0]
+        if self.clocks - {(clk, True)}:
+            raise SourceError(f'one clock named clk is supported, this has {len(self.clocks)}')
+        self.q = [q for q, _ in self.ffs]
+        self.qset = set(self.q)
+        # names and grouping: the shortest net name that holds a flip-flop bit names it
+        self.init = {}
+        best = {}
+        for name, n in mod['netnames'].items():
+            iv = n['attributes'].get('init')
+            for i, b in enumerate(n['bits']):
+                if b in self.qset:
+                    if iv and i < len(iv) and iv[-1 - i] in '01': self.init[b] = int(iv[-1 - i])
+                    key = (n.get('hide_name', 0), name.count('.'), len(name), name)
+                    if b not in best or key < best[b][0]: best[b] = (key, name, i)
+        self.name = {b: (v[1], v[2]) for b, v in best.items()}
+        self.regs = {}                      # name -> bits, low first
+        for b in self.q:
+            nm, i = self.name.get(b, (f'n{b}', 0))
+            self.regs.setdefault(nm, []).append((i, b))
+        self.regs = {n: [b for _, b in sorted(v)] for n, v in self.regs.items()}
+        # an asynchronous reset hides the register's own name behind a multiplexer: use that name for people
+        self.pretty = dict(self.name)
+        pub = {b: (nm, i) for nm, n in mod['netnames'].items() if not n.get('hide_name') for i, b in enumerate(n['bits'])}
+        for c in self.cells.values():
+            if c['type'] in ('$mux', '$_MUX_'):
+                con = c['connections']
+                for a, b, y in zip(con['A'], con['B'], con['Y']):
+                    for q, k in ((a, b), (b, a)):
+                        if q in self.qset and k in ('0', '1') and self.pretty.get(q, ('$',))[0].startswith('$') and y in pub: self.pretty[q] = pub[y]
+
+    def d_of(self):
+        return dict(self.ffs)
+
+    # ---- bit-level logic
+    def blast(self, g, src):
+        """Returns f(bits) -> literals. src maps a net bit (flip-flop output or module input) to a literal."""
+        memo = {'0': 0, '1': 1, 'x': 0, 'z': 0}
+        memo.update(src)
+        cells, drv = self.cells, self.drv
+
+        def cell(n):
+            c = cells[n]; t = c['type']; con = c['connections']; p = c['parameters']
+            val = lambda k: [memo[b] for b in con[k]]
+
+            def ext(k, w):
+                v = val(k); s = int(p.get(k + '_SIGNED', '0'), 2) and v
+                return (v + [v[-1] if s else 0] * w)[:w]
+            w = len(con['Y'])
+            red = {'$reduce_and': lambda a: g.all_(a), '$reduce_or': lambda a: g.any_(a), '$reduce_bool': lambda a: g.any_(a)}
+            if t in ('$_AND_', '$_OR_', '$_XOR_', '$_XNOR_', '$_NAND_', '$_NOR_', '$_ANDNOT_', '$_ORNOT_'):
+                a, b = val('A')[0], val('B')[0]
+                y = [{'$_AND_': lambda: g.and_(a, b), '$_OR_': lambda: g.or_(a, b), '$_XOR_': lambda: g.xor(a, b),
+                      '$_XNOR_': lambda: g.xor(a, b) ^ 1, '$_NAND_': lambda: g.and_(a, b) ^ 1, '$_NOR_': lambda: g.or_(a, b) ^ 1,
+                      '$_ANDNOT_': lambda: g.and_(a, b ^ 1), '$_ORNOT_': lambda: g.or_(a, b ^ 1)}[t]()]
+            elif t == '$_NOT_': y = [val('A')[0] ^ 1]
+            elif t in ('$_MUX_', '$_NMUX_'):
+                y = [g.mux(val('S')[0], val('A')[0], val('B')[0]) ^ (t == '$_NMUX_')]
+            elif t in ('$not', '$pos', '$neg'):
+                a = ext('A', w)
+                y = [x ^ 1 for x in a] if t == '$not' else a if t == '$pos' else g.add([x ^ 1 for x in a], [0] * w, 1)[0]
+            elif t in ('$and', '$or', '$xor', '$xnor'):
+                f = {'$and': g.and_, '$or': g.or_, '$xor': g.xor, '$xnor': lambda a, b: g.xor(a, b) ^ 1}[t]
+                y = [f(a, b) for a, b in zip(ext('A', w), ext('B', w))]
+            elif t in red: y = [red[t](val('A'))]
+            elif t in ('$reduce_xor', '$reduce_xnor'):
+                x = 0
+                for a in val('A'): x = g.xor(x, a)
+                y = [x ^ (t == '$reduce_xnor')]
+            elif t == '$logic_not': y = [g.any_(val('A')) ^ 1]
+            elif t == '$logic_and': y = [g.and_(g.any_(val('A')), g.any_(val('B')))]
+            elif t == '$logic_or': y = [g.or_(g.any_(val('A')), g.any_(val('B')))]
+            elif t in ('$add', '$sub'):
+                a, b = ext('A', w), ext('B', w)
+                y = g.add(a, [x ^ (t == '$sub') for x in b], int(t == '$sub'))[0]
+            elif t in ('$eq', '$ne', '$eqx', '$nex', '$lt', '$le', '$gt', '$ge'):
+                m = max(len(con['A']), len(con['B'])) + 1
+                sg = int(p['A_SIGNED'], 2) and int(p['B_SIGNED'], 2)
+                if sg: a, b = ext('A', m), ext('B', m); a[-1] ^= 1; b[-1] ^= 1
+                else: a, b = (val('A') + [0] * m)[:m], (val('B') + [0] * m)[:m]
+                y = [{'$eq': lambda: g.eq(a, b), '$eqx': lambda: g.eq(a, b), '$ne': lambda: g.eq(a, b) ^ 1, '$nex': lambda: g.eq(a, b) ^ 1,
+                      '$lt': lambda: g.ult(a, b), '$ge': lambda: g.ult(a, b) ^ 1, '$gt': lambda: g.ult(b, a), '$le': lambda: g.ult(b, a) ^ 1}[t]()]
+            elif t == '$mux':
+                s = val('S')[0]; y = [g.mux(s, a, b) for a, b in zip(val('A'), val('B'))]
+            elif t in ('$logic_not',): y = [g.any_(val('A')) ^ 1]
+            else: raise SourceError(f'cell {t} is not supported')
+            y = (y + [0] * w)[:w]
+            for b, l in zip(con['Y'], y): memo.setdefault(b, l)
+
+        def need(bits):
+            stack = [b for b in bits if b not in memo]
+            path = set()
+            while stack:
+                b = stack[-1]
+                if b in memo: stack.pop(); continue
+                if b not in drv: raise SourceError(f'net {b} has no driver')
+                n = drv[b][0]
+                deps = [x for k, v in cells[n]['connections'].items() if k != 'Y' for x in v if x not in memo]
+                if deps:
+                    if n in path: raise SourceError(f'combinational loop through {n}')
+                    path.add(n); stack += deps
+                else:
+                    cell(n); path.discard(n); stack.pop()
+            return [memo[b] for b in bits]
+        need.memo = memo
+        return need
+
+    # ---- reset
+    def reset_state(self):
+        """The state after reset, by three-valued simulation. Bits that reset does not set use the Verilog
+        initial value, or 0. Returns {bit: value} and the set of bits that reset leaves alone."""
+        from .aig import Aig
+        g = Aig()
+        lit = {q: g.pi(('q', q)) for q in self.q}
+        for n, (dr, bits) in self.ports.items():
+            if dr == 'input':
+                for b in bits: lit[b] = g.pi(('i', n, b)) if n != 'rst' else 1
+        f = self.blast(g, lit)
+        nxt = f([d for _, d in self.ffs])
+        val = {}
+        for _ in range(8):
+            v = {0: (0, 1)}                 # node -> (can be 1, can be 0)
+            for n in g.cone(nxt):
+                fa = g.fan[n]
+                if fa:
+                    a, b = [v[x >> 1] if not x & 1 else v[x >> 1][::-1] for x in fa]
+                    v[n] = (a[0] & b[0], a[1] | b[1])
+                elif n:
+                    nm = g.pi_name[n]
+                    k = val.get(nm[1]) if nm[0] == 'q' else None
+                    v[n] = (1, 1) if k is None else (k, 1 - k)
+            new = {}
+            for (q, _), l in zip(self.ffs, nxt):
+                one, zero = v[l >> 1] if not l & 1 else v[l >> 1][::-1]
+                if one + zero == 1: new[q] = one
+            if new == val: break
+            val = new
+        free = {q for q in self.q if q not in val}
+        return {q: val.get(q, self.init.get(q, 0)) for q in self.q}, free
+
+
+def short(name):
+    return re.sub(r'^\\', '', name)

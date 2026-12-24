@@ -1,0 +1,229 @@
+"""And-inverter graphs with structural hashing, LUT mapping through ABC, and SAT queries.
+
+A literal is 2 * node + inverted. Literal 0 is false, 1 is true.
+"""
+import os
+import subprocess
+import tempfile
+
+from pysat.solvers import Cadical153
+
+ABC = os.environ.get('YOSYS_ABC', 'yosys-abc')
+RESYN = 'balance; rewrite; refactor; balance; rewrite; rewrite -z; balance; refactor -z; rewrite -z; balance'
+
+
+class Aig:
+    def __init__(self):
+        self.fan = [None]       # node -> (a, b), or None for constant and inputs
+        self.hash = {}
+        self.pis = []           # nodes
+        self.pi_name = {}
+
+    def pi(self, name):
+        self.fan.append(None)
+        n = len(self.fan) - 1
+        self.pis.append(n); self.pi_name[n] = name
+        return 2 * n
+
+    def is_pi(self, lit):
+        return (lit >> 1) in self.pi_name
+
+    def and_(self, a, b):
+        if a > b: a, b = b, a
+        if a == 0 or a == b ^ 1: return 0
+        if a == 1 or a == b: return b
+        # one level of absorption
+        for x, y in ((a, b), (b, a)):
+            f = self.fan[y >> 1]
+            if f:
+                if not y & 1:
+                    if x in f: return y
+                    if x ^ 1 in f: return 0
+                elif x ^ 1 in f: return x
+                elif x == f[0]: return self.and_(x, f[1] ^ 1)
+                elif x == f[1]: return self.and_(x, f[0] ^ 1)
+        k = (a, b)
+        if k not in self.hash:
+            self.fan.append(k); self.hash[k] = 2 * (len(self.fan) - 1)
+        return self.hash[k]
+
+    def or_(self, a, b): return self.and_(a ^ 1, b ^ 1) ^ 1
+    def xor(self, a, b):
+        if a < 2: return b ^ a
+        if b < 2: return a ^ b
+        if a == b: return 0
+        if a == b ^ 1: return 1
+        s = (a ^ b) & 1
+        a, b = a & ~1, b & ~1
+        if a > b: a, b = b, a
+        return self.or_(self.and_(a, b ^ 1), self.and_(a ^ 1, b)) ^ s
+
+    def mux(self, s, a, b):
+        """a if s is false, b if s is true"""
+        if s == 0 or a == b: return a
+        if s == 1: return b
+        if a == b ^ 1: return self.xor(s, a)
+        return self.or_(self.and_(s ^ 1, a), self.and_(s, b))
+
+    def all_(self, xs):
+        xs = sorted(set(xs)); r = 1
+        while len(xs) > 1: xs = [self.and_(*xs[i:i + 2]) if len(xs[i:i + 2]) == 2 else xs[i] for i in range(0, len(xs), 2)]
+        return xs[0] if xs else r
+
+    def any_(self, xs): return self.all_([x ^ 1 for x in xs]) ^ 1
+    def eq(self, A, B): return self.all_([self.xor(a, b) ^ 1 for a, b in zip(A, B)])
+    def add(self, A, B, c=0):
+        out = []
+        for a, b in zip(A, B):
+            x = self.xor(a, b)
+            out.append(self.xor(x, c))
+            c = self.or_(self.and_(a, b), self.and_(x, c))
+        return out, c
+
+    def ult(self, A, B):
+        lt = 0
+        for a, b in zip(A, B): lt = self.mux(self.xor(a, b), lt, b)
+        return lt
+
+    # ---- cones
+    def cone(self, lits, stop=()):
+        """Nodes under lits in topological order."""
+        seen, out, stack = set(stop), [], [(l >> 1, 0) for l in lits]
+        while stack:
+            n, done = stack.pop()
+            if done: out.append(n); continue
+            if n in seen: continue
+            seen.add(n); stack.append((n, 1))
+            if self.fan[n]: stack += [(self.fan[n][0] >> 1, 0), (self.fan[n][1] >> 1, 0)]
+        return out
+
+    def support(self, lits):
+        return {n for n in self.cone(lits) if n in self.pi_name}
+
+    def sim(self, values, lits, width):
+        """Bit-parallel simulation. values: node -> int of `width` bits."""
+        ones = (1 << width) - 1; v = {0: 0}
+        for n in self.cone(lits):
+            f = self.fan[n]
+            if f: v[n] = (v[f[0] >> 1] ^ (ones if f[0] & 1 else 0)) & (v[f[1] >> 1] ^ (ones if f[1] & 1 else 0))
+            elif n: v[n] = values[n]
+        return [v[l >> 1] ^ (ones if l & 1 else 0) for l in lits]
+
+    def subst(self, lits, repl):
+        """Rebuild lits with some input nodes replaced: node -> literal."""
+        new = {0: 0}
+        for n in self.cone(lits):
+            f = self.fan[n]
+            if f: new[n] = self.and_(new[f[0] >> 1] ^ (f[0] & 1), new[f[1] >> 1] ^ (f[1] & 1))
+            elif n: new[n] = repl.get(n, 2 * n)
+        return [new[l >> 1] ^ (l & 1) for l in lits]
+
+    # ---- SAT
+    def solver(self):
+        return Sat(self)
+
+    # ---- LUT mapping
+    def map_luts(self, lits, k=3, effort=1):
+        """Cover the logic with k-input LUTs.
+
+        Returns (luts, outs). luts: list of (id, inputs, truth table) in topological order, where an input
+        is ('pi', node) or ('lut', id). outs: for each literal, ('const', 0 or 1), or (kind, ref, inverted).
+        """
+        want, order = {}, []
+        for l in lits:
+            if l > 1 and not self.is_pi(l) and l not in want and l ^ 1 not in want:
+                want[l] = len(order); order.append(l)
+        luts, named = [], {}
+        if order:
+            nodes = self.cone(order)
+            pis = [n for n in nodes if n in self.pi_name]
+            ands = [n for n in nodes if self.fan[n]]
+            num = {0: 0}
+            for i, n in enumerate(pis + ands): num[n] = i + 1
+            enc = lambda l: 2 * num[l >> 1] | l & 1
+            t = [f'aag {len(pis) + len(ands)} {len(pis)} 0 {len(order)} {len(ands)}']
+            t += [str(2 * num[n]) for n in pis] + [str(enc(l)) for l in order]
+            t += [f'{2 * num[n]} {enc(self.fan[n][0])} {enc(self.fan[n][1])}' for n in ands]
+            with tempfile.TemporaryDirectory() as d:
+                _aag_to_aig(t, d + '/a.aig')
+                opt = {0: 'strash; if -K %d -a' % k,
+                       1: 'strash; dc2; dch -f; if -K %d -a; mfs2 -a -e; strash; dch -f; if -K %d -a; mfs2 -a -e' % (k, k),
+                       2: f'strash; ifraig; dc2; dc2; {RESYN}; dch -f; if -K {k} -a; mfs2 -a -e; strash; {RESYN}; dc2; dch -f; if -K {k} -a; mfs2 -a -e; '
+                          f'strash; {RESYN}; {RESYN}; dch -f; if -K {k} -a; mfs2 -a -e'}[effort]
+                r = subprocess.run([ABC, '-q', f'read_aiger {d}/a.aig; {opt}; write_blif {d}/o.blif'], capture_output=True, text=True)
+                if not os.path.exists(d + '/o.blif'): raise RuntimeError('abc: ' + r.stdout[-500:] + r.stderr[-500:])
+                blif = open(d + '/o.blif').read().replace('\\\n', ' ')
+            ins, outs, tabs = [], [], []
+            for line in blif.split('\n'):
+                w = line.split()
+                if not w or w[0].startswith('#'): continue
+                if w[0] == '.inputs': ins = w[1:]
+                elif w[0] == '.outputs': outs = w[1:]
+                elif w[0] == '.names': tabs.append((w[1:], []))
+                elif w[0][0] != '.': tabs[-1][1].append(w)
+            ref = {n: ('pi', p) for n, p in zip(ins, pis)}
+            pend = tabs
+            while pend:
+                rest = []
+                for sig, rows in pend:
+                    src, dst = sig[:-1], sig[-1]
+                    if not all(s in ref for s in src): rest.append((sig, rows)); continue
+                    tt = 0
+                    val = int(rows[0][-1]) if rows else 1
+                    for i in range(1 << len(src)):
+                        hit = any(all(c == '-' or int(c) == (i >> j & 1) for j, c in enumerate(r[0] if src else '')) for r in rows)
+                        if hit == bool(val): tt |= 1 << i
+                    luts.append((len(luts), [ref[s] for s in src], tt))
+                    ref[dst] = ('lut', len(luts) - 1)
+                assert len(rest) < len(pend)
+                pend = rest
+            for l, o in zip(order, outs): named[l] = ref[o]
+        res = []
+        for l in lits:
+            if l < 2: res.append(('const', l))
+            elif self.is_pi(l): res.append(('pi', l >> 1, l & 1))
+            elif l in named: res.append((*named[l], 0))
+            else: res.append((*named[l ^ 1], 1))
+        return luts, res
+
+
+def _aag_to_aig(t, path):
+    m, i, _, o, a = map(int, t[0].split()[1:])
+    with open(path, 'wb') as f:
+        f.write(f'aig {m} {i} 0 {o} {a}\n'.encode())
+        for l in t[1 + i:1 + i + o]: f.write((l + '\n').encode())
+        for l in t[1 + i + o:]:
+            g, x, y = map(int, l.split())
+            if x < y: x, y = y, x
+            for d in (g - x, x - y):
+                while d > 127: f.write(bytes([d & 127 | 128])); d >>= 7
+                f.write(bytes([d]))
+
+
+class Sat:
+    def __init__(self, g):
+        self.g, self.s, self.done = g, Cadical153(), {0}
+        self.s.add_clause([-1])     # variable of node n is n + 1
+
+    def v(self, l):
+        n = l >> 1
+        if n not in self.done:
+            for m in self.g.cone([l], stop=self.done):
+                self.done.add(m)
+                f = self.g.fan[m]
+                if f:
+                    a, b = [(x >> 1) + 1 if not x & 1 else -(x >> 1) - 1 for x in f]
+                    self.s.add_clause([-m - 1, a]); self.s.add_clause([-m - 1, b]); self.s.add_clause([m + 1, -a, -b])
+        return -n - 1 if l & 1 else n + 1
+
+    def sat(self, lits):
+        """Can all literals be true at once?"""
+        if 0 in lits: return False
+        return self.s.solve(assumptions=[self.v(l) for l in lits])
+
+    def value(self, lit):
+        m = self.s.get_model(); n = lit >> 1
+        return int(n < len(m) and m[n] > 0) ^ (lit & 1)
+
+    def add(self, lits):
+        self.s.add_clause([self.v(l) for l in lits])
