@@ -1,4 +1,4 @@
-// Origami: one sheet with its program memory, settings and links.
+// Origami: one sheet with its settings and links.
 // Copyright (c) 2026 tonyqiu123. SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
@@ -15,9 +15,13 @@ module origami_slot (
     input  wire         h_cfg_wr,
     input  wire         h_push,
     input  wire         h_pop,
-    output wire [7:0]   peek,
-    output wire [63:0]  mem_q,
     output wire [7:0]   levels,
+    output wire [7:0]   peek,
+    // program memory
+    output wire         m_en,
+    output wire         m_wr,
+    output wire [7:0]   m_addr,
+    input  wire [63:0]  mem_q,
 
     // pins
     input  wire [12:0]  pins,
@@ -86,7 +90,7 @@ module origami_slot (
     assign o_valid = out_valid;
     assign levels  = {1'b0, in_used, 1'b0, out_used};
 
-    // ---- the sheet and its program memory
+    // ---- the sheet
     wire       mem_en, busy;
     wire [7:0] mem_addr;
 
@@ -101,25 +105,9 @@ module origami_slot (
         .busy(busy), .late(late)
     );
 
-    RM_IHPSG13_1P_256x64_c2_bm_bist sram (
-        .A_CLK      (clk),
-        .A_MEN      (mem_en | h_mem_wr | h_mem_rd),
-        .A_WEN      (h_mem_wr),
-        .A_REN      (~h_mem_wr),
-        .A_ADDR     (mem_en ? mem_addr : h_addr),
-        .A_DIN      (h_word),
-        .A_DLY      (1'b1),             // must be tied high, see the macro's datasheet
-        .A_DOUT     (mem_q),
-        .A_BM       ({64{1'b1}}),
-        .A_BIST_CLK (1'b0),
-        .A_BIST_EN  (1'b0),
-        .A_BIST_MEN (1'b0),
-        .A_BIST_WEN (1'b0),
-        .A_BIST_REN (1'b0),
-        .A_BIST_ADDR(8'd0),
-        .A_BIST_DIN (64'd0),
-        .A_BIST_BM  (64'd0)
-    );
+    assign m_en   = mem_en | h_mem_wr | h_mem_rd;
+    assign m_wr   = h_mem_wr;
+    assign m_addr = mem_en ? mem_addr : h_addr;
 
     wire _unused = &{1'b0, busy, in_valid, unused_ready, h_addr[7:4], 1'b0};
 endmodule

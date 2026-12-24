@@ -65,9 +65,14 @@ async def links_and_clock(dut):
         for i in range(0, 40, 4):
             r = await c.transfer(host.send(s, sent[i:i + 4]))
             assert r[1] == 0x00
-            r = await c.transfer(host.receive(s, 5))
+            r = await c.transfer(host.receive(s, 3))        # a byte that is not read stays in the link
             assert r[1] & 7 == 4 and r[0] == 1 << s, r.hex()
-            got += r[2:6]
+            got += r[2:]
+            r = await c.transfer(host.receive(s, 1))
+            assert r[1] & 7 == 1 and r[0] == 1 << s, r.hex()
+            got += r[2:]
+            r = await c.transfer(host.receive(s, 0))
+            assert r[1] == 0 and r[0] == 0, r.hex()
         assert got == [(x + 1) & 255 for x in sent]
         await c.transfer(host.config(s, host.OWN, 0, 0))
         assert int(dut.uio_oe.value) == 0

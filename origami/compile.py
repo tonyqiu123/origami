@@ -56,20 +56,25 @@ class Op:
 # ---------------------------------------------------------------- the design as logic
 
 class Problem:
-    def __init__(self, design, fixed=None, keep_rst=False, outputs=None, inputs=None):
-        """fixed: {input port: constant}. inputs and outputs rename ports of designs that do not use the shell."""
+    def __init__(self, design, fixed=None, keep_rst=False, outputs=None, inputs=None, whole=None, page=None):
+        """fixed: {input port: constant}. inputs and outputs rename ports of designs that do not use the shell.
+        whole, page: a view of the Problem `whole` in which the register page[0] has the value page[1]."""
         self.d = design
         self.fixed = dict(fixed or {})
         if not keep_rst: self.fixed.setdefault('rst', 0)
         self.inputs = inputs or {p: [a + i for i in range(8)] for p, a in IN_PORTS.items()}
         self.outputs = outputs or {p: [a + i for i in range(8)] for p, a in OUT_PORTS.items()}
-        self.facts, self.init, self.unset = find(design, self.fix)
+        self.whole, self.page = whole, page
+        self.args = dict(fixed=fixed, keep_rst=keep_rst, outputs=outputs, inputs=inputs)
+        self.facts, self.init, self.unset = (whole.facts, whole.init, whole.unset) if whole else find(design, self.fix)
+        held = {b: page[1] >> i & 1 for i, b in enumerate(design.regs[page[0]])} if page else {}
         g = self.g = Aig()
         self.src = {}
         self.q_pi = {}                          # q bit -> node
         self.addr_of_pi = {}                    # node -> static bit address, for inputs now, for state later
         for q in design.q:
             if q in self.facts.const: self.src[q] = self.facts.const[q]
+            elif q in held: self.src[q] = held[q]
             else:
                 l = g.pi(('q', q)); self.src[q] = l; self.q_pi[q] = l >> 1
         for n, (dr, bits) in design.ports.items():
@@ -93,7 +98,7 @@ class Problem:
             n = todo.pop()
             if n in node_q and n not in live:
                 live.add(n); todo |= g.support(self.lit([d_of[node_q[n]]])) - live
-        self.live = [q for q in design.q if q in self.q_pi and self.q_pi[q] in live]
+        self.live = [q for q in design.q if q in self.q_pi and self.q_pi[q] in live] if not whole else [q for q in whole.live if q not in held]
         self.dbits = d_of
         self.d_lit = {q: self.lit([d_of[q]])[0] for q in self.live}
         self.regs = {n: bits for n, bits in design.regs.items() if any(q in self.d_lit for q in bits)}
@@ -105,6 +110,17 @@ class Problem:
             self.assume.append(g.any_([self.value_is(bits, v) for v in vals]))
         for a in self.assume: self.sat.add([a])
         self.samples = self.make_samples(random.Random(1))
+
+    def successors(self):
+        """[(value, literal that is true when it comes next)] for the register this page is about."""
+        name, now = self.page
+        bits = self.d.regs[name]
+        nxt = self.lit([self.dbits[b] for b in bits])
+        out = []
+        for v in self.facts.sets.get(name) or range(1 << len(bits)):
+            l = self.g.all_([x ^ (v >> i & 1) ^ 1 for i, x in enumerate(nxt)])
+            if v != now and self.sat.sat([l]): out.append((v, l))
+        return out
 
     def fix(self, n, i):
         return self.fixed[n] >> i & 1 if n in self.fixed else None
@@ -263,6 +279,14 @@ class Unit:
         return best
 
 
+class PageUnit:
+    """The next page, as if it were a register whose values are addresses."""
+
+    def __init__(self, p):
+        self.p, self.name, self.q, self.home = p, 'page', [], isa.PAGE
+        self.choices = [(l, 'ldi', ('page', v), []) for v, l in p.successors()]
+
+
 # ---------------------------------------------------------------- choosing homes and building operations
 
 class Layout:
@@ -275,7 +299,7 @@ class Layout:
         self.flags = []         # flag bits for temporaries
 
 
-def layout(p, units, in_flags):
+def layout(p, units, in_flags, skip=()):
     """Give every live flip-flop a place. Flip-flops that drive a port directly live in the port's register."""
     L = Layout()
     where = {}
@@ -292,7 +316,7 @@ def layout(p, units, in_flags):
         u.home = port_only[0] if port_only and len(u.live) == 8 else bytes_.pop(0)
         for i in u.live: L.addr[u.q[i]] = 8 * u.home + i; L.inv[u.q[i]] = 0
         unit_bits |= set(u.q)
-    singles = [q for q in p.live if q not in unit_bits]
+    singles = [q for q in p.live if q not in unit_bits and q not in skip]
     flags = list(range(1, 8))
     gen = [8 * b + i for b in bytes_ for i in range(8)]
     for q in singles:
@@ -309,21 +333,24 @@ def layout(p, units, in_flags):
 class Program:
     """The operations of one pass, before scheduling."""
 
-    def __init__(self, p, L, units, effort=1, targets_extra=()):
+    def __init__(self, p, L, units, effort=1, homes_of=None):
         g = p.g
         self.p, self.L, self.ops = p, L, []
         node_addr = dict(p.addr_of_pi)
         node_inv = {}
         for q, a in L.addr.items(): node_addr[p.q_pi[q]] = a; node_inv[p.q_pi[q]] = L.inv[q]
         unit_bits = {b for u in units for b in u.q}
-        byte_home = {u.name: u.home for u in units}
+        byte_home = {u.name: u.home for u in (homes_of or units)}
+        units = list(units)
+        if p.page:
+            t = PageUnit(p); units.append(t)
         # ---- targets for the table mapper
         want = []                               # (literal, what)
         for q in p.live:
             if q not in unit_bits and p.d_lit[q] != p.src[q]: want.append((p.d_lit[q], ('q', q)))
         for u in units:
             for k, (cond, op, par, patches) in enumerate(u.choices):
-                if cond != 1: want.append((cond, ('guard', u, k)))
+                if cond > 1: want.append((cond, ('guard', u, k)))
                 for i, l in patches:
                     if l > 1: want.append((l, ('patch', u, k, i)))
         homes = {a: q for q, a in L.addr.items()}
@@ -331,8 +358,9 @@ class Program:
         self.port_ops = []
         for a, l in p.out.items():
             if a in homes: continue
-            if l < 2: self.image[a] = l
-            if l > 1 or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
+            always = l < 2 and (not p.whole or p.whole.out[a] == l)
+            if always: self.image[a] = l
+            if not always or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
         luts, outs = g.map_luts([l for l, _ in want], 3, effort)
         self.nlut_logic = len(luts)
         # ---- tables
@@ -348,10 +376,14 @@ class Program:
             o.ins = [value(x) for x in ins]
             by_id[i] = o; self.ops.append(o)
         taken = set()
+        users = {}
+        for ref in [x for _, ins, _ in luts for x in ins] + [x[:2] for x in outs]: users[ref] = users.get(ref, 0) + 1
 
         def table_to(ref, inv, dest):
             """An operation that leaves the literal in dest. Reuses the table that makes it when that is free."""
-            if ref[0] == 'lut' and ref[1] not in taken:
+            # a strobe reads as 0 afterwards, so its table cannot serve anything else
+            strobe = dest[0] == 'bit' and dest[1] in (isa.POP, isa.PUSH)
+            if ref[0] == 'lut' and ref[1] not in taken and not (strobe and users[ref] > 1):
                 o = by_id[ref[1]]; taken.add(ref[1]); o.dest = dest; o.neg = inv
                 return o
             o = Op('lut', dest)
@@ -598,17 +630,15 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
         words.append(w); t += 1
     n = len(words)
     if 'byte' in words[-1]: words.append({}); n += 1
-    if commit is not None and commit >= n: 
-        while len(words) <= commit: words.append({})
-        if 'byte' in words[-1]: words.append({})
+    while (commit is not None and commit >= len(words)) or any(time[o.id] > len(words) - 2 for o in ops if o.note == 'page'): words.append({})
     s = Schedule()
     s.words, s.loc, s.commit = words, {**gone, **loc}, commit
     s.split = set(extra)
     return s
 
 
-def emit(prog, s):
-    """Turn a schedule into program words."""
+def emit(prog, s, where=None):
+    """Turn a schedule into program words. where: {state value: address of its page}."""
     def addr(v):
         if v[0] == 's': return v[1]
         o = v[1]
@@ -629,7 +659,9 @@ def emit(prog, s):
             o = w['byte']; f = o.fields
             x.op, x.Y = OP[f['op']], o.dest[1]
             x.A, x.B = f.get('A', 0), f.get('B', 0)
-            if 'const' in f: x.A, x.B = f['const'] >> 5, f['const'] & 31
+            if 'const' in f:
+                c = where[f['const'][1]] if isinstance(f['const'], tuple) else f['const']
+                x.A, x.B = c >> 5, c & 31
             x.fl = isa.ALWAYS if o.guard is None else addr(o.guard[0]) | o.guard[1] << 3
             x.note += ' ' + o.note
         elif t == len(s.words) - 1: x.op, x.fl = OP['crc'], isa.NEVER
@@ -661,27 +693,22 @@ class Result:
     pass
 
 
-def solve(p, units, in_flags, rng, tries=60, effort=1, best=None):
-    L = layout(p, units, in_flags)
-    prog = Program(p, L, units, effort)
+def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None):
+    prog = Program(p, L, units, effort, homes_of)
     r = None
-    commits = [None] if not prog.commit_needed else [0] if not prog.port_ops else list(range(1, 14))
+    if commits is None: commits = [None] if not prog.commit_needed else [0] if not prog.port_ops else list(range(1, 14))
     for c in commits:
         for _ in range(tries):
             s = schedule(prog, rng, c, limit=(r.n if r else 250), noise=rng.choice((0.5, 1.5, 4)))
             if s and (r is None or len(s.words) < r.n):
                 r = Result(); r.n, r.s, r.prog, r.L, r.units = len(s.words), s, prog, L, units
         if r and len(commits) > 1 and r.n <= max(prog.counts()) + 1: break
-    if r: r.counts = prog.counts()
+    if r: r.counts = prog.counts(); r.size = (r.n, sum(r.counts))
     return r
 
 
-def compile_design(p, seed=1, tries=60, verbose=False):
-    rng = random.Random(seed)
-    cand = chunks(p)
-    say = print if verbose else (lambda *a: None)
-    # which registers can be bytes at all; copies between registers need both to be bytes
-    names = {u.name: u for u in cand}
+def byte_choices(p, cand, say):
+    """Which registers can be bytes at all. Copies between registers need both to be bytes."""
     ok = list(cand)
     while True:
         srcs = {**port_bytes(p), **{u.name: u.cur for u in ok}}
@@ -694,13 +721,20 @@ def compile_design(p, seed=1, tries=60, verbose=False):
     for u in ok: say('  byte', u.name, [(op, par, len(pt)) for _, op, par, pt in u.choices])
     for u in cand:
         if u not in ok: say('  bits', u.name)
+    return ok
+
+
+def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=()):
+    rng = random.Random(seed)
+    say = print if verbose else (lambda *a: None)
+    ok = byte_choices(p, [u for u in chunks(p) if not set(u.q) & set(skip)], say)
 
     def deps_ok(sel):
         names = {u.name for u in sel} | set(port_bytes(p))
         return all(par in names for u in sel for _, op, par, _ in u.choices if op == 'mov')
 
     def attempt(sel, fl, tries, effort=1):
-        try: return solve(p, sel, fl, rng, tries, effort)
+        try: return solve(p, layout(p, sel, fl, skip), sel, rng, tries, effort if abc else -1)
         except CompileError: return None
     sel, fl = list(ok), set()
     best = attempt(sel, fl, tries)
@@ -712,7 +746,7 @@ def compile_design(p, seed=1, tries=60, verbose=False):
             s2 = [x for x in sel if x is not u] if u in sel else sel + [u]
             if not deps_ok(s2): continue
             r = attempt(s2, fl, tries // 2)
-            if r and (best is None or (r.n, sum(r.counts)) < (best.n, sum(best.counts))):
+            if r and (best is None or r.size < best.size):
                 best, sel, improved = r, s2, True
                 say('  flip', u.name, r.n, r.counts)
     if best is None: raise CompileError('no schedule found')
@@ -720,50 +754,134 @@ def compile_design(p, seed=1, tries=60, verbose=False):
     single = [q for q in p.live if q not in {b for u in sel for b in u.q}]
     for q in single:
         r = attempt(sel, fl | {q}, tries // 2)
-        if r and (r.n, sum(r.counts)) < (best.n, sum(best.counts)):
-            best = r; fl |= {q}; say('  flag', p.d.name.get(q), r.n, r.counts)
-    for e in (2, 1):
+        if r and r.size < best.size: best = r; fl |= {q}; say('  flag', p.d.name.get(q), r.n, r.counts)
+    for e in (2, 1) if abc else ():
         r = attempt(sel, fl, tries * 4, e)
-        if r and (r.n, sum(r.counts)) < (best.n, sum(best.counts)): best = r; say('  effort', e, r.n, r.counts)
-    best.words = emit(best.prog, best.s)
-    best.p = p
+        if r and r.size < best.size: best = r; say('  effort', e, r.n, r.counts)
+    best.p, best.sel, best.in_flags = p, sel, fl
     return best
 
 
-def image(r):
-    """The 32 state bytes at the start."""
+def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True):
+    """One page of program for every value of the register `reg`. Its value is then the page's address."""
+    say = print if verbose else (lambda *a: None)
+    rng = random.Random(seed)
+    skip = set(p.d.regs[reg])
+    held = [(i, p.facts.const[b]) for i, b in enumerate(p.d.regs[reg]) if b in p.facts.const]
+    vals = p.facts.sets.get(reg) or [v for v in range(1 << len(skip)) if all(v >> i & 1 == x for i, x in held)]
+    if any(p.g.support([l]) & {p.q_pi[q] for q in skip if q in p.q_pi} and p.g.is_pi(l) for l in p.out.values()):
+        raise CompileError(f'{reg} is visible on a pin, it cannot be the page')
+    units = byte_choices(p, [u for u in chunks(p) if not set(u.q) & skip], lambda *a: None)
+    views = {v: Problem(p.d, whole=p, page=(reg, v), **p.args) for v in vals}
+
+    def pages(L, tries, commit, effort, only=None, start=None):
+        out = {}
+        for v, q in views.items():
+            if only is not None and v not in only: continue
+            mine = []
+            for u in units:                     # the same homes, but operations found for this page alone
+                w = Unit(q, u.name, u.q, u.part); w.home = u.home; mine.append(w)
+            srcs = {**port_bytes(q), **{w.name: w.cur for w in mine}}
+            for w in mine: w.choices = w.analyse(srcs)
+            sel = [w for w in mine if w.choices is not None]
+            best = solve(q, L, sel, rng, tries, effort, [commit], mine)
+            for w in list(sel):
+                if not w.choices: continue
+                s2 = [x for x in sel if x is not w]
+                r = solve(q, L, s2, rng, tries // 2, effort, [commit], mine)
+                if r and (best is None or r.size < best.size): best, sel = r, s2
+            if best is None: return None
+            best.p = q; out[v] = best
+        return out
+    L = layout(p, units, set(), skip)
+    need = any(224 <= a < 246 for a in p.out)
+    ported = any(224 <= a < 246 and a not in L.addr.values() and l > 1 for a, l in p.out.items())
+    res = None
+    for c in ([None] if not need else [0] if not ported else range(1, 14)):
+        res = pages(L, tries, c, 1 if abc else -1)
+        if res: break
+    if not res: raise CompileError('no schedule found')
+    if abc:
+        for e in (2, 1):
+            again = pages(L, tries * 3, c, e)
+            for v in vals:
+                if again and again[v].size < res[v].size: res[v] = again[v]
+    best = Result()
+    best.p, best.L, best.pages, best.reg, best.s = p, L, res, reg, next(iter(res.values())).s
+    best.units = units
+    best.n = max(r.n for r in res.values())
+    best.counts = tuple(max(r.counts[i] for r in res.values()) for i in (0, 1))
+    say('  pages', {v: (r.n, r.counts) for v, r in res.items()})
+    return best
+
+
+def finish(r):
+    """Addresses, program words and the starting image. r.parts: {state value or None: (address, words, page result)}."""
+    p = r.p
     m = [0] * 256
-    for a, v in r.prog.image.items(): m[a] = v
-    for q, a in r.L.addr.items(): m[a] = r.p.init[q] ^ r.L.inv[q]
+    if hasattr(r, 'pages'):
+        at, where = 0, {}
+        for v, q in r.pages.items(): where[v] = at; at += q.n
+        if at > 256: raise CompileError(f'{at} words do not fit the program memory')
+        r.parts = {v: (where[v], emit(q.prog, q.s, where), q) for v, q in r.pages.items()}
+        fixed = [set(q.prog.image.items()) for q in r.pages.values()]
+        r.fixed = dict(set.intersection(*fixed))
+        first = sum(p.init[b] << i for i, b in enumerate(p.d.regs[r.reg]))
+        page = where[first]
+    else:
+        r.parts = {None: (0, emit(r.prog, r.s), r)}
+        r.fixed, page = dict(r.prog.image), 0
+    r.words = [w for _, ws, _ in r.parts.values() for w in ws]
+    for a, v in r.fixed.items(): m[a] = v
+    for q, a in r.L.addr.items(): m[a] = p.init[q] ^ r.L.inv[q]
     m[0] = 1
-    return [sum(m[8 * b + i] << i for i in range(8)) for b in range(32)]
+    r.image = [sum(m[8 * b + i] << i for i in range(8)) for b in range(32)]
+    r.image[isa.PAGE] = page
+    return r
+
+
+def compile_design(p, seed=1, tries=60, verbose=False, abc=True, page=None):
+    """page: None for one page, or the name of the register to split the program by."""
+    if page: return finish(compile_paged(p, page, seed, tries, verbose, abc))
+    return finish(compile_flat(p, seed, tries, verbose, abc))
 
 
 def unit_padding(r):
     """Bits of a register's byte that hold no state. They keep the value from the image."""
-    used = set(r.L.addr.values()) | set(r.prog.image)
+    used = set(r.L.addr.values()) | set(r.p.out)
     return [8 * u.home + i for u in r.units for i in range(8) if 8 * u.home + i not in used]
 
 
 def check(r, n=200, seed=7):
     """Quick random comparison of the program with the logic it came from. prove.py is the real check."""
-    p, g = r.p, r.p.g
+    for v, (at, words, q) in r.parts.items(): check_part(r, v, at, words, q.p, n, seed)
+    return True
+
+
+def check_part(r, value, at, words, p, n, seed):
+    g = p.g
     rng = random.Random(seed)
     v = p.make_samples(rng, n)
     outs = list(p.out)
     qs = list(r.L.addr)
     res = g.sim(v, [p.d_lit[q] for q in qs] + [p.out[a] for a in outs], n)
-    img = image(r)
+    img = r.image
+    pads = unit_padding(r)
+    if value is not None:
+        where = {v: a for v, (a, _, _) in r.parts.items()}
+        nxt = g.sim(v, p.lit([p.dbits[b] for b in p.d.regs[r.reg]]), n)
     for j in range(n):
         m = isa.Model()
         for b in range(32): m.m[b] = img[b]
         def setb(a, x): m.m[a >> 3] = m.m[a >> 3] & ~(1 << (a & 7)) | x << (a & 7)
-        junk = {a for a in range(1, 248) if not 8 <= a < 16 and not 192 <= a < 224} | {isa.CARRY}
-        for a in junk - set(r.prog.image) - set(unit_padding(r)): setb(a, rng.getrandbits(1))
+        # everything a program must not rely on. The strobes always start at 0
+        junk = {a for a in range(1, 246) if not 8 <= a < 16 and not 192 <= a < 224} | {isa.CARRY}
+        for a in junk - set(r.fixed) - set(pads): setb(a, rng.getrandbits(1))
+        m.m[isa.PAGE] = at
         for q, a in r.L.addr.items(): setb(a, (v[p.q_pi[q]] >> j & 1) ^ r.L.inv[q])
         for nd, a in p.addr_of_pi.items(): setb(a, v[nd] >> j & 1)
         got = {isa.POP: 0, isa.PUSH: 0}
-        for k, w in enumerate(r.words):
+        for k, w in enumerate(words):
             end = m.step(w)
             if w.commit:
                 for a in outs:
@@ -772,8 +890,10 @@ def check(r, n=200, seed=7):
             if m.pushed is not None:
                 got[isa.PUSH] = 1
                 for i in range(8): got[248 + i] = m.pushed >> i & 1
-            assert end == (k == len(r.words) - 1)
-        for a in list(r.prog.image) + unit_padding(r): assert m.bit(a) == img[a >> 3] >> (a & 7) & 1, ('fixed bit', a, j)
+            assert end == (k == len(words) - 1)
+            if k == len(words) - 2: page = m.m[isa.PAGE]
+        assert page == m.m[isa.PAGE] == (at if value is None else where[sum((x >> j & 1) << i for i, x in enumerate(nxt))]), ('page', j)
+        for a in list(r.fixed) + pads: assert m.bit(a) == img[a >> 3] >> (a & 7) & 1, ('fixed bit', a, j)
         for x, q in zip(res, qs):
             assert m.bit(r.L.addr[q]) ^ r.L.inv[q] == x >> j & 1, ('state', p.d.name.get(q), j)
         for x, a in zip(res[len(qs):], outs):

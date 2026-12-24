@@ -1,0 +1,23 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 6
+cover: mode cover
+cover: depth 20
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read_verilog -sv -formal sheet_fetch.sv
+read_verilog sheet.v
+read_verilog exec.v
+prep -top sheet_fetch
+
+[files]
+sheet_fetch.sv
+../src/sheet.v
+../src/exec.v

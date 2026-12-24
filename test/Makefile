@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v slot.v sheet.v exec.v link.v host_spi.v sram_bb.v
+PROJECT_SOURCES = project.v slot.v sheet.v exec.v link.v host_spi.v mem.v sram_bb.v
 
 # IHP's behavioural model of the memory, for RTL and gate level
 COMPILE_ARGS += -DFUNCTIONAL -DSIM

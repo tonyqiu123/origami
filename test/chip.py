@@ -53,3 +53,55 @@ class Chip:
         a, b = host.peek(sheet, byte)
         await self.transfer(a)
         return (await self.transfer(b))[2]
+
+
+class Wires:
+    """Joins device models (checkers/models) to the chip's pins and records every wire.
+
+    pins: {wire: 'ui3', 'uio0', 'uo2', ...}. A wire that nobody drives is pulled to 1.
+    """
+
+    def __init__(self, chip, pins, *models):
+        from checkers.trace import Trace
+        self.chip, self.pins, self.models, self.trace = chip, pins, models, Trace()
+        self.level = {}
+        self.fights = []
+
+    def _chip_drives(self, wire):
+        d, p = self.chip.dut, self.pins[wire]
+        if p.startswith('uio'):
+            b = int(p[3:])
+            return int(d.uio_out.value[b]) if str(d.uio_oe.value[b]) == '1' else None
+        return int(d.uo_out.value[int(p[2:])]) if p.startswith('uo') else None
+
+    def _settle(self, now):
+        for _ in range(50):
+            drives = [m.step(now, dict(self.level)) for m in self.models] if self.level else [dict() for _ in self.models]
+            new = {}
+            for w in self.pins:
+                v = {x for x in [self._chip_drives(w)] + [d.get(w) for d in drives] if x is not None}
+                if len(v) > 1: self.fights.append((now, w))
+                new[w] = min(v) if v else 1
+            for w, x in new.items():
+                if self.level.get(w) != x: self.trace.add(now, w, x)
+            same, self.level = new == self.level, new
+            if same: return
+        raise RuntimeError('the wires do not settle')
+
+    async def run(self):
+        from cocotb.triggers import First, ValueChange
+        from cocotb.utils import get_sim_time
+        d = self.chip.dut
+        while True:
+            now = get_sim_time('ps') / 1000
+            self._settle(now)
+            uio = 0
+            for w, x in self.level.items():
+                p = self.pins[w]
+                if p.startswith('uio'): uio |= x << int(p[3:])
+                elif p.startswith('ui'): self.chip.pin(int(p[2:]), x)
+            d.uio_in.value = uio
+            # models can be given work at any time, so look at them again at least every microsecond
+            wait = [m.next_time - now for m in self.models if m.next_time is not None]
+            ns = min([1000.0] + [max(w, 0.001) for w in wait])
+            await First(ValueChange(d.uo_out), ValueChange(d.uio_out), ValueChange(d.uio_oe), Timer(max(1, round(ns * 1000)), 'ps'))

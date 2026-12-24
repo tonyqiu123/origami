@@ -1,20 +1,26 @@
 <!---
-
-This file is used to generate your project datasheet. Please fill in the information below and delete any unused
-sections.
-
-You can also include images in this folder and reference them in the markdown. Each image must be less than
-512 kb in size, and the combined size of all images must be less than 1 MB.
+This file is used to generate the datasheet.
 -->
 
 ## How it works
 
-Explain how your project works
+Origami runs ordinary synchronous Verilog on a small processor made for it. A compiler folds one clock of the design into a short
+program. The chip runs that program once for every tick of a virtual clock, so from the outside its pins behave like the design's pins.
+
+One program word does two things in one chip clock: it reads any three state bits through a small truth table and writes one bit,
+and it does one byte operation (add, shift, compare, load). A sheet has 24 bytes of state, 32 bytes of address space in all, and
+256 words of program memory. The virtual clock can run freely, wait for an edge on a pin, or lock on to the edges of a signal.
+
+Every program is proved equal to its source Verilog, using the chip's own datapath module in the proof.
 
 ## How to test
 
-Explain how to use your project
+1. Connect a controller to the host port: `ui[0]` clock, `ui[1]` select (active low), `ui[2]` data in, `uo[0]` data out. SPI mode 0, up to 8 MHz.
+2. Clock the chip at 60 MHz and release reset.
+3. Build a program with `python -m origami build --top my_design my_design.v --prove -o my_design.json`.
+4. Send the transfers that `origami/host.py` makes: stop the sheet, load the program and its starting state, set the virtual clock, run.
+5. The design now drives its pins. Bytes to and from it go through the host port.
 
 ## External hardware
 
-List external hardware used in your project (e.g. PMOD, LED display, etc), if any
+Any 3.3 V device that speaks the protocol you load. I2C needs pull-up resistors.

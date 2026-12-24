@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-import re
 import subprocess
 
 YOSYS = os.environ.get('YOSYS', 'yosys')
@@ -23,6 +22,19 @@ def prep_script(files, top, params=None):
     return PREP.format(files=' '.join(files), params=ps, top=top)
 
 
+def lower_pmux(mod):
+    """Turn every many-way choice into a chain of two-way choices. A higher select wins, as in Yosys."""
+    top = max([b for c in mod['cells'].values() for v in c['connections'].values() for b in v if isinstance(b, int)] + [0]) + 1
+    for n, c in list(mod['cells'].items()):
+        if c['type'] != '$pmux': continue
+        con = c['connections']; w = len(con['Y']); cur = con['A']; del mod['cells'][n]
+        for k, sel in enumerate(con['S']):
+            last = k == len(con['S']) - 1
+            y = con['Y'] if last else list(range(top, top + w)); top += w
+            mod['cells'][f'{n}.{k}'] = {'type': '$mux', 'parameters': {}, 'connections': {'A': cur, 'B': con['B'][k * w:(k + 1) * w], 'S': [sel], 'Y': y}}
+            cur = y
+
+
 def yosys_json(script, files):
     """Run Yosys and return its JSON. Kept in build/yosys under a hash of the script and the sources."""
     h = hashlib.sha256(script.encode())
@@ -40,13 +52,9 @@ class Design:
     """One module: inputs, outputs and flip-flops, with the next state as word cells."""
 
     def __init__(self, files, top, params=None):
-        script = prep_script(files, top, params)
-        # Simplify, but keep every flip-flop: the proof matches them by name. pmuxtree leaves only two-way choices.
-        script += ('; pmuxtree; opt_expr -mux_undef -undriven -fine; opt_merge; opt_muxtree; opt_reduce -full; opt_merge; opt_share; '
-                   'opt_expr -fine; opt_merge; opt_muxtree; opt_reduce -full; opt_merge; opt_expr -fine; opt_clean; wreduce t:* t:$dff %d; opt_clean; dffunmap; '
-                   'techmap t:$shift t:$shiftx t:$shl t:$shr t:$sshl t:$sshr t:$mul t:$div t:$mod t:$pow t:$macc t:$alu t:$lcu %u %u %u %u %u %u %u %u %u %u %u; '
-                   'opt_expr; opt_merge; opt_clean')
-        mod = json.loads(yosys_json(script, files))['modules'][top]
+        # The proof cuts the same netlist, so the compiler and the proof start from one circuit.
+        mod = json.loads(yosys_json(prep_script(files, top, params), files))['modules'][top]
+        lower_pmux(mod)
         self.top = top
         self.ports = {n: (p['direction'], p['bits']) for n, p in mod['ports'].items()}
         self.cells = mod['cells']
@@ -148,7 +156,22 @@ class Design:
                       '$lt': lambda: g.ult(a, b), '$ge': lambda: g.ult(a, b) ^ 1, '$gt': lambda: g.ult(b, a), '$le': lambda: g.ult(b, a) ^ 1}[t]()]
             elif t == '$mux':
                 s = val('S')[0]; y = [g.mux(s, a, b) for a, b in zip(val('A'), val('B'))]
-            elif t in ('$logic_not',): y = [g.any_(val('A')) ^ 1]
+            elif t in ('$shl', '$sshl', '$shr', '$sshr', '$shift', '$shiftx'):
+                sg = int(p['A_SIGNED'], 2)
+                m = max(w, len(con['A']))
+                a, b = ext('A', m), val('B')
+                right = lambda v, amt, f: _shift(g, v, amt, f, 1)
+                left = lambda v, amt: _shift(g, v, amt, 0, -1)
+                if t in ('$shl', '$sshl'): y = left(a, b)
+                elif t in ('$shr', '$sshr'): y = right(a, b, a[-1] if t == '$sshr' and sg else 0)
+                elif int(p['B_SIGNED'], 2):
+                    neg = g.add([x ^ 1 for x in b], [0] * len(b), 1)[0]
+                    y = [g.mux(b[-1], x, z) for x, z in zip(right(a, b, 0), left(a, neg))]
+                else: y = right(a, b, 0)
+            elif t == '$mul':
+                a, b = ext('A', w), ext('B', w)
+                y = [0] * w
+                for i in range(w): y = g.add(y, [0] * i + [g.and_(b[i], x) for x in a[:w - i]])[0]
             else: raise SourceError(f'cell {t} is not supported')
             y = (y + [0] * w)[:w]
             for b, l in zip(con['Y'], y): memo.setdefault(b, l)
@@ -205,5 +228,8 @@ class Design:
         return {q: val.get(q, self.init.get(q, 0)) for q in self.q}, free
 
 
-def short(name):
-    return re.sub(r'^\\', '', name)
+def _shift(g, v, amount, fill, d):
+    for k, s in enumerate(amount):
+        n = 1 << k
+        v = [g.mux(s, v[i], v[i + d * n] if 0 <= i + d * n < len(v) else fill) for i in range(len(v))]
+    return v

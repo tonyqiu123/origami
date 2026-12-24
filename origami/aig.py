@@ -123,12 +123,28 @@ class Aig:
         return Sat(self)
 
     # ---- LUT mapping
+    def _map_py(self, lits, k):
+        order, cut = _cut_map(self, lits, k)
+        ident, luts = {}, []
+        for n in order:
+            ins = sorted(cut[n])
+            pat = {x: sum(1 << j for j in range(1 << len(ins)) if j >> i & 1) for i, x in enumerate(ins)}
+            full = (1 << (1 << len(ins))) - 1
+            v = {0: 0, **pat}
+            for m in self.cone([2 * n], stop=set(ins) | {0}):
+                a, b = self.fan[m]
+                v[m] = (v[a >> 1] ^ (full if a & 1 else 0)) & (v[b >> 1] ^ (full if b & 1 else 0))
+            ident[n] = len(luts)
+            luts.append((len(luts), [('lut', ident[x]) if x in ident else ('pi', x) for x in ins], v[n]))
+        return luts, [('const', l) if l < 2 else ('lut', ident[l >> 1], l & 1) if self.fan[l >> 1] else ('pi', l >> 1, l & 1) for l in lits]
+
     def map_luts(self, lits, k=3, effort=1):
         """Cover the logic with k-input LUTs.
 
         Returns (luts, outs). luts: list of (id, inputs, truth table) in topological order, where an input
         is ('pi', node) or ('lut', id). outs: for each literal, ('const', 0 or 1), or (kind, ref, inverted).
         """
+        if effort < 0: return self._map_py(lits, k)
         want, order = {}, []
         for l in lits:
             if l > 1 and not self.is_pi(l) and l not in want and l ^ 1 not in want:
@@ -185,6 +201,35 @@ class Aig:
             elif l in named: res.append((*named[l], 0))
             else: res.append((*named[l ^ 1], 1))
         return luts, res
+
+
+def _cut_map(g, lits, k, keep=8):
+    """A small mapper in Python: cheapest cuts by area flow. Used when ABC is not at hand."""
+    roots = [l >> 1 for l in lits if l > 1]
+    nodes = g.cone([2 * n for n in roots])
+    refs = {n: 0 for n in nodes}
+    for n in nodes:
+        if g.fan[n]:
+            for f in g.fan[n]: refs[f >> 1] += 1
+    cuts, flow = {}, {}
+    for n in nodes:
+        f = g.fan[n]
+        if not f: cuts[n] = [frozenset([n])]; flow[n] = 0; continue
+        c = {}
+        for a in cuts[f[0] >> 1]:
+            for b in cuts[f[1] >> 1]:
+                u = a | b
+                if len(u) <= k: c[u] = 1 + sum(flow[x] for x in u)
+        best = sorted(c, key=lambda u: (c[u], len(u)))[:keep]
+        flow[n] = c[best[0]] / max(1, refs[n])
+        cuts[n] = best + [frozenset([n])]
+    need, chosen, stack = set(), {}, [n for n in roots if g.fan[n]]
+    while stack:
+        n = stack.pop()
+        if n in chosen: continue
+        chosen[n] = cuts[n][0]
+        stack += [x for x in chosen[n] if g.fan[x]]
+    return [n for n in nodes if n in chosen], chosen
 
 
 def _aag_to_aig(t, path):

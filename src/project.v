@@ -37,6 +37,8 @@ module tt_um_tonyqiu123_origami (
     wire        h_mem_wr, h_mem_rd, h_inj, h_cfg_wr, h_push, h_pop;
     wire [7:0]  peek   [0:3];
     wire [63:0] mem_q  [0:3];
+    wire [3:0]  m_en, m_wr;
+    wire [7:0]  m_addr [0:3];
     wire [7:0]  levels [0:3];
     wire [7:0]  o_data [0:3];
     wire [3:0]  o_valid, late, x_take;
@@ -75,17 +77,34 @@ module tt_um_tonyqiu123_origami (
                     .clk(clk), .rst_n(rst_i),
                     .h_addr(h_addr), .h_word(h_word), .h_mem_wr(h_mem_wr & me), .h_mem_rd(h_mem_rd & me), .h_inj(h_inj & me),
                     .h_cfg_wr(h_cfg_wr & me & (h_addr[7:4] == 4'd0)), .h_push(h_push & me), .h_pop(h_pop & me),
-                    .peek(peek[i]), .mem_q(mem_q[i]), .levels(levels[i]),
+                    .peek(peek[i]), .levels(levels[i]),
+                    .m_en(m_en[i]), .m_wr(m_wr[i]), .m_addr(m_addr[i]), .mem_q(mem_q[i]),
                     .pins(pins), .staged(staged[i]), .commit(commit[i]), .own(own[i]),
                     .src(src[i]), .x_valid(o_valid[src[i][1:0]]), .x_data(o_data[src[i][1:0]]), .x_take(x_take[i]),
                     .o_valid(o_valid[i]), .o_data(o_data[i]), .o_take(|take), .late(late[i])
                 );
                 assign room[i] = ~levels[i][6];
             end else begin : n
-                assign peek[i] = 8'd0, mem_q[i] = 64'd0, levels[i] = 8'd0, staged[i] = 22'd0, commit[i] = 1'b0, own[i] = 14'd0;
+                assign peek[i] = 8'd0, m_en[i] = 1'b0, m_wr[i] = 1'b0, m_addr[i] = 8'd0, levels[i] = 8'd0, staged[i] = 22'd0, commit[i] = 1'b0, own[i] = 14'd0;
                 assign src[i] = 3'd0, x_take[i] = 1'b0, o_valid[i] = 1'b0, o_data[i] = 8'd0, late[i] = 1'b0, room[i] = 1'b0;
             end
         end
+    endgenerate
+
+    // ---- program memories. Written out one by one: the layout places them by name
+    generate
+        if (NS > 0) begin : m0
+            origami_mem mem (.clk(clk), .en(m_en[0]), .wr(m_wr[0]), .addr(m_addr[0]), .din(h_word), .dout(mem_q[0]));
+        end else begin : n0 assign mem_q[0] = 64'd0; end
+        if (NS > 1) begin : m1
+            origami_mem mem (.clk(clk), .en(m_en[1]), .wr(m_wr[1]), .addr(m_addr[1]), .din(h_word), .dout(mem_q[1]));
+        end else begin : n1 assign mem_q[1] = 64'd0; end
+        if (NS > 2) begin : m2
+            origami_mem mem (.clk(clk), .en(m_en[2]), .wr(m_wr[2]), .addr(m_addr[2]), .din(h_word), .dout(mem_q[2]));
+        end else begin : n2 assign mem_q[2] = 64'd0; end
+        if (NS > 3) begin : m3
+            origami_mem mem (.clk(clk), .en(m_en[3]), .wr(m_wr[3]), .addr(m_addr[3]), .din(h_word), .dout(mem_q[3]));
+        end else begin : n3 assign mem_q[3] = 64'd0; end
     endgenerate
 
     // ---- pins: each output keeps the value its owner last committed

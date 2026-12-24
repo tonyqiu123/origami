@@ -1,0 +1,7 @@
+cocotb==1.9.2
+cocotb-bus==0.3.0
+cocotb-test==0.3.0
+cocotbext-axi==0.1.28
+cocotbext-i2c==0.1.2
+cocotbext-uart==0.1.4
+pytest==9.2.0

@@ -16,7 +16,7 @@ STEP, CLEAR_LATE, CLEAR_LINKS = 1, 2, 4
 def cmd(op, sheet, addr=0, data=b''): return bytes([op << 4 | sheet, addr]) + bytes(data)
 def config(sheet, addr, *data): return cmd(CFG, sheet, addr, bytes(data))
 def send(sheet, data): return cmd(SEND, sheet, 0, data)
-def receive(sheet, n): return cmd(RECV, sheet, 0, bytes(n - 1))
+def receive(sheet, n): return cmd(RECV, sheet, 0, bytes(n))
 def run_words(sheet, words): return cmd(RUN, sheet, 0, b''.join(w.encode().to_bytes(8, 'big') for w in words))
 
 

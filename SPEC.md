@@ -191,8 +191,19 @@ module my_design (
 
 An existing core is instantiated unchanged inside such a module. Fixed settings, such as a baud divider, are tied to constants there.
 
+Details that a design may depend on:
+
+- **Starting state.** Registers start at their `initial` value, or at 0 if they have none. Then `rst` is 1 for two clocks and stays 0.
+- **Bytes nobody takes.** If `out_valid` is 1 while `out_ready` is 0, no byte moves, as in Verilog. `out_valid` may fall again: that byte is lost.
+- **`uio_in` shows the level of the pin**, also while the design drives it, late by two chip clocks.
+- **A clock that comes from a pin.** The host can make a pin edge the virtual clock. The shell then uses `clk` as that pin, and the pin
+  needs no other name. A design that must notice something while that pin is still, such as an SPI target at the end of select, uses a
+  free-running clock and samples the pin.
+- **Unknown values.** Where the source says `x`, the program uses 0.
+- **`inout` ports** are not supported. The shell has a value and an enable for each pin.
+
 What the pins do, exactly: at virtual clock edge k the design has state S(k) and sees inputs I(k). The pins then show the module's
-outputs for S(k) and I(k), a fixed number of chip clocks after the edge. This is what a Verilog simulation shows, plus a constant delay.
+outputs for S(k) and I(k), a fixed number of chip clocks after the edge and never more than one virtual clock later. This is what a Verilog simulation shows, plus a constant delay.
 
 ### Host
 Host commands: load a program, set the clock source, start, stop, step one virtual clock, read or write any state byte, move

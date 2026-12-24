@@ -89,7 +89,6 @@ module origami_host (
                 2'd1: begin
                     addr <= rx; phase <= 2'd2;
                     mem_rd <= (op == OP_READ);
-                    pop    <= (op == OP_RECV);
                     tx     <= (op == OP_RECV) ? link_data : peek;
                 end
                 default: begin
@@ -100,7 +99,7 @@ module origami_host (
                     end
                     if (op == OP_CFG)  begin cfg_wr <= 1'b1; bump <= 1'b1; end
                     if (op == OP_SEND) push <= 1'b1;
-                    if (op == OP_RECV) begin pop <= 1'b1; tx <= link_data; end
+                    if (op == OP_RECV) tx <= link_data;
                     if (op == OP_PEEK) tx <= peek;
                     if (op == OP_READ) begin
                         tx <= mem_q[{~nbyte, 3'b000} +: 8];
@@ -110,6 +109,8 @@ module origami_host (
             endcase
             // one clock after the command byte the sheet is known, so its levels can be loaded
             if (phase == 2'd1 && nbit == 3'd0 && !fall && !rise) tx <= levels;
+            // a received byte leaves the link when its first bit is read, so a byte that nobody reads stays
+            if (rise && phase == 2'd2 && nbit == 3'd0 && op == OP_RECV) pop <= 1'b1;
             // read the next word as soon as the address has moved
             if (bump && op == OP_READ) mem_rd <= 1'b1;
         end
