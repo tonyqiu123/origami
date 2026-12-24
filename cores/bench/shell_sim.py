@@ -196,7 +196,9 @@ async def test_spi_controller(dut, hz, **limits):
     assert report.mosi == [0x9F, *BYTES]
     assert report.miso == bench.got
     assert report.clock_hz > 0.99 * hz
-    assert all(len(t.mosi) == 1 for t in report.transfers)
+    # One select without a clock edge is allowed before the first byte, and nowhere else. checkers/DISPUTES.md, 1.
+    transfers = spi.used_transfers(report, bench.trace)
+    assert [len(t.mosi) for t in transfers] == [1] * (1 + len(BYTES))
 
 
 async def test_spi_target(dut, hz, frames, expect_out, expect_miso, preload=()):

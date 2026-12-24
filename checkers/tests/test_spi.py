@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from ..spi import RULES, check
+from ..spi import RULES, check, used_transfers
 from ..trace import Trace
 from .common import assert_all_rules_have_a_bad_trace, assert_rejected, drawing
 
@@ -147,6 +147,29 @@ def test_loose_phase_still_needs_the_hold_time():
 def test_shared_bus_may_clock_other_targets():
     trace, args, _ = BAD["spi.unselected"]
     assert check(trace, 0, shared_bus=True).ok
+
+
+BYTE = {"cs_n": CS, "sck": SCK_0, "mosi": MOSI_A5, "miso": MISO_3C}
+EMPTY = {"cs_n": "0011 1111", "sck": "0" * 8, "mosi": "0" * 8, "miso": "0" * 8}
+ONE_EDGE = {**EMPTY, "sck": "0111 1111"}
+
+
+def after_each_other(*parts):
+    return drawing({name: "".join(part[name].replace(" ", "") for part in parts) for name in BYTE}, QUARTER)
+
+
+@pytest.mark.parametrize("parts, lengths", [
+    ((BYTE, BYTE), [1, 1]),
+    ((EMPTY, BYTE, BYTE), [1, 1]),              # DISPUTES.md, 1: only this one is left out
+    ((EMPTY, EMPTY, BYTE), [0, 1]),
+    ((BYTE, EMPTY, BYTE), [1, 0, 1]),
+    ((BYTE, EMPTY), [1, 0]),
+    ((EMPTY,), [0]),
+    ((ONE_EDGE, BYTE), [0, 1]),
+])
+def test_an_empty_select_is_left_out_only_at_the_start(parts, lengths):
+    trace = after_each_other(*parts)
+    assert [len(t.mosi) for t in used_transfers(check(trace, 0), trace)] == lengths
 
 
 def test_random_words():

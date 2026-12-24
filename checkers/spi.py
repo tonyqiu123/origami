@@ -52,6 +52,19 @@ class SpiReport(Report):
         return [w for t in self.transfers for w in t.miso]
 
 
+def used_transfers(report, trace, sck="sck"):
+    """The transfers of a report without a select that is empty and comes before the first real transfer.
+
+    A target gets an instruction by clocked bits, so a select with no clock edge says nothing to it. W25Q128JV, section 8. Only one
+    such select, at the very start, is left out, because a controller may make it while it leaves reset. See DISPUTES.md, 1.
+    """
+    if len(report.transfers) > 1:
+        first = report.transfers[0]
+        if not any(first.start <= time <= first.end for time, _ in trace.wave(sck).edges()):
+            return report.transfers[1:]
+    return report.transfers
+
+
 def check(trace, mode, sck="sck", mosi="mosi", miso="miso", cs="cs_n", word_bits=8, msb_first=True,
           setup_ns=1.0, hold_ns=2.0, min_half_ns=3.4, lead_ns=None, trail_ns=None, deselect_ns=None,
           shared_bus=False, strict_phase=True):
