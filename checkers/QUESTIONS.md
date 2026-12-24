@@ -1,0 +1,23 @@
+# Questions about SPEC.md
+
+Each one has the assumption that the shells and checkers use until it is answered.
+
+1. **Starting state (section 5, `rst`).** For how many clocks is `rst` high when the starting state is worked out, and what
+   about a register that `rst` does not touch? Many open cores have registers with an `initial` value and no reset, some have
+   neither. Assumed: registers start at their `initial` value, then `rst` is high for some clocks and falls. A
+   register with neither may start at any value.
+2. **A byte that nobody takes (section 5, `out_ready`).** Some cores give a one clock pulse with the byte and cannot wait. If
+   `out_ready` is 0 in that clock the byte is lost. Assumed: this is allowed, and `out_valid` may fall without a transfer. Such
+   cores say so in `notes` in the pool.
+3. **Delay from the tick to the pins (sections 1 and 5).** It is fixed, but how large may it be? It counts against protocol limits
+   such as the I2C data valid time. Assumed: up to one whole virtual clock.
+4. **Own outputs on `uio_in` (section 5).** Does `uio_in` show the level of the pin while the design drives it? An I2C controller
+   needs this to see clock stretching. Assumed: yes, always the level of the pin, late by the synchroniser.
+5. **A clock that is a pin (sections 3 and 5).** The shell has one `clk`. For a core that runs on SCK or TCK, is the pin edge
+   wired to `clk` by the host setting, so that the pin is not visible in the shell at all? Assumed: yes. The pool then
+   has `virtual_clock: "pin"` and the shell uses `clk` as SCK or TCK.
+6. **Select in a design that runs on a pin edge (section 3).** An SPI target must notice that select ended, but SCK has stopped by
+   then, so no tick comes. How does such a design see the end of select? Assumed: it cannot, so SPI targets in the pool use
+   a free running clock and sample SCK.
+7. **Two clocks in one core (section 7).** Is it the shell or the compiler that turns the second clock into data? Assumed: the
+   compiler, the core is instantiated with its real clock pin wired to a pin of the chip.
