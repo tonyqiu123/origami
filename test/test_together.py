@@ -188,7 +188,7 @@ class UsbListener:
 
 
 class CanBus:
-    """The transceiver of the chip and the other nodes. rxd is 0 while the chip or anybody else sends 0."""
+    """The transceiver of the chip and the other nodes. can_rx is 0 while the chip or anybody else sends 0."""
 
     def __init__(self, nodes): self.nodes, self.level = nodes, 1
 
@@ -198,8 +198,8 @@ class CanBus:
     def step(self, now, wires):
         for _ in range(10):
             drives = [n.step(now, {'can': self.level})['can'] for n in self.nodes]
-            level = int(wires['txd'] == 1 and 0 not in drives)
-            if level == self.level: return {'rxd': level}
+            level = int(wires['can_tx'] == 1 and 0 not in drives)
+            if level == self.level: return {'can_rx': level}
             self.level = level
         raise RuntimeError('the bus does not settle')
 
@@ -207,7 +207,7 @@ class CanBus:
 class CanNodeJob:
     """Two more nodes are on the bus, one 0.3 % fast and one 0.3 % slow. Everybody has frames to send from the start, so the chip loses arbitration, wins it, and
     acknowledges the others. Our host counts errors and sends a frame again that was lost."""
-    name, wires = 'CAN', {'rxd': 'ui_in[0]', 'txd': 'uio[0]'}
+    name, wires = 'CAN', {'can_rx': 'ui_in[0]', 'can_tx': 'uio[0]'}
     MINE = [(0x2A5, b'\x00\xFF\x55'), (0x01234567, bytes(range(8))), (0x7EF, b'')]
     OTHERS = [[(0x100, b'\x01'), (0x300, b'\x80\x00\x00\x01'), (0x123, b'\xAA' * 8)], [(0x2A4, b'\x12\x34'), (0x1FBFFFFF, b'\x00' * 5), (0x000, b'\xFF')]]
 
@@ -245,7 +245,7 @@ class CanNodeJob:
         for n, own in zip(self.nodes, self.OTHERS):
             assert not n.errors and [(m.id, m.data) for m in n.sent] == own, (n.errors, n.sent)
             assert sorted((m.id, m.data) for m in n.received) == sorted([x for x in others if x not in own] + self.MINE), n.received
-        return can.check(trace, self.rate, 'rxd', node='txd')
+        return can.check(trace, self.rate, 'can_rx', node='can_tx')
 
 
 JOBS = {'uart_alexforencich': Uart, 'can_node': CanNodeJob, 'i2c_slave_alexforencich': I2cTarget, 'spi_master_nandland': SpiMaster, 'ps2_controller_jku': Keyboard,
