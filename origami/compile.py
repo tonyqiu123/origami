@@ -264,7 +264,7 @@ class Unit:
         for a in dict.fromkeys([0, (1 << n) - 1, *few, *((d - 1) % (1 << n) for d in few)]):
             more = g.xor(g.xor(v[0], cur[0]), a & 1)            # 1: a + 1 is added, 0: a
             lo, hi = plus(a), plus((a + 1) % (1 << n))
-            if not p.true([g.xor(v[i], g.mux(more, hi[i], lo[i])) ^ 1 for i in live], [cond]): continue
+            if not p.true([g.xor(v[i], g.mux(more, lo[i], hi[i])) ^ 1 for i in live], [cond]): continue
             ones, zeros = (g.all_([g.all_([p.src[b] ^ x for b in part]) for part in self.low]) for x in (0, 1))
             more = next((k for k in (ones, ones ^ 1, zeros, zeros ^ 1) if p.true([g.xor(more, k) ^ 1], [cond])), more)
             both = [(g.and_(cond, more), hi), (g.and_(cond, more ^ 1), lo)]

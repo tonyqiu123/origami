@@ -9,11 +9,10 @@ jobs:
       fail-fast: false
       matrix:
         todo:
-          - "test/why.py uart_rx_wangxuan"
+          - "test/why.py uart_rx_wangxuan;programs/build.py uart_rx_wangxuan"
           - "test/why.py simpleuart_picorv32;programs/build.py simpleuart_picorv32"
           - "test/why.py mdio_master_alexforencich;programs/build.py mdio_master_alexforencich"
-          - "test/why.py ws2812_sequence_splinedrive;programs/build.py ws2812_sequence_splinedrive"
-          - "test/why.py tm1637_alangarf;programs/build.py tm1637_alangarf"
+          - "programs/build.py uart_tx_wangxuan spireg_opensatellite"
           - "programs/build.py uart_alexforencich spi_master_nandland spi_target i2c_slave_alexforencich servo_pwm_ch_ghlhub usb_receiver can_node;test/compiler/counterexamples.py"
     steps:
       - uses: actions/checkout@v7
@@ -21,7 +20,7 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install -r origami/requirements.txt -r test/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
-        with: { version: '2026-12-24' }
+        with: { version: '2026-12-24', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: $(cat python_path) cores/fetch.py
       - name: Do it
         env: { TODO: "${{ matrix.todo }}" }
