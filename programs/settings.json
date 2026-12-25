@@ -18,5 +18,5 @@
  "can_node": {"page": "state", "crc": "crc"},
  "i2c_controller_FAST0": {},
  "i2s_top_tx_matejgomboc": {},
- "i2s_top_rx_matejgomboc": {}
+ "i2s_top_rx_matejgomboc": {"after": true}
 }

@@ -162,7 +162,7 @@ class UsbListener:
     """A USB host and a low-speed device talk to each other: reset, descriptors, address, configuration, and one report of a mouse. The chip
     only listens. Our host must get every packet that is on the wires, in order, with the same content."""
     name, wires = 'USB, chip listens', {'dm': 'ui_in[0]', 'dp': 'ui_in[1]'}
-    out, back, low = [], [], ('dp',)
+    out, back, low, urgent = [], [], ('dp',), True                          # a byte comes every 5.3 us and cannot wait, so our host reads this link more often
     DEVICE = bytes([18, 1, 0x10, 1, 0, 0, 0, 8, 0x34, 0x12, 0x78, 0x56, 0, 1, 0, 0, 0, 1])
     TREE = bytes([9, 2, 34, 0, 1, 1, 0, 0xA0, 50, 9, 4, 0, 0, 1, 3, 1, 2, 0, 9, 0x21, 0x11, 1, 0, 1, 0x22, 52, 0, 7, 5, 0x81, 3, 8, 0, 10])
 
@@ -179,7 +179,8 @@ class UsbListener:
         r, heard = usb.check(trace, reset_ns=100e3), UsbPackets()
         packets = [p for p in map(heard.take, got) if p]
         assert [x.status for x in self.model.results] == ['ok', 'ok'], self.model.results
-        assert all(p.good for p in packets), packets
+        bad = [(n, p) for n, p in enumerate(packets) if not p.good]
+        assert not bad, f'{len(bad)} of {len(packets)} packets are damaged, the first ones: {bad[:3]}'
         assert [(p.name, p.address, p.endpoint, p.data) for p in packets] == [(p.name, p.address, p.endpoint, p.data) for p in r.packets]
         assert len(packets) > 60, len(packets)
         return r
@@ -231,9 +232,17 @@ async def together(dut, chosen):
         if t: await c.transfer(host.send(inn, t[:4])); del t[:4]
     for x, _, _ in jobs: x.begin()
 
+    urgent = [n for n, (x, _, _) in enumerate(jobs) if getattr(x, 'urgent', False) and not os.environ.get('SAME_TURN')]
+    order = [n for k in range(len(jobs)) if k not in urgent for n in urgent + [k]] or urgent
+    read, gap = [None] * len(jobs), [0.0] * len(jobs)                                          # when each link was read last, and the longest time between two reads, us
+
     async def serve():
-        """Looks at every link once."""
-        for (x, _, _), (inn, out), t, g in zip(jobs, links, todo, got):
+        """Looks at every link once, and at an urgent one before each of the others."""
+        for n in order:
+            (x, _, _), (inn, out), t, g = jobs[n], links[n], todo[n], got[n]
+            now = get_sim_time('us')
+            if read[n]: gap[n] = max(gap[n], now - read[n])
+            read[n] = now
             r = await c.transfer(host.receive(out, 0)); have = r[1] & 7
             if out != inn: r = await c.transfer(host.receive(inn, 0))
             room = 4 - (r[1] >> 4 & 7)
@@ -245,6 +254,7 @@ async def together(dut, chosen):
         await serve()
         assert get_sim_time('us') - begin < 8000, (got, [getattr(x.model, 'results', None) for x, _, _ in jobs])
     await serve()
+    for (x, _, _), us in zip(jobs, gap): dut._log.info(f'{x.name}: at most {us:.1f} us between two looks of the host at its link')
     await Timer(200, 'us')
     await serve()                                                                               # and nothing more than expected may come
     wires.trace.end = get_sim_time('ns')

@@ -16,6 +16,7 @@ from cocotb.triggers import Timer
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2])]
 
 import fetch                                                        # noqa: E402
+from can_sim import test_can_node                                   # noqa: E402
 import usb_traffic                                                  # noqa: E402
 from usb_packets import UsbPackets                                  # noqa: E402
 from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2812       # noqa: E402
@@ -1268,6 +1269,7 @@ TESTS = {
     "jtag_target": lambda dut: test_jtag_target(dut),
     "swd_target": lambda dut: test_swd_target(dut),
     "usb_receiver": lambda dut: test_usb_receiver(dut),
+    "can_node": lambda dut: test_can_node(dut, LINK, int(os.environ.get("LOCK", "1"))),
     "i2c_slave_alexforencich": lambda dut: test_i2c_target(dut, "standard"),
     "i2c_master_alexforencich": lambda dut: test_i2c_controller(dut, "standard", int(os.environ.get("READ", "0"))),
 }
