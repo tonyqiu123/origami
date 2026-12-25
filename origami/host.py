@@ -12,9 +12,12 @@ IRQ = 16
 RUNNING, TIMER, EVENT, LOCK, RISE, FALL = 1, 2, 4, 8, 16, 32
 STEP, CLEAR_LATE, CLEAR_LINKS = 1, 2, 4
 FOLLOW = 4
+LINK = 15                       # bytes that a host may count on in each link. The chip has room for 16, and its level says 15 for both
 
 
 def cmd(op, sheet, addr=0, data=b''): return bytes([op << 4 | sheet, addr]) + bytes(data)
+def waiting(answer): return answer[1] & 15                 # bytes in link out, from the first two bytes that any transfer gets back
+def room(answer): return LINK - (answer[1] >> 4)           # bytes that link in takes now
 def config(sheet, addr, *data): return cmd(CFG, sheet, addr, bytes(data))
 def send(sheet, data): return cmd(SEND, sheet, 0, data)
 def receive(sheet, n): return cmd(RECV, sheet, 0, bytes(n))

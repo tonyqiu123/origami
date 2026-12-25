@@ -2,7 +2,9 @@
 // Copyright (c) 2026 tonyqiu123. SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-module origami_slot (
+module origami_slot #(
+    parameter LINK_LOG2 = 4
+) (
     input  wire         clk,
     input  wire         rst_n,
 
@@ -83,22 +85,25 @@ module origami_slot (
     // ---- links
     wire       pop, push, in_valid, in_valid_n, in_ready, out_valid, out_ready_n;
     wire [7:0] in_data, out_data;
-    wire [2:0] in_used, out_used;
+    wire [LINK_LOG2:0] in_used, out_used;
     wire       unused_ready, unused_ready_n, unused_valid_n;
 
     assign x_take = src[2] & x_valid & in_ready;
-    origami_link link_in (
+    origami_link #(.DEPTH_LOG2(LINK_LOG2)) link_in (
         .clk(clk), .rst_n(rst_n), .clear(clear_links),
         .push(src[2] ? x_valid : h_push), .din(src[2] ? x_data : d),
         .pop(pop), .dout(in_data), .valid(in_valid), .valid_n(in_valid_n), .ready(in_ready), .ready_n(unused_ready_n), .used(in_used)
     );
-    origami_link link_out (
+    origami_link #(.DEPTH_LOG2(LINK_LOG2)) link_out (
         .clk(clk), .rst_n(rst_n), .clear(clear_links),
         .push(push), .din(out_data),
         .pop(h_pop | o_take), .dout(o_data), .valid(out_valid), .valid_n(unused_valid_n), .ready(unused_ready), .ready_n(out_ready_n), .used(out_used)
     );
     assign o_valid = out_valid;
-    assign levels  = {1'b0, in_used, 1'b0, out_used};
+    // four bits for each. A link of 16 says 15 when it is full, so a host that counts to 15 never sends too much and takes all in two reads
+    wire [4:0] in_n  = {{(4 - LINK_LOG2){1'b0}}, in_used};
+    wire [4:0] out_n = {{(4 - LINK_LOG2){1'b0}}, out_used};
+    assign levels  = {{4{in_n[4]}} | in_n[3:0], {4{out_n[4]}} | out_n[3:0]};
 
     // ---- the sheet
     wire       mem_en, busy;

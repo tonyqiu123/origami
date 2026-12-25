@@ -11,7 +11,7 @@
 //     7  read program: one byte to skip, then 8 bytes a word, address counts up
 // The chip answers during the same transfer:
 //   byte 0: {late flag of sheets 3..0, link out has data of sheets 3..0}
-//   byte 1: {bytes waiting in link in, bytes waiting in link out} of the selected sheet
+//   byte 1: {bytes waiting in link in, bytes waiting in link out} of the selected sheet, four bits each. 15 can also mean 16
 //   then the data that was asked for
 //
 // Copyright (c) 2026 tonyqiu123. SPDX-License-Identifier: Apache-2.0

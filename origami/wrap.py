@@ -145,7 +145,7 @@ module {j['name']} (
         for (b = 0; b < 6; b = b + 1) if (own[n][8 + b]) pin_q[16 + b] <= staged[n][16 + b];
     end
     assign uio_out = pin_q[7:0], uio_oe = pin_q[15:8], uo_out = pin_q[21:16];
-    assign in_ready = rst_n & ~levels[{link_in}][6];
+    assign in_ready = rst_n & slot{link_in}.in_ready;
     assign out_valid = o_valid[{link_out}], out_data = o_data[{link_out}];
 
 {nl.join(slots)}

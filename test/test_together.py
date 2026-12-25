@@ -292,7 +292,7 @@ async def together(dut, chosen):
     links = [[sheets[x] for x in j.get('links', [0, 0])] for _, j, sheets in jobs]             # which of its sheets takes bytes, and which gives them
     todo, got = [list(x.out) for x, _, _ in jobs], [[] for _ in jobs]
     for (inn, _), t in zip(links, todo):                                                       # what a target answers has to be there first
-        if t: await c.transfer(host.send(inn, t[:4])); del t[:4]
+        if t: await c.transfer(host.send(inn, t[:host.LINK])); del t[:host.LINK]
     for x, _, _ in jobs: x.begin()
 
     urgent = [n for n, (x, _, _) in enumerate(jobs) if getattr(x, 'urgent', False) and not os.environ.get('SAME_TURN')]
@@ -306,10 +306,10 @@ async def together(dut, chosen):
             now = get_sim_time('us')
             if read[n]: gap[n] = max(gap[n], now - read[n])
             read[n] = now
-            r = await c.transfer(host.receive(out, 0)); have = r[1] & 7
+            r = await c.transfer(host.receive(out, 0)); have = host.waiting(r)
             if out != inn: r = await c.transfer(host.receive(inn, 0))
-            room = 4 - (r[1] >> 4 & 7)
-            if getattr(x, 'answers', False): room = min(room, 4 - (len(x.out) - len(t) - len(g)))      # room for every answer
+            room = host.room(r)
+            if getattr(x, 'answers', False): room = min(room, host.LINK - (len(x.out) - len(t) - len(g)))      # room for every answer
             if have:
                 new = (await c.transfer(host.receive(out, have)))[2:]; g += new
                 if hasattr(x, 'hear'): t += x.hear(new)

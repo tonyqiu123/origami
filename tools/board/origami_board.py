@@ -12,10 +12,11 @@ On the board:
     chip.send(0, b'hello')                  # bytes for the design on sheet 0
     print(chip.receive(0))                  # bytes from it
 
-A design can have no bytes to give, or give them faster than you read. Each direction holds four bytes on the chip.
+A design can have no bytes to give, or give them faster than you read. Each direction holds 15 bytes on the chip.
 SPEC.md section 5 describes the host port.
 """
 SETTINGS, SEND, RECEIVE = 3, 4, 6
+LINK = 15                       # bytes that a link holds
 MAGIC = b'ORI1'
 PROJECT = 'tt_um_tonyqiu123_origami'
 
@@ -54,7 +55,7 @@ class Host:
     def status(self, sheet=0):
         """(late, waiting, room): sheets that missed a tick of their clock, as a bit mask; bytes to receive; bytes that can be sent."""
         a, b = self.transfer(bytes([RECEIVE << 4 | sheet, 0]))
-        return a >> 4, b & 7, 4 - (b >> 4 & 7)
+        return a >> 4, b & 15, LINK - (b >> 4)
 
     def send(self, sheet, data):
         """Gives bytes to a design, as many as its link has room for now. Returns how many that were."""
@@ -63,7 +64,7 @@ class Host:
         return n
 
     def receive(self, sheet):
-        """The bytes that a design has given since the last call, at most four."""
+        """The bytes that a design has given since the last call, at most 15."""
         n = self.status(sheet)[1]
         return self.transfer(bytes([RECEIVE << 4 | sheet, 0]) + bytes(n))[2:] if n else b''
 

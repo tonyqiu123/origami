@@ -5,6 +5,10 @@
 `ifndef ORIGAMI_SHEETS
 `define ORIGAMI_SHEETS 2
 `endif
+// bytes in each link: 4 for a value of 2, 16 for 4
+`ifndef ORIGAMI_LINK_LOG2
+`define ORIGAMI_LINK_LOG2 4
+`endif
 
 module tt_um_tonyqiu123_origami (
     input  wire [7:0] ui_in,    // [0] host clock, [1] host select, [2] host data in, [7:3] protocol inputs
@@ -68,6 +72,7 @@ module tt_um_tonyqiu123_origami (
     assign uo_out[1] = |(irq_en & {room, o_valid});
 
     // ---- sheets
+    localparam [3:0] HOLDS = (`ORIGAMI_LINK_LOG2 == 4) ? 4'd15 : 4'd1 << `ORIGAMI_LINK_LOG2;    // bytes in a full link, as the host sees it
     genvar i;
     generate
         for (i = 0; i < 4; i = i + 1) begin : g
@@ -78,7 +83,7 @@ module tt_um_tonyqiu123_origami (
                 for (k = 0; k < 4; k = k + 1) begin : t
                     assign take[k] = x_take[k] & (src[k][1:0] == i[1:0]);
                 end
-                origami_slot slot (
+                origami_slot #(.LINK_LOG2(`ORIGAMI_LINK_LOG2)) slot (
                     .clk(clk), .rst_n(rst_i),
                     .h_addr(h_addr), .h_word(h_word), .h_mem_wr(h_mem_wr & me), .h_mem_rd(h_mem_rd & me), .h_inj(h_inj & me),
                     .h_cfg_wr(h_cfg_wr & me & (h_addr[7:4] == 4'd0)), .h_push(h_push & me), .h_pop(h_pop & me),
@@ -89,7 +94,7 @@ module tt_um_tonyqiu123_origami (
                     .src(src[i]), .x_valid(o_valid[src[i][1:0]]), .x_data(o_data[src[i][1:0]]), .x_take(x_take[i]),
                     .o_valid(o_valid[i]), .o_data(o_data[i]), .o_take(|take), .late(late[i])
                 );
-                assign room[i] = ~levels[i][6];
+                assign room[i] = (levels[i][7:4] != HOLDS);
             end else begin : n
                 assign peek[i] = 8'd0, m_en[i] = 1'b0, m_wr[i] = 1'b0, m_addr[i] = 8'd0, levels[i] = 8'd0, staged[i] = 22'd0, commit[i] = 1'b0, own[i] = 14'd0;
                 assign src[i] = 3'd0, x_take[i] = 1'b0, o_valid[i] = 1'b0, o_data[i] = 8'd0, late[i] = 1'b0, room[i] = 1'b0;

@@ -34,10 +34,10 @@ async def both_ways(dut):
     while len(got) < len(back) or len(peer.received) < len(out):
         if todo:
             r = await c.transfer(host.cmd(host.SEND, 0, 0))
-            room = 4 - (r[1] >> 4 & 7)
+            room = host.room(r)
             if room: await c.transfer(host.send(0, todo[:room])); todo = todo[room:]
         r = await c.transfer(host.receive(0, 0))
-        if r[1] & 7: got += (await c.transfer(host.receive(0, r[1] & 7)))[2:]
+        if host.waiting(r): got += (await c.transfer(host.receive(0, host.waiting(r))))[2:]
         await Timer(20, 'us')
         assert cocotb.utils.get_sim_time('ms') - begin < 10, (got, peer.received)
     assert got == back and peer.received == out and not peer.errors

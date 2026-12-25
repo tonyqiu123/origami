@@ -65,16 +65,43 @@ async def links_and_clock(dut):
             r = await c.transfer(host.send(s, sent[i:i + 4]))
             assert r[1] == 0x00
             r = await c.transfer(host.receive(s, 3))        # a byte that is not read stays in the link
-            assert r[1] & 7 == 4 and r[0] == 1 << s, r.hex()
+            assert host.waiting(r) == 4 and r[0] == 1 << s, r.hex()
             got += r[2:]
             r = await c.transfer(host.receive(s, 1))
-            assert r[1] & 7 == 1 and r[0] == 1 << s, r.hex()
+            assert host.waiting(r) == 1 and r[0] == 1 << s, r.hex()
             got += r[2:]
             r = await c.transfer(host.receive(s, 0))
             assert r[1] == 0 and r[0] == 0, r.hex()
         assert got == [(x + 1) & 255 for x in sent]
         await c.transfer(host.config(s, host.OWN, 0, 0))
         assert int(dut.uio_oe.value) == 0
+
+
+@cocotb.test()
+async def full_links(dut):
+    """Both links hold what the host may count on, in order, and nothing is lost when both are full."""
+    c = Chip(dut); await c.reset()
+    rng = random.Random(4)
+    for s in SHEETS:
+        img = [0] * 32; img[0] = 1
+        await c.send_all(host.load(s, echo(), img))
+        sent = [rng.getrandbits(8) for _ in range(2 * host.LINK)]
+        r = await c.transfer(host.send(s, sent[:host.LINK]))                # the sheet does not run yet, so they stay in link in
+        assert host.room(r) == host.LINK and host.waiting(r) == 0
+        r = await c.transfer(host.receive(s, 0))
+        assert host.room(r) == 0 and host.waiting(r) == 0, r.hex()
+        await c.send_all(host.free_run(s, CLOCK_HZ, 7_000_000))
+        await ClockCycles(dut.clk, 20 * host.LINK)
+        r = await c.transfer(host.send(s, sent[host.LINK:]))                # now link out is full
+        assert host.room(r) == host.LINK and host.waiting(r) == host.LINK, r.hex()
+        got = []
+        while len(got) < len(sent):
+            r = await c.transfer(host.receive(s, 0)); n = host.waiting(r)
+            assert n
+            got += (await c.transfer(host.receive(s, n)))[2:]
+            await ClockCycles(dut.clk, 20 * host.LINK)
+        assert got == [(x + 1) & 255 for x in sent]
+        await c.transfer(host.config(s, host.MODE, 0))
 
 
 @cocotb.test()

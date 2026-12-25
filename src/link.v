@@ -3,7 +3,7 @@
 `default_nettype none
 
 module origami_link #(
-    parameter DEPTH_LOG2 = 2
+    parameter DEPTH_LOG2 = 4
 ) (
     input  wire       clk,
     input  wire       rst_n,
