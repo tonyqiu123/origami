@@ -18,8 +18,21 @@ ARRIVES = 1             # a pin that has changed before clock n is seen in clock
 WORD_0 = 3              # word 0 runs this many clocks after the start of its pass
 HOST = 3                # what the host has written acts this many clocks after the first clock that sees the rising edge of the last bit
 RUN = 1                 # and a word of operation 2 runs one clock after that
+UNKNOWN = 1 << 16       # stands for x in the simulator: a word of the memory that was never written. A byte with such a bit is equal to nothing
 Transfer = namedtuple("Transfer", "fall rises bits back rise")          # clocks of the edges, not whole numbers. `back` is what the chip answered
 step = lru_cache(maxsize=None)(is_end)
+
+
+def known(what, answer):
+    """The bytes of an answer that has a meaning. Each of their bits has to be 0 or 1."""
+    for n, byte in enumerate(answer):
+        assert byte < UNKNOWN, f"undefined bits in an answer: {what}, byte {n + 1} of {len(answer)}"
+    return bytes(answer)
+
+
+def half(byte, move):
+    """Four bits of a byte of an answer. One with undefined bits stays as it is, equal to nothing."""
+    return byte if byte >= UNKNOWN else byte >> move & 15
 
 
 def settled(seen, need, clocks=3):
@@ -137,7 +150,8 @@ class Chip:
     def compare(self, transfer, what, seen, *need):
         self.asked += 1
         if seen not in need:
-            self.wrong.append(f"clock {transfer.fall:.0f}: {what} is {seen:#04x}, need {' or '.join(sorted({hex(n) for n in need}))}")
+            self.wrong.append(f"clock {transfer.fall:.0f}: {what} is {'undefined' if seen >= UNKNOWN else f'{seen:#04x}'}, "
+                              f"need {' or '.join(sorted({hex(n) for n in need}))}")
 
     def between(self, begin, end):
         """The states of `history` that held at some time from one clock to the other."""
@@ -147,12 +161,12 @@ class Chip:
     def check_status(self, transfer, seen, begin, end):
         """The late flags and the links with data, each as it was at some time during the first byte."""
         for name, move in (("the late flags are", 4), ("the links out with data are", 0)):
-            self.compare(transfer, name, seen >> move & 15, *{entry[1] >> move & 15 for entry in self.between(begin, end)})
+            self.compare(transfer, name, half(seen, move), *{entry[1] >> move & 15 for entry in self.between(begin, end)})
 
     def check_counts(self, transfer, seen, sheet, begin, end):
         entries = self.between(begin, end)
         for name, move, side in (("bytes in link in", 4, 0), ("bytes in link out", 0, 1)):
-            self.compare(transfer, name, seen >> move & 15, *{min(15, entry[2][sheet.number][side]) for entry in entries})
+            self.compare(transfer, name, half(seen, move), *{min(15, entry[2][sheet.number][side]) for entry in entries})
 
     def set(self, sheet, address, value):
         if address == 16:

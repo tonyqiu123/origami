@@ -187,7 +187,7 @@ compiler faults. Corrected, it is proved with 29 words of 30 on two sheets ([run
 A remark in the same report led to a sixth: the host code wrote a new program into a follower that was still running.
 
 With the corrected RTL all 16 tests pass (4b49603): 6,329 changes at the pins and 2,349 answers of the host port in the random programs, 8,191 changes with 120 random settings of the clock, 1,411 with two sheets
-in step, 5,740 answers at 8 MHz with the shortest pauses, 323 transfers cut off, 6 resets in the middle of a pass.
+in step, 5,740 answers at 8 MHz with the shortest pauses, 323 transfers cut off, 6 resets in the middle of a pass. Today there are 21 tests, and all pass with three seeds each ([run](https://github.com/tonyqiu123/origami/actions/runs/51863892448)).
 
 The three old faults of the RTL were then put back, one at a time, before any test was added for them. The tests as they were caught all three. One of them only just: the late flag, by one wrong answer of
 2,480. Each has a test of its own now.
@@ -202,6 +202,9 @@ runs all tests of the chip ([run](https://github.com/tonyqiu123/origami/actions/
 | missed, and proved to change nothing | 28 |
 | missed, and different only where nobody can see it, by our reading | 14 |
 | **missed, and a real fault** | **3** |
+
+Of the 147, 138 are rejected by a comparison. In the other 9 the test stopped on a value that it did not expect: an undefined level, an answer that is no byte, or no pass at all. With the chip as it is the same test runs to its end.
+The tests now name these three cases, and reject the 9 changes with that reason ([run](https://github.com/tonyqiu123/origami/actions/runs/51863892448)).
 
 `python formal/harmless.py NUMBER` makes the proof: the chip with the change takes the place of the layout's netlist in the proof below, and each register, output and memory pin must get the same value, for every state and input. It ran over the 192 that the tests could run
 ([1 to 161, 176 to 182](https://github.com/tonyqiu123/origami/actions/runs/51845409615), [the rest](https://github.com/tonyqiu123/origami/actions/runs/51857557216)), and calls none of the 147 rejected ones harmless; 5 of these could not be compared. The 14 are values that nobody can read: what a register holds in the first clock after reset, when nothing is
@@ -220,6 +223,15 @@ All three tests pass on the chip as it is, with three seeds each, and reject the
 The one for long periods first found something in the chip as it is. SPEC.md promised a period of 65,537 clocks for the setting 65535 with a fraction. The chip ticked again at once (2 clocks from pass to pass with the
 short program of the test), because the counter has 16 bits. The RTL stays, since our host code never uses that setting, and SPEC.md now says that the fraction must be 0 there. While it wrote these tests the second agent also asked what happens if both sheets
 empty the same link. SPEC.md had no answer, and has one now, which the test confirms.
+
+**Which bits do the tests need?** `checkers/chip/stuck.py` replays the inputs of all 21 tests, seed 1, in our model of the chip with one bit stuck at 0 or at 1: 1,340 cases over settings, addresses, program words, counters, pins, links and answers
+([run](https://github.com/tonyqiu123/origami/actions/runs/51855625355)). 1,323 of them change something that a test compares with the model. 16 are bits that this chip cannot show: bits 2 and 3 of the command byte, which it ignores, the bits for sheets 2 and 3 in the answers and in settings 10 and 12, and bit 16 of the
+period and of the distance to the next pass, which is never reached. The last one, bit 7 of the command byte stuck at 0, leads to a state that the model does not have. There we planted the fault in the RTL, and the test `after_reset` rejects it ([run](https://github.com/tonyqiu123/origami/actions/runs/51863892448)).
+
+`checkers/chip/cross.py` asks the same for two settings: the write of one also clears another one, copies its value there, or turns one bit of it, on the same or the other sheet. Of 1,188 cases the test `settings_alone` finds 1,187, and `far_ticks` finds the last one ([run](https://github.com/tonyqiu123/origami/actions/runs/51861527269)).
+
+Both measure the tests and not the chip: the faults are in the model, which was written from SPEC.md, and not in the RTL. They cover one fixed fault at a time, and only bits that the model has and SPEC.md gives a meaning. They say nothing on faults of another kind, such as a step in
+the wrong clock, two things that only go wrong together, or a register that the model does not know. For those we have the random changes of the RTL above, and they are a sample.
 
 Not covered: settings other than the run bit that change while a sheet runs, a follower of a follower, and metastability.
 
@@ -318,7 +330,7 @@ frame came 0.51 bit before its start, the node took the start after that, and th
 
 ### Can the benches fail?
 
-A bench that accepts everything proves nothing. So each of the 39 cores with a bench, 33 open ones and our six, has a list of planted faults: wrong versions that its bench must reject, for the reason written beside each.
+A bench that accepts everything proves nothing. So each of the 40 cores with a bench, 34 open ones and our six, has a list of planted faults: wrong versions that its bench must reject, for the reason written beside each.
 `python cores/bench/planted.py NAME`, in Icarus Verilog 12. This is about the benches in an ordinary simulator, not about the chip.
 
 For 22 open cores the second agent wrote the lists from the protocols and ran them before any bench was repaired ([first run](https://github.com/tonyqiu123/origami/actions/runs/51794512088)). 28 of 284 faults got through. The benches were then repaired
@@ -339,7 +351,10 @@ For 22 open cores the second agent wrote the lists from the protocols and ran th
 | **These 22** | 22 | **28 of 284** | **0 of 291** |
 | The other 17, with lists from earlier rounds | 17 | | 0 of 145 |
 
-Controls are counted apart, 108 of them. 102 are right versions that must pass, and all do. The other 6 are open cores that fail their bench unchanged, four in all, `uart8` at three places of the start bit (`spi_slave_nandland`, `spi_module_janschiefer`, `uart8_hell03end`, `usb_hid_host_min_nand2mario`).
+The 40th core came later: the bit timing of an open CAN controller (`can_level_bit_wangxuan`). Its bench let 1 of 17 faults through ([first run](https://github.com/tonyqiu123/origami/actions/runs/51862894160)) and none after it was repaired ([run](https://github.com/tonyqiu123/origami/actions/runs/51863892448)). A node that does not synchronise hard at the
+start of a frame got through, because each of the ten frames in that scene began at the same place in the core's own bit. The 8 controls of this list pass, one of them a second bit timing written from the rules only.
+
+The controls of the other 39 are counted apart, 108 of them. 102 are right versions that must pass, and all do. The other 6 are open cores that fail their bench unchanged, four in all, `uart8` at three places of the start bit (`spi_slave_nandland`, `spi_module_janschiefer`, `uart8_hell03end`, `usb_hid_host_min_nand2mario`).
 The lists expect exactly that, and the reason is in the field `fails` of `cores/pool.json`. A program made from such a core must fail on the chip with the same reason.
 
 What the 28 had in common:

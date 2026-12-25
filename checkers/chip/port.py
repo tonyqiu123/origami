@@ -3,9 +3,11 @@ from collections import namedtuple
 
 from cocotb.triggers import Timer
 
+from .model import SHEETS, UNKNOWN, known
+from .words import IN
+
 Status = namedtuple("Status", "late ready into out")        # two sets of sheets, and how many bytes wait in the links of the chosen sheet
 WRITE, RUN, SET, SEND, LOOK, TAKE, READ = range(1, 8)
-UNKNOWN = 1 << 16       # stands for x in the simulator: a word of the memory that was never written. A byte with such a bit is equal to nothing
 
 
 class Port:
@@ -40,7 +42,11 @@ class Port:
         self.log.append((begin, rises, sent, back, end))
         await Timer(max(begin, end + self.gap) - self.time(), "ps")
         out = [sum(bit << 7 - n for n, bit in enumerate(back[k:k + 8])) for k in range(0, count - 7, 8)]
+        # The bytes that the model compares in every transfer. The second one has no meaning for a sheet that the chip does not have.
+        known(f"late flags and links with data, before the bytes {bytes(data[:2]).hex(' ')}", out[:1])
         if count >= 16:
+            if data[0] & 3 < SHEETS:
+                known(f"bytes in the links of sheet {data[0] & 3}", out[1:2])
             sheets = lambda nibble: {n for n in range(4) if nibble >> n & 1}
             self.status = Status(sheets(out[0] >> 4), sheets(out[0] & 15), out[1] >> 4, out[1] & 15)
         return out
@@ -58,7 +64,7 @@ class Port:
         await self.command(WRITE, sheet, at, b"".join(w.to_bytes(8, "big") for w in words))
 
     async def read(self, sheet, count, at=0):
-        back = bytes((await self.command(READ, sheet, at, bytes(1 + 8 * count)))[1:])
+        back = known(f"the program of sheet {sheet} from word {at} on", (await self.command(READ, sheet, at, bytes(1 + 8 * count)))[1:])
         return [int.from_bytes(back[n:n + 8], "big") for n in range(0, len(back), 8)]
 
     async def run(self, sheet, *words):
@@ -67,8 +73,10 @@ class Port:
     async def set(self, sheet, address, *values):
         await self.command(SET, sheet, address, bytes(values))
 
-    async def look(self, sheet):
-        return (await self.command(LOOK, sheet, 0, b"\0"))[0]
+    async def look(self, sheet, byte=None):
+        """Operand A of the last word. If that was byte 26, it has no meaning while the link is empty."""
+        seen = await self.command(LOOK, sheet, 0, b"\0")
+        return seen[0] if byte == IN else known(f"operand A of sheet {sheet}", seen)[0]
 
     async def send(self, sheet, *data):
         await self.command(SEND, sheet, 0, bytes(data))
