@@ -45,6 +45,11 @@ class Bench:
         self.pins = {name: self._place(where) for name, where in CORE["pins"].items()}
         self.clock_pin = next((name for name, (port, _) in self.pins.items() if port == "clk"), None)
         self.clk = 0                # the level of that pin
+        # `lock_on` of the entry: the clock starts anew at these edges of a pin. LOCK=0 leaves it running freely, to show what that breaks.
+        lock = CORE.get("lock_on") if int(os.environ.get("LOCK", "1")) else None
+        self.lock = lock and (next(name for name, place in self.pins.items() if place == self._place(lock["pin"])),
+                              {"rise": (1,), "fall": (0,), "both": (0, 1)}[lock["edges"]], round(lock["after"] * STEPS))
+        self.restarts = []          # (ns, step of the clock) of each such edge. Step 0 is the same instant as an edge of the clock
         self.rest = {**{name: 1 for name in self.pins}, **(rest or {})}
         self.echo = echo or {}
         self.level = dict(self.rest)
@@ -150,18 +155,28 @@ class Bench:
             await self._wait(self.period // STEPS - 1)
 
     async def clock(self, count=1):
-        """Run whole virtual clocks. The rising edge comes first, then the models see the pins STEPS times."""
+        """Run whole virtual clocks. The rising edge comes first, then the models see the pins STEPS times. At an edge of `lock` the
+        clock starts anew: its next rising edge comes the given time later. If that edge comes at the same instant as a rising edge of
+        the clock, the core has seen the level from before."""
         slice_ps = self.period // STEPS
         if self.clock_pin:
             await self._follow_pin(count)
         for _ in range(0 if self.clock_pin else count):
             dut = self.dut
             await self._edge()
-            for n in range(STEPS):
-                if n == STEPS // 2:
+            n, spent = 0, 1
+            while n < STEPS:
+                if n >= STEPS // 2:
                     dut.clk.value = 0
+                before = self.level
                 self._settle()
-                await self._wait(slice_ps - (n == 0))
+                if self.lock:
+                    pin, values, after = self.lock
+                    if self.level[pin] != before[pin] and self.level[pin] in values:
+                        self.restarts.append((self.time / 1000, n))
+                        n = STEPS - after
+                await self._wait(slice_ps - spent)
+                n, spent = n + 1, 0
         self.trace.end = self.time / 1000
 
     def unused(self, expected):
@@ -382,7 +397,8 @@ def i2c_script(first):
 
 
 async def test_i2c_commands(dut):
-    """The commands and replies are those of the comment in own/i2c_controller.v. The bus is judged by UM10204."""
+    """The commands, the replies and the clock that restarts at SCL are those of the comment in own/i2c_controller.v. The bus is judged by
+    UM10204."""
     speed = "fast" if PARAMETERS["FAST"] else "standard"
     limits, clock_ns = i2c.LIMITS[speed], 1e9 / CORE["virtual_clock_hz"]
     # The slowest data that the mode allows. The model sees SCL and acts on whole steps of the bench, so up to two of them later.
@@ -449,6 +465,10 @@ async def test_i2c_commands(dut):
     low = sorted(wave.next_edge(t, 1) - t for t, _ in list(wave.edges(value=0))[:20])[10]
     holder.holds = [low + (n / STEPS - 1) * clock_ns for n in range(4 * STEPS + 1)]
     await play(0x3C)
+    if bench.lock:
+        own = {time for time, pin, value in bench.outputs if pin == "scl" and value is None}
+        steps = Counter(n for time, n in bench.restarts if time not in own)
+        assert set(steps) == set(range(STEPS)), f"SCL did not rise at every step of a clock: {steps}"
     holder.holds = [low + 20 * clock_ns]
     await play(0xC3)
     holder.holds = [0] * 60 + [1e6]

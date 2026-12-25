@@ -128,15 +128,18 @@ FAULTS = {
     "i2c_controller": {
         "none": (0, None, {}),
         "none, FAST 0": (1, None, {}),
+        # The rule that the clock starts anew when SCL rises is needed: without it the HIGH after a stretched LOW is too short.
+        "a free clock": (0, r"i2c\.tHIGH", {"lock": False}),
+        "a free clock, FAST 0": (1, r"i2c\.tHIGH", {"lock": False}),
         "does not wait for a clock that is held low": (0, r"reply \d+ is", {"c_uio_in": "{uio_in[7:1], ~o_uio_oe[0]}"}),
         "says that every byte was acknowledged": (0, r"reply 21 is 0x0, need 0x1", {"extra": COMMANDS, "out_data": "reading ? o_out_data : 8'd0"}),
         "acknowledges the last byte that it reads": (0, r"reply 14 is", {"extra": COMMANDS, "c_in_data": "command ? in_data & 8'hF7 : in_data"}),
         "leaves out the repeated START": (0, r"reply 9 is", {"extra": COMMANDS, "c_in_data": "command && open ? in_data & 8'hFE : in_data"}),
         "leaves out the STOP": (0, r"reply 9 is", {"extra": COMMANDS, "c_in_data": "command ? in_data & 8'hFB : in_data"}),
         "drives SDA to 1": (0, r"two drivers on sda", {"uio_oe": "o_uio_oe | 8'h02", "uio_out": "{o_uio_out[7:2], ~o_uio_oe[1], o_uio_out[0]}"}),
-        # One clock late passes, also with the latest data that table 10 allows: the core reads SDA later than it has to.
-        "sees SDA half a bit late": (0, r"reply \d+ is", {"extra": "reg [3:0] late = 15; always @(posedge clk) late <= {late[2:0], uio_in[1]};",
-                                             "c_uio_in": "{uio_in[7:2], late[3], uio_in[0]}"}),
+        # A bit is three clocks long, and SDA is read at its end. Up to two clocks late it is still the right bit.
+        "sees SDA a whole bit late": (0, r"reply 0 is 0x1, need 0x0", {
+            "extra": "reg [2:0] late = 7; always @(posedge clk) late <= {late[1:0], uio_in[1]};", "c_uio_in": "{uio_in[7:2], late[2], uio_in[0]}"}),
         "is too slow": (0, r"slower than the speed", {"parameters": "FAST = 0"}),
         "is too fast": (1, r"i2c\.fSCL", {"parameters": "FAST = 1"}),
         "offers a reply for one clock only": (0, r"the reply does not wait", {"extra": "reg was = 0; always @(posedge clk) was <= o_out_valid;",
@@ -317,7 +320,7 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "core.v").write_text(text)
         (folder / "wrapper.v").write_text(wrapper(name, change, parameters))
-        extra = {"VARIANT": str(variant), "LINK": "4" if change.get("link") else "0"}
+        extra = {"VARIANT": str(variant), "LINK": "4" if change.get("link") else "0", "LOCK": "1" if change.get("lock", True) else "0"}
         passed, why = run.judge(core, extra, parameters, folder / "build", [folder / "wrapper.v", folder / "core.v"])
         good = passed if reason is None else not passed and "Error" in why.split(":")[0] and re.search(reason, why) is not None
         bad += not good

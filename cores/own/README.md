@@ -7,6 +7,8 @@ Each module has the ports of a shell (SPEC.md section 5), runs in any simulator,
 
 **spi_target**: the comment at the top of `spi_target.v`.
 
+**usb_receiver**: the comment at the top of `usb_receiver.v`. It listens to a low-speed USB bus and checks each packet. It never drives the bus, so it is not a USB device.
+
 **jtag_target**: a JTAG test access port (IEEE 1149.1). `clk` samples the bus, so half a period of TCK must be longer than one clock plus the
 time an output takes to appear. Pins: tck = `ui_in[0]`, tms = `ui_in[1]`, tdi = `ui_in[2]`, tdo = `uio[0]`, driven only in Shift-IR and Shift-DR.
 There is no TRST: five clocks with TMS at 1 reset it, and it also starts in Test-Logic-Reset. TDO changes after the falling edge of TCK. The
