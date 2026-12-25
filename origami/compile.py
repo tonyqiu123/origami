@@ -327,7 +327,7 @@ def layout(p, units, in_flags, skip=()):
         spots = [set((a >> 3) for a, inv in where.get(l >> 1, []) if not inv and a & 7 == i) for i, l in enumerate(u.cur) if l > 1]
         both = set.intersection(*spots) if spots else set()
         port_only = [b for b in both if all((8 * b + i) in p.out for i in range(8))]
-        if not port_only and not bytes_: raise CompileError('more registers than one sheet has bytes')
+        if not (port_only and len(u.live) == 8) and not bytes_: raise CompileError('more registers than one sheet has bytes')
         u.home = port_only[0] if port_only and len(u.live) == 8 else bytes_.pop(0)
         for i in u.live: L.addr[u.q[i]] = 8 * u.home + i; L.inv[u.q[i]] = 0
         unit_bits |= set(u.q)
