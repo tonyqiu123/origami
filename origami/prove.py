@@ -8,6 +8,7 @@ report, and those are proved here as well: they hold after reset, and one clock 
 
 Yosys builds the miter and its SAT solver answers. None of the compiler's own logic code is used.
 """
+import hashlib
 import json
 import os
 import re
@@ -100,9 +101,38 @@ def run(script, d, name, count):
     return x.returncode == 0 and x.stdout.count('SAT proof finished - no model found: SUCCESS!') == count, x.stdout + x.stderr
 
 
+class Held:
+    """A finished program from its file, in the shape that prove() reads. The compiler's search is not run."""
+
+    def __init__(self, j, files):
+        from .compile import Problem
+        from .front import Design
+        from .place import ports
+        from types import SimpleNamespace as Space
+        for f in files:
+            if hashlib.sha256(open(f, 'rb').read()).hexdigest() != j['source'].get(os.path.basename(f)): raise RuntimeError(f'{f} is not the source of this program')
+        d = Design(files, j['name'], j['parameters'])
+        self.p = Problem(d, j['fixed_inputs'], **dict(zip(('inputs', 'outputs'), ports(j.get('pins')))))
+        if set(j['registers']) != set(d.regs): raise RuntimeError('the registers in the file are not those of the source')
+        home = {b: a for n, bits in d.regs.items() for b, a in zip(bits, j['registers'][n], strict=True) if isinstance(a, list)}
+        self.L = Space(addr={b: a[0] for b, a in home.items()}, inv={b: a[1] for b, a in home.items()})
+        at = j['pages'] and {int(v): a for v, a in j['pages']['address_of_value'].items()}
+        paged = set(d.regs[j['pages']['register']]) if at else set()
+        lost = [d.name[q] for q in d.q if q not in home and q not in paged and q not in self.p.facts.const and q in self.p.live]
+        if lost: raise RuntimeError(f'the file has no place for {lost}')
+        self.words = [isa.Word.decode(int(w, 16)) for w in j['words']]
+        if [f'{w.encode():016x}' for w in self.words] != j['words']: raise RuntimeError('a word has bits that no instruction uses')
+        self.reg, self.image, self.held, self.s = at and j['pages']['register'], j['image'], j['held'], Space(commit=j['commit'])
+        ends = sorted(at.values())[1:] + [len(self.words)] if at else [len(self.words)]
+        self.parts = {v: (a, self.words[a:e], None) for (v, a), e in zip(sorted(at.items(), key=lambda x: x[1]), ends)} if at else {None: (0, self.words, None)}
+        self.n = max(len(w) for _, w, _ in self.parts.values())
+        if self.n != j['longest_pass']: raise RuntimeError(f"the longest pass is {self.n} words, the file says {j['longest_pass']}")
+
+
 def prove(r, files, top, params=None, keep=None):
     """r: result of compile_design. Raises if anything is not proved. Returns a report."""
     from .compile import unit_padding
+    held = r.held if isinstance(r, Held) else list(r.fixed) + unit_padding(r)     # bits that must stay as in the image
     t0 = time.time()
     p = r.p
     tmp = tempfile.TemporaryDirectory()
@@ -175,12 +205,11 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
         chain(words, d, r.s.commit)
         m0 = [f'free[{a}]' for a in range(256)]
         m0[0] = "1'b1"
-        fixed = list(r.fixed) + unit_padding(r)     # bits that must stay as in the image
-        for a in fixed: m0[a] = f"1'b{img_bit(a)}"
+        for a in held: m0[a] = f"1'b{img_bit(a)}"
         for i in range(8): m0[8 + i] = f"1'b{at >> i & 1}"
         for b, a in r.L.addr.items(): m0[a] = f"S[{idx[b]}] ^ 1'b{r.L.inv[b]}"
         bad = [f"m1[{a}] != (D[{idx[b]}] ^ 1'b{r.L.inv[b]})" for b, a in r.L.addr.items()]
-        bad += [f'm1[{a}] != m0[{a}]' for a in fixed]
+        bad += [f'm1[{a}] != m0[{a}]' for a in held]
         if v is None: bad.append(f"m1[15:8] != 8'd{at}"); here = "1'b1"
         else:
             w = len(p.d.regs[r.reg]); nxt = value('D', r.reg)

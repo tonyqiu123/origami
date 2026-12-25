@@ -1,6 +1,7 @@
 `default_nettype none
 `timescale 1ns/1ps
 // The Tiny Tapeout test bench: only signals, test.py drives them.
+// The netlist that Tiny Tapeout gives to the gate level test has no supply ports, so none are connected here.
 module tb ();
 `ifdef WAVES
   initial begin
@@ -16,16 +17,8 @@ module tb ();
   wire [7:0] uo_out;
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
-`ifdef GL_TEST
-  wire VPWR = 1'b1;
-  wire VGND = 1'b0;
-`endif
 
   tt_um_tonyqiu123_origami user_project (
-`ifdef GL_TEST
-      .VPWR(VPWR),
-      .VGND(VGND),
-`endif
       .ui_in  (ui_in),
       .uo_out (uo_out),
       .uio_in (uio_in),

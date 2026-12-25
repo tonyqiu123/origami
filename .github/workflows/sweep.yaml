@@ -38,4 +38,8 @@ jobs:
       - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', NAME: '${{ matrix.core }}' }
         run: $(cat python_path) programs/sweep.py $NAME --seeds $START-$((START + COUNT - 1)) --minutes 40
       - uses: actions/upload-artifact@v7
-        with: { name: 'sweep-${{ matrix.core }}-${{ matrix.start }}', path: programs/build/sweep_*.json }
+        with:
+          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
+          path: |
+            programs/build/sweep_*.json
+            build/proof

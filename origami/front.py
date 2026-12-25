@@ -209,7 +209,7 @@ class Design:
         f = self.blast(g, lit)
         nxt = f([d for _, d in self.ffs])
         val = {}
-        for _ in range(8):
+        for _ in range(2):                  # two clocks of reset, the same as in the proof. A longer reset could set more bits
             v = {0: (0, 1)}                 # node -> (can be 1, can be 0)
             for n in g.cone(nxt):
                 fa = g.fan[n]
@@ -224,7 +224,6 @@ class Design:
             for (q, _), l in zip(self.ffs, nxt):
                 one, zero = v[l >> 1] if not l & 1 else v[l >> 1][::-1]
                 if one + zero == 1: new[q] = one
-            if new == val: break
             val = new
         free = {q for q in self.q if q not in val}
         return {q: val.get(q, self.init.get(q, 0)) for q in self.q}, free
