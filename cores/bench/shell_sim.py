@@ -24,6 +24,8 @@ from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2
 from checkers.models import (CanNode, ClockStretcher, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter,      # noqa: E402
                              JtagHost, JtagTap, OneWireThermometer, Ps2Device, SpiController, SpiPeer, SwdHost, UartPeer, UsbDevice,
                              Ws2812Chain)
+from checkers.models.base import Model                              # noqa: E402
+from checkers.models.can import CanMessage, stuff                   # noqa: E402
 from checkers.trace import Trace, bits_lsb, from_lsb, from_msb      # noqa: E402
 
 CORE = dict(next(c for c in fetch.load_all() if c["name"] == os.environ["CORE"]))
@@ -920,6 +922,118 @@ async def test_can(dut, rate, own_id, other_id):
     assert bench.got == [0x35, 0x00, 0xC8] and not node.errors, (bench.got, node.errors)
 
 
+class BitSender(Model):
+    """Another CAN node, reduced to its bits. It sends at its own speed and follows nobody, and it reads the bus at its own sample points."""
+    inputs = ("rx",)
+    outputs = {"tx": 1}
+
+    def __init__(self, bit_ns, pins):
+        super().__init__(pins)
+        self.bit, self.read = bit_ns, []
+
+    def send(self, start, bits, speed=0.0, shape=None):
+        """`shape(bit, before)` gives the levels of a bit as [(part of the bit at which it begins, level)]. Without it a bit has one level."""
+        bit, before, self.read = self.bit / (1 + speed), 1, []
+        for n, value in enumerate(bits):
+            for part, level in shape(value, before) if shape else [(0, value)]:
+                self.at(start + (n + part) * bit, lambda level=level: self.drive("tx", level))
+            self.at(start + (n + 0.8) * bit, lambda: self.read.append(self.pins["rx"]))
+            before = value
+
+
+# What a bit may look like on the wire with a receiver that reads it once, at 0.8, and synchronises by the rules of clause 10. (bit, bit before it) -> levels
+SHAPES = {
+    "bits that are right only from 0.6 to 0.94": lambda bit, before: [(0, 0), (0.94, 1)] if not bit else [(0, 0), (0.6, 1)] if not before else [(0, 1)],
+    "an edge after a bit that was 0 already (rule 2)": lambda bit, before: [(0, 1), (0.6, 0)] if not bit and not before else [(0, bit)],
+    "two edges at the start of a bit (rule 1)": lambda bit, before: [(0, 0), (0.1, 1), (0.2, 0)] if before and not bit else [(0, bit)],
+}
+
+
+def same_bits(what, heard, sent):
+    if heard != sent:
+        n = next((n for n, (a, b) in enumerate(zip(heard, sent)) if a != b), min(len(heard), len(sent)))
+        first = max(0, n - 4)
+        raise AssertionError(f"{what}: bit {n} of {len(sent)} is wrong. From bit {first} on {heard[first:n + 8]}, need {sent[first:n + 8]}")
+
+
+async def test_can_bits(dut, rate):
+    """The bit level of a CAN node: it gives each bit that it reads and takes each bit that it sends, and knows nothing of frames. Bosch CAN Specification
+    2.0, part B, clauses 9 and 10. The bit of this shell has ten quanta: SYNC_SEG 1, PROP_SEG 5, PHASE_SEG1 2, the sample point, PHASE_SEG2 2.
+
+    The interface does not say when in a bit a byte moves, so only the order of the bytes is judged, and the wire. SJW is not known either. The bench
+    asks for nothing that needs more than 1, and does not test that the core jumps no further than its SJW."""
+    clocks, clock = round(CORE["virtual_clock_hz"] / rate), 1e9 / CORE["virtual_clock_hz"]
+    peer = BitSender(1e9 / rate, {"tx": "can_rx", "rx": "can_rx"})
+    bench = Bench(dut, [peer], echo={"can_rx": "can_tx"})
+    got = bench.got
+    await bench.reset()
+    await bench.clock(40 * clocks)
+    assert abs(len(got) - 40) < 3 and all(got), f"a bus at rest for 40 bits gave {len(got)}: {got}"
+
+    def frame(message, ack):
+        """Its bits, then the CRC delimiter, the ACK slot and its delimiter, the end of frame and the intermission."""
+        return stuff(message.bits()) + [1, ack, 1] + [1] * 10
+    short, long = CanMessage(0x2B5), CanMessage(0x456, b"\x35\x83\xe0\xf8\x3e\x0f\xc8")        # in the long one ten bits lie between two falling edges
+
+    async def hear(what, bits, wait, speed=0.0, shape=None):
+        """The other node sends `bits` after `wait` clocks. All before the start of frame is rest."""
+        begin = len(got)
+        peer.send(bench.time / 1000 + wait * clock, bits, speed, shape)
+        await bench.clock(round(wait + len(bits) * clocks / (1 + speed)) + 3 * clocks)
+        heard = got[begin:]
+        same_bits(what, heard[heard.index(0) if 0 in heard else len(heard):][:len(bits)], bits)
+
+    # Rule 3: a start of frame on an idle bus synchronises hard, wherever the core is in its own bit. Each frame comes a clock later in it.
+    for n in range(10):
+        await hear(f"frame {n + 1} after a pause", frame(short, 0), 121 + 0.3 * (n % 2))
+    # Rule 4: there are at most ten bits between two falling edges. A jump of one quantum in that time follows a node that is up to 1 % off. 0.8 %
+    # leaves room for the place of the edge between two clocks. Without a jump a bit would be lost or read twice after some thirty bits.
+    for speed in (-0.008, 0.008):
+        for wait in (120, 120.5):
+            await hear(f"from a node that is {100 * speed:+.1f} % off", frame(long, 0), wait, speed)
+    # An edge that just missed a clock, and one that came shortly before one.
+    for what, shape in SHAPES.items():
+        for wait in (120, 120.7):
+            await hear(what, frame(short, 0), wait, shape=shape)
+
+    # It sends alone. Its own edges come back late, and a sender must not follow them, or its bits get longer (rule 4). The start of frame may do that,
+    # because a falling edge on an idle bus is one for a hard synchronisation, by up to two quanta. So the places are counted from the next edge.
+    async def next_bit():
+        count = len(got)
+        await bench.until(lambda: len(got) > count, 3 * clocks)
+    await next_bit()
+    begin, start, bits = len(got), bench.time / 1000, frame(long, 0)
+    bench.to_send = bits.copy()
+    await bench.clock((len(bits) + 6) * clocks)
+    edges = list(bench.trace.wave("can_tx").edges(start))
+    need = [(n, bit) for n, (before, bit) in enumerate(zip([1] + bits, bits)) if bit != before]
+    zero = edges[1][0] - need[1][0] * clocks * clock if len(edges) > 1 else 0
+    places = [(round((time - zero) / clocks / clock, 2), level) for time, level in edges]
+    good = [level for _, level in places] == [bit for _, bit in need] and -0.21 < places[0][0] < 0.03
+    wrong = next((n for n, (a, b) in enumerate(zip(places, need)) if n and abs(a[0] - b[0]) > 0.02), None)
+    assert good and wrong is None, f"can_tx changes at the bits {places[:wrong and wrong + 1][-12:]}, need {need[:wrong and wrong + 1][-12:]}"
+    heard = got[begin:]
+    behind = heard.index(0) if 0 in heard else len(heard)               # so many bits later it reads a bit that it was given
+    same_bits("reads its own bits", heard[behind:][:len(bits)], bits)
+
+    # It acknowledges a node that is a little too slow or too fast: a 0 in the one bit after the CRC delimiter.
+    for speed in (-0.008, 0.008):
+        since, bits, slot = bench.time / 1000, frame(long, 1), len(frame(long, 1)) - 12
+        peer.send(since + 120 * clock, bits, speed)
+        begin = len(got)
+        await bench.until(lambda: 0 in got[begin:], 16 * clocks)
+        begin = len(got) - 1
+        bench.to_send = [1] * (slot - 1 - behind) + [0]
+        await bench.clock((len(bits) + 4) * clocks)
+        what, bits[slot] = f"acknowledges a node that is {100 * speed:+.1f} % off", 0
+        same_bits(f"{what}, which reads", peer.read, bits)
+        same_bits(f"{what}, and reads", got[begin:][:len(bits)], bits)
+        report = can.check(cut(bench.trace, since), rate, "can_rx", node="can_tx")
+        report_ok(report)
+        assert report.data == [(long.id, long.data)], report.data
+    dut._log.info(f"measured {len(got)} bits, a bit that is given is read back {behind} bits later")
+
+
 async def test_ps2_host(dut):
     keyboard = Ps2Device()
     bench = Bench(dut, [keyboard])
@@ -1357,6 +1471,7 @@ TESTS = {
     "i2s_top_rx_matejgomboc": lambda dut: test_i2s_receive(dut, 8000),
     "jtaglet_chrispville": lambda dut: test_jtag(dut, 0x10A1_1001),
     "can_top_wangxuan": lambda dut: test_can(dut, 125e3, 0x456, 0x123),
+    "can_level_bit_wangxuan": lambda dut: test_can_bits(dut, 125e3),
     "ps2_controller_jku": lambda dut: test_ps2_host(dut),
     "sockit_owm_freecores": lambda dut: test_onewire_master(dut),
     "swdcap_disdi": lambda dut: test_swd_gateway(dut, 0x0BA1_1AAB, 0x7472_6976, 0x4344_5753),

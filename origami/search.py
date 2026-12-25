@@ -6,7 +6,8 @@
   4. two sheets, 4 seeds, both table mappers
   5. two sheets, split into pages as in step 2
 
-It stops at the first step with a program that is fast enough, and proves that one, or if that fails the next best, up to four.
+It stops at the first step with a program that is fast enough, and proves that one, or if that fails the next best, up to four. The best one is the shortest.
+If every pass has to show its pins in the same word, because the host counts on that time, it is the one that shows them first.
 """
 import collections
 import concurrent.futures as cf
@@ -18,8 +19,8 @@ from .front import Design
 
 def attempt(files, top, config):
     try: r = build(files, top, do_prove=False, log=lambda *_: None, **config)[0]
-    except Exception as e: return config, None, None, f'{type(e).__name__}: {str(e).strip()[-160:]}'
-    return config, r.n, total(r), ''
+    except Exception as e: return config, None, None, f'{type(e).__name__}: {str(e).strip()[-160:]}', 0
+    return config, r.n, total(r), '', r.s.commit if config.get('level') and hasattr(r, 's') else 0
 
 
 class Search:
@@ -42,8 +43,9 @@ class Search:
         for p in list(getattr(pool, '_processes', {}).values()): p.kill()
         pool.shutdown(wait=False, cancel_futures=True)
 
-    def good(self): return sorted((t for t in self.tries if t[1]), key=lambda t: (t[1], t[2]))
-    def fits(self): return bool(self.good()) and (self.allowed is None or self.good()[0][1] <= self.allowed)
+    def short(self, n): return self.allowed is None or n <= self.allowed
+    def good(self): return sorted((t for t in self.tries if t[1]), key=lambda t: (0 if self.short(t[1]) else t[1], t[4], t[1], t[2]))
+    def fits(self): return any(self.short(t[1]) for t in self.good()[:1])
     def pages(self): return [n for n, b in self.regs.items() if 2 <= len(b) <= 5]
 
     def ladder(self, minutes=40):
@@ -74,7 +76,7 @@ class Search:
             if not self.why: self.why = collections.Counter(t[3] for t in self.tries).most_common(1)[0][0] if self.tries else 'nothing to try'
             return
         quick = self.fits()
-        for config, n, words, _ in self.good()[:4]:
+        for config, n, words, _, _ in self.good()[:4]:
             if self.best and quick and self.allowed and n > self.allowed: break
             self.best = {'config': config, 'words_a_pass': n, 'words': words, 'fits': quick}
             try:

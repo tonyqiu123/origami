@@ -231,6 +231,11 @@ def can_sheet(after=102, late=15, fault=None, shown="seen"):
     return {"sheet": CAN_SHEET.replace("AFTER", str(after)).replace("LATE", str(late)).replace("SHOWN", shown), **(node(fault) if fault is not None else {})}
 
 
+def can_bits(fault, jump=1, early=0):
+    """The second bit level of a CAN node."""
+    return {"core": "can_bit_reference.v", "parameters": f"FAULT = {fault}, JUMP = {jump}, EARLY = {early}"}
+
+
 def reference(fault, core="usb_reference.v"):
     """Another core of the same kind instead of the one of the pool. Some mistakes are in the middle of a core, where a wrapper cannot reach."""
     return {"core": core, "parameters": f"FAULT = {fault}"}
@@ -834,6 +839,33 @@ always @(posedge clk) begin was <= o_uo_out[0]; low <= o_uo_out[0] ? 0 : low == 
         "loses the second byte": (0, r"not done after|\[53, 200\]", loses(1)),
         "puts out one byte too many": (0, r"\[53, 0, 200, 0\]", TWICE),
     },
+    # Bosch CAN 2.0, clause 10, for the bit level alone. A second core shows that the bench asks for no more than the rules, and has the mistakes that are
+    # in the middle of the timing. What this bench cannot tell is a core that jumps further than its SJW, because that number is not known here.
+    "can_level_bit_wangxuan": {
+        "none": (0, None, {}),
+        "none, behind the link": (0, None, {"link": 16}),
+        "none, another core": (0, None, can_bits(0)),
+        "none, another core that jumps two quanta and takes the clock before an edge for its place": (0, None, can_bits(0, 2, 1)),
+        "none, another core that jumps as far as an edge asks": (0, None, can_bits(6)),
+        "samples in the middle of a bit": (0, r"right only from 0\.6 to 0\.94", can_bits(1)),
+        "samples at the end of a bit": (0, r"% off|right only from 0\.6 to 0\.94", can_bits(2)),
+        "synchronises after a bit that was 0 already": (0, r"\(rule 2\)", can_bits(3, 2)),
+        "synchronises twice in a bit": (0, r"\(rule 1\)", can_bits(4, 2)),
+        "does not synchronise hard on an idle bus": (0, r"frame \d+ after a pause", can_bits(5)),
+        "does not synchronise within a frame": (0, r"from a node that is .* % off", can_bits(7)),
+        "follows its own edges while it sends": (0, r"can_tx changes at the bits", can_bits(8)),
+        "takes can_rx the other way round": (0, r"a bus at rest", {"c_ui_in": "ui_in ^ 5'd1"}),
+        "can_tx the other way round": (0, r"a bus at rest", {"uo_out": "o_uo_out ^ 6'd1"}),
+        "tells every bit the other way round": (0, r"a bus at rest", {"out_data": "o_out_data ^ 8'd1"}),
+        "tells every bit twice": (0, r"a bus at rest", TWICE),
+        "loses the 71st bit": (0, r"frame 1 after a pause", loses(70)),
+        "sends 0 when it is given nothing": (0, r"a bus at rest", {"c_in_valid": "1'b1", "c_in_data": "in_valid ? in_data : 8'd0"}),
+        "sends nothing": (0, r"can_tx changes at the bits \[\]", {"uo_out": "6'd1"}),
+        "sends every bit the other way round": (0, r"can_tx changes at the bits", {"c_in_data": "in_data ^ 8'd1"}),
+        "is 2 % too slow": (0, r"after a pause|% off|right only|can_tx changes", slower(50)),
+        "sends seven quanta late": (0, r"can\.node_ack|can_tx changes|reads its own bits|acknowledges a node", {
+            "extra": "reg [6:0] way = -1; always @(posedge clk) way <= {way[5:0], o_uo_out[0]};", "uo_out": "{5'd0, way[6]}"}),
+    },
     # The PS/2 protocol, from the host. The core looks neither at the parity nor at the stop bit, so it cannot refuse a broken byte. That is a gap
     # of the core which its shell tells, and no fault for this list.
     "ps2_controller_jku": {
@@ -914,7 +946,7 @@ end""", "uio_oe": "blocked || begins ? 8'h00 : o_uio_oe"}),
 # The benches of line_sim.py once read the links in the last quarter of the virtual clock, after its falling edge. So they lost each byte that came in the second
 # half, which no ordinary simulator showed. Two benches got not one byte from the chip.
 for _name in ("mdio_master_alexforencich", "tm1637_alangarf", "ir_remote_matthewpoh", "diff_manchester_encoder_alxlcv", "diff_manchester_decoder_alxlcv",
-              "spdif_rx_benpayne", "servo_pwm_ch_ghlhub", "quad_decoder_swaathir"):
+              "spdif_rx_benpayne", "servo_pwm_ch_ghlhub", "quad_decoder_swaathir", "can_level_bit_wangxuan"):
     for _part in ("0.1", "0.6", "0.9"):
         FAULTS[_name][f"none, on a sheet whose pass begins {_part} of a virtual clock after the edge"] = (0, None, {"sheet": LATE_SHEET.replace("PART", _part)})
 

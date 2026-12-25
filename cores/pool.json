@@ -960,7 +960,7 @@
     ],
     "how": "Not run yet. Tests can_top, which contains this module."
    },
-   "notes": "Only the bit timing of a CAN node, so there is no bench for it. It has 17 bit counters for a count of 10.",
+   "notes": "Only the bit timing of a CAN node. The bench looks at bits and their place, not at frames. It has 17 bit counters for a count of 10.",
    "details": "Asynchronous active-low reset.",
    "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 46 flip-flops"
   },
