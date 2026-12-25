@@ -8,6 +8,7 @@
      before its last use.
 Nothing here has to be trusted: prove.py checks the result against the chip's Verilog and the source.
 """
+import collections
 import random
 
 from . import isa
@@ -203,13 +204,14 @@ class Problem:
 # ---------------------------------------------------------------- byte registers
 
 class Unit:
-    """Up to eight neighbouring bits of a register, kept in one byte."""
+    """Up to eight neighbouring bits of a register, kept in one byte. low: the bits of the bytes below it, for a register with more than one."""
 
-    def __init__(self, p, name, bits, part):
-        self.p, self.name, self.part = p, name, part
-        self.q = bits
+    def __init__(self, p, name, bits, part, low=()):
+        self.p, self.name, self.part, self.low = p, name, part, low
+        self.q, self.wide = bits, False         # wide: the register has more bytes
         self.cur = [p.src[b] for b in bits] + [0] * (8 - len(bits))
         self.live = [i for i, b in enumerate(bits) if b in p.d_lit]
+        self.free = [i for i, b in enumerate(bits) if b not in p.d_lit and p.src[b] > 1]    # nobody looks at these, so they may get any value
         self.home = None
         self.choices = None
 
@@ -231,10 +233,14 @@ class Unit:
             same = [i for i in self.live if v[i] != self.cur[i]]
             if not same: continue               # keeps its value
             m = self.match(list(v), cond, bytes_)
-            if m is None: return None
-            op, par, patches = m
-            k = (op, par, tuple(patches))
-            res[k] = g.or_(res.get(k, 0), cond)
+            ways = [(cond, m)]
+            if m is None or m[2]:               # an upper byte of a counter moves only if there is a carry
+                split = [(c, w, self.match(w, c, bytes_)) for c, w in self.steps(v, cond) if any(w[i] != self.cur[i] for i in self.live)]
+                if split and all(x and len(x[2]) <= (len(m[2]) if m else 8) for _, _, x in split): ways = [(c, x) for c, _, x in split]
+                elif m is None: return None
+            for c, (op, par, patches) in ways:
+                k = (op, par, tuple(patches))
+                res[k] = g.or_(res.get(k, 0), c)
         guards = []
         full = [p.d_lit.get(b, None) for b in self.q]
         items = list(res.items())
@@ -243,6 +249,27 @@ class Unit:
             cond = self.relax(cond, op, par, patches, others, full, bytes_)
             items[j] = ((op, par, patches), cond)
         return [(c, op, par, list(patches)) for (op, par, patches), c in items]
+
+    def steps(self, v, cond):
+        """v as the present value plus one of two neighbouring numbers: [(condition, 8 literals)], or nothing. Which one it is depends on the carry
+        out of the lower bytes, and most often that is just: all lower bits are 1, or all are 0."""
+        p, g, cur, live = self.p, self.p.g, self.cur, self.live
+        n = max(live) + 1
+        if not self.low or live != list(range(n)): return []
+        sig = g.sim(p.samples, [v[i] for i in live] + cur[:n], WIDTH)
+        num = lambda S, j: sum((x >> j & 1) << i for i, x in enumerate(S))
+        seen = collections.Counter((num(sig[:n], j) - num(sig[n:], j)) % (1 << n) for j in range(WIDTH))
+        few = [d for d, _ in seen.most_common(2)]
+        plus = lambda d: g.add(cur[:n], [d >> i & 1 for i in range(n)])[0]
+        for a in dict.fromkeys([0, (1 << n) - 1, *few, *((d - 1) % (1 << n) for d in few)]):
+            more = g.xor(g.xor(v[0], cur[0]), a & 1)            # 1: a + 1 is added, 0: a
+            lo, hi = plus(a), plus((a + 1) % (1 << n))
+            if not p.true([g.xor(v[i], g.mux(more, hi[i], lo[i])) ^ 1 for i in live], [cond]): continue
+            ones, zeros = (g.all_([g.all_([p.src[b] ^ x for b in part]) for part in self.low]) for x in (0, 1))
+            more = next((k for k in (ones, ones ^ 1, zeros, zeros ^ 1) if p.true([g.xor(more, k) ^ 1], [cond])), more)
+            both = [(g.and_(cond, more), hi), (g.and_(cond, more ^ 1), lo)]
+            return [(c, w + cur[n:]) for c, w in both if p.sat.sat([c])]
+        return []
 
     def result(self, op, par, bytes_):
         g, c = self.p.g, self.cur
@@ -258,7 +285,7 @@ class Unit:
     def relax(self, cond, op, par, patches, others, full, bytes_):
         """Drop parts of a guard that do not matter."""
         p, g = self.p, self.p.g
-        want = [f if f is not None else None for f in full] + [0] * (8 - len(full))
+        want = [f if f is not None else None if i in self.free else self.cur[i] for i, f in enumerate(full)] + [0] * (8 - len(full))
         res = self.result(op, par, bytes_)
         for i, l in patches: res[i] = l
         ok = g.all_([g.xor(r, w) ^ 1 for r, w in zip(res, want) if w is not None])
@@ -306,13 +333,13 @@ class Unit:
         for op, par in cand:
             r = self.result(op, par, bytes_)
             bad = [i for i in range(8) if i in live and v[i] != r[i] and not p.true([g.xor(v[i], r[i]) ^ 1], [cond])]
-            # bits that hold no state must stay as they are
-            dead = [i for i in range(8) if i not in live]
-            if any(r[i] != self.cur[i] and not p.true([g.xor(r[i], self.cur[i]) ^ 1], [cond]) for i in dead): continue
+            # bits that hold no state must stay as they are. If a short counter runs over, the bit above it is put right
+            spilt = [i for i in range(8) if i not in live and i not in self.free and r[i] != self.cur[i] and not p.true([g.xor(r[i], self.cur[i]) ^ 1], [cond])]
+            if spilt and (op != 'addi' or len(spilt) > 1): continue
             if op in ('addi', 'bput') and bad: continue
             if len(bad) > 4 or (len(live) > 2 and len(bad) * 2 > len(live)): continue
-            if best is None or len(bad) < len(best[2]): best = (op, par, [(i, v[i]) for i in bad])
-            if not bad: break
+            if best is None or len(bad) + len(spilt) < len(best[2]): best = (op, par, [(i, v[i]) for i in bad] + [(i, self.cur[i]) for i in spilt])
+            if not bad and not spilt: break
         return best
 
 
@@ -327,7 +354,7 @@ class Crc(Unit):
         self.pad = 32 - len(row)
         self.q = [None] * self.pad + row
         self.cur = [0] * self.pad + [p.src[b] for b in row]
-        self.live = list(range(self.pad, 32))
+        self.live, self.free = list(range(self.pad, 32)), []
         self.home, self.choices = Crc.HOME, None
 
     def analyse(self, bytes_, assume=1):
@@ -871,9 +898,11 @@ def chunks(p):
     """Registers that could be bytes."""
     out = []
     for n, bits in p.regs.items():
-        for i in range(0, len(bits), 8):
-            b = bits[i:i + 8]
-            if sum(x in p.d_lit for x in b) >= 2: out.append(Unit(p, f'{n}[{i}]' if len(bits) > 8 else n, b, i // 8))
+        unseen = next(i for i, b in enumerate(bits) if b in p.d_lit or p.src[b] < 2)       # bits at the low end that nobody looks at
+        first = unseen if (len(bits) - unseen + 7) // 8 < (len(bits) + 7) // 8 else 0       # without them it fits into fewer bytes
+        parts = [bits[i:i + 8] for i in range(first, len(bits), 8)]
+        for k, b in enumerate(parts):
+            if sum(x in p.d_lit for x in b) >= 2: out.append(Unit(p, f'{n}[{first + 8 * k}]' if len(bits) > 8 else n, b, k, parts[:k])); out[-1].wide = len(parts) > 1
     return out
 
 
@@ -887,7 +916,7 @@ def indexers(p, units):
 
 def index_units(p, units):
     """{name: three literals} of registers whose low bits could select a bit of a byte."""
-    return {u.name: (u.cur + [0, 0, 0])[:3] for u in units if u.part == 0 and 2 <= len(u.live) and u.live[0] == 0}
+    return {u.name: (u.cur + [0, 0, 0])[:3] for u in units if u.part == 0 and 2 <= len(u.live) and u.live[0] == 0 and not {1, 2} & set(u.free)}
 
 
 def bit_reads(p, units):
@@ -895,7 +924,7 @@ def bit_reads(p, units):
     g = p.g
     units = [u for u in units if not isinstance(u, Crc)]
     homes = {u.name: u.home for u in units}
-    src = [(u.home, u.cur) for u in units if len(u.live) >= 4] + [({'uio_in': isa.PIN_UIO, 'in_data': isa.IN_DATA}[n], b) for n, b in port_bytes(p).items()]
+    src = [(u.home, u.cur) for u in units if len(u.live) >= 4 and not u.free] + [({'uio_in': isa.PIN_UIO, 'in_data': isa.IN_DATA}[n], b) for n, b in port_bytes(p).items()]
     out = []
     names = indexers(p, units)
     for n, ix in index_units(p, units).items():
@@ -919,10 +948,12 @@ def compares(p, units):
                 if b and all(x in ('0', '1') for x in b): consts.add(sum((x == '1') << i for i, x in enumerate(b)))
     out, seen = [], set()
     for u in units:
-        if len(u.live) < 2 or isinstance(u, Crc): continue
+        if len(u.live) < 2 or u.free or isinstance(u, Crc): continue
         top = 1 << (max(u.live) + 1)
         cur = [p.src[b] for b in u.q] + [0] * (8 - len(u.q))
-        for c in sorted(consts):
+        # a register with more than one byte is compared byte by byte, and a full lower byte is what carries into the next one
+        mine = {c >> 8 * u.part & 255 for c in consts} | {255} if u.wide else consts
+        for c in sorted(mine):
             if c < top: cand = [('ceqi', c, p.g.all_([x ^ (c >> i & 1) ^ 1 for i, x in enumerate(cur)]))]
             else: cand = []
             for lim in (c, c + 1):
@@ -1048,7 +1079,7 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             mine = []
             for u in units:                     # the same homes, but operations found for this page alone
                 if isinstance(u, Crc): mine.append(Crc(q, u.name, p.d.regs[u.name], u.back, u.poly)); continue
-                w = Unit(q, u.name, u.q, u.part); w.home = u.home; mine.append(w)
+                w = Unit(q, u.name, u.q, u.part, u.low); w.wide = u.wide; w.home = u.home; mine.append(w)
             srcs = {**port_bytes(q), **{w.name: w.cur for w in mine if not isinstance(w, Crc)}}
             q.index = {n: ix for n, ix in index_units(q, mine).items() if can_index(next(w.home for w in mine if w.name == n))}
             for w in mine: w.choices = w.analyse(srcs)
@@ -1129,7 +1160,7 @@ def compile_design(p, seed=1, tries=60, verbose=False, abc=True, page=None, shri
 
 def unit_padding(r):
     """Bits of a register's byte that hold no state. They keep the value from the image."""
-    used = set(r.L.addr.values()) | set(r.p.out)
+    used = set(r.L.addr.values()) | set(r.p.out) | {8 * u.home + i for u in r.units for i in u.free}
     return [8 * u.home + i for u in r.units for i in range(32 if isinstance(u, Crc) else 8) if 8 * u.home + i not in used]
 
 
