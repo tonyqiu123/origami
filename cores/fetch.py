@@ -38,6 +38,16 @@ def load_pool():
         return json.load(f)["cores"]
 
 
+def load_own():
+    """Our own cores, own.json. Nothing to fetch. The pool, and every number about it, is without them."""
+    with open(HERE / "own.json", encoding="utf-8") as f:
+        return json.load(f)["cores"]
+
+
+def load_all():
+    return load_pool() + load_own()
+
+
 def repo_dir(core):
     owner, repo = core["repository"].rstrip("/").split("/")[-2:]
     return BUILD / f"{owner}__{repo}__{core['commit'][:12]}"
@@ -53,6 +63,8 @@ def git(where, *args):
 
 def fetch(core):
     """Get the pinned commit, and only that commit."""
+    if core.get("ours"):
+        return
     where = repo_dir(core)
     if not (where / ".git").is_dir():
         where.mkdir(parents=True, exist_ok=True)
@@ -82,6 +94,8 @@ def blob_hash(path):
 
 
 def check(core):
+    if core.get("ours"):
+        return
     where = repo_dir(core)
     if not (where / ".git").is_dir():
         raise FetchError("not fetched yet")
@@ -100,7 +114,7 @@ def check(core):
 
 def compile_args(core):
     """Arguments for iverilog or Yosys read_verilog: the shell, the sources, the include folders."""
-    where = repo_dir(core)
+    where = None if core.get("ours") else repo_dir(core)
     args = [f"-I{where / d}" for d in core.get("include_dirs", [])]
     if core.get("shell"):
         args.append(str(HERE / core["shell"]))
@@ -115,11 +129,11 @@ def main():
     ap.add_argument("--files", action="store_true", help="print the compile arguments of the cores")
     opts = ap.parse_args()
 
-    pool = load_pool()
+    pool = load_all()
     known = {c["name"] for c in pool}
     for name in opts.names:
         if name not in known:
-            ap.error(f"no core named {name} in pool.json")
+            ap.error(f"no core named {name} in pool.json or own.json")
     cores = [c for c in pool if not opts.names or c["name"] in opts.names]
 
     if opts.list:

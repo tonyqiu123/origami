@@ -9,36 +9,54 @@ import time
 from . import isa
 from .compile import Problem, check, compile_design, unit_padding
 from .front import Design
+from .place import ports
+from .split import check_split, compile_split
 
 
-def as_dict(r, d, files, params, fixed, proof):
-    own = [0, 0]
-    for a, l in r.p.out.items():
-        if 232 <= a < 240 and l != 0: own[0] |= 1 << (a - 232)
-        if 240 <= a < 246 and l != 0: own[1] |= 1 << (a - 240)
+def own_masks(p, sheet=0, owner=None):
+    """The pins that a sheet must own: those that its design ever drives. owner: {output address: sheet} for a design over two sheets."""
+    mine = [a for a, l in p.out.items() if l != 0 and (owner is None or owner[a] == sheet)]
+    return {'uio': sum(1 << a - 232 for a in mine if 232 <= a < 240), 'uo': sum(1 << a - 240 for a in mine if 240 <= a < 246)}
+
+
+def as_dict(r, d, files, params, fixed, proof, clock_pin=None):
+    hexed = lambda ws: [f'{w.encode():016x}' for w in ws]
+    if hasattr(r, 'sheets'):                    # addresses are 256 * sheet + chip address. The second sheet follows the first
+        homes, inv, held = r.addr, r.inv, r.held
+        program = {'pages': None if len(r.parts) == 1 else {'register': r.reg, 'address_of_value': {v: at for v, (at, _, _) in r.parts.items()}},
+                   'sheets': [{'words': hexed(ws), 'image': im, 'own': own_masks(r.p, s, r.owner)} for s, (ws, im) in enumerate(zip(r.sheets, r.images))],
+                   'owner': {str(a): s for a, s in sorted(r.owner.items())}, 'links': r.links, 'commit': r.commit, 'longest_pass': r.n}
+    else:
+        homes, inv, held = r.L.addr, r.L.inv, sorted(set(r.fixed) | set(unit_padding(r)))
+        program = {'words': hexed(r.words), 'image': r.image, 'commit': r.s.commit, 'longest_pass': r.n,
+                   'pages': None if len(r.parts) == 1 else {'register': r.reg, 'address_of_value': {v: at for v, (at, _, _) in r.parts.items()}},
+                   'own': own_masks(r.p)}
     return {
-        'name': d.top, 'words': [f'{w.encode():016x}' for w in r.words], 'image': r.image, 'commit': r.s.commit, 'longest_pass': r.n,
-        'pages': None if len(r.parts) == 1 else {'register': r.reg, 'address_of_value': {v: at for v, (at, _, _) in r.parts.items()}},
-        'own': {'uio': own[0], 'uo': own[1]}, 'slots': {'table': r.counts[0], 'byte': r.counts[1]},
-        'held': sorted(set(r.fixed) | set(unit_padding(r))),      # state bits that must keep their starting value
-        'registers': {n: [[r.L.addr[b], r.L.inv[b]] if b in r.L.addr else r.p.facts.const.get(b) for b in bits] for n, bits in d.regs.items()},
+        'name': d.top, **program, 'slots': {'table': r.counts[0], 'byte': r.counts[1]},
+        'held': held,                           # state bits that must keep their starting value
+        'registers': {n: [[homes[b], inv[b]] if b in homes else r.p.facts.const.get(b) for b in bits] for n, bits in d.regs.items()},
         'source': {os.path.basename(f): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in files},
-        'parameters': params, 'fixed_inputs': fixed, 'proof': proof}
+        'parameters': params, 'fixed_inputs': fixed, **({'clock_pin': clock_pin} if clock_pin else {}), 'proof': proof}
 
 
-def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, **kw):
-    """abc: map tables with ABC (True) or with aig.py alone (False). None tries both and keeps the shorter program: neither is always better."""
+def total(r): return sum(map(len, r.sheets)) if hasattr(r, 'sheets') else len(r.words)
+
+
+def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, clock_pin=None, sheets=1, **kw):
+    """abc: map tables with ABC (True) or with aig.py alone (False). None tries both and keeps the shorter program: neither is always better.
+    sheets: 2 spreads the design over two sheets that run in step. clock_pin: 'ui_in[k]' if the port clk of the design is a pin, for example TCK. The virtual clock then only looks at it."""
     t = time.time()
     best = None
+    if clock_pin: kw = {**ports(None, clock_pin), **kw}
     for a in ((False, True) if abc is None else (abc,)):
-        d = Design(files, top, params)
+        d = Design(files, top, params, bool(clock_pin))
         p = Problem(d, fixed, **kw)
-        r = compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks)
+        r = compile_split(p, seed, tries, abc=a, shrinks=shrinks, page=page) if sheets == 2 else compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks)
         if abc is None: log(f'{top}: {r.n} words a pass {"with" if a else "without"} ABC')
-        if best is None or (r.n, len(r.words)) < (best[0].n, len(best[0].words)): best = r, d, p
+        if best is None or (r.n, total(r)) < (best[0].n, total(best[0])): best = r, d, p
     r, d, p = best
-    check(r)
-    log(f'{top}: {r.n} words a pass, {len(r.words)} in all, {r.counts[0]} table and {r.counts[1]} byte operations, {len(p.live)} flip-flops, {time.time() - t:.0f} s')
+    (check_split if sheets == 2 else check)(r)
+    log(f'{top}: {r.n} words a pass, {total(r)} in all, {r.counts[0]} table and {r.counts[1]} byte operations, {len(p.live)} flip-flops, {time.time() - t:.0f} s')
     proof = None
     if do_prove:
         from .prove import prove
@@ -54,15 +72,17 @@ def main():
     b.add_argument('files', nargs='+'); b.add_argument('--top', required=True); b.add_argument('-o', '--out')
     b.add_argument('-P', action='append', default=[], metavar='NAME=VALUE'); b.add_argument('--fix', action='append', default=[], metavar='PORT=VALUE')
     b.add_argument('--prove', action='store_true'); b.add_argument('--tries', type=int, default=60); b.add_argument('--seed', type=int, default=1)
+    b.add_argument('--sheets', type=int, choices=(1, 2), default=1, help='2: spread the design over two sheets')
     b.add_argument('--page', metavar='REGISTER', help='split the program by the value of this register')
     l = sub.add_parser('list', help='print a program'); l.add_argument('program')
     o = a.parse_args()
     if o.cmd == 'list':
         j = json.load(open(o.program))
-        for k, w in enumerate(j['words']): print(f'{k:3} {w}  {isa.Word.decode(int(w, 16)).text()}')
+        for s in j.get('sheets', [j]):
+            for k, w in enumerate(s['words']): print(f'{k:3} {w}  {isa.Word.decode(int(w, 16)).text()}')
         return
     kv = lambda xs: {k: int(v, 0) for k, v in (x.split('=') for x in xs)}
-    r, d, proof = build(o.files, o.top, kv(o.P), kv(o.fix), o.prove, o.tries, o.seed, o.page)
+    r, d, proof = build(o.files, o.top, kv(o.P), kv(o.fix), o.prove, o.tries, o.seed, o.page, sheets=o.sheets)
     if o.out: json.dump(as_dict(r, d, o.files, kv(o.P), kv(o.fix), proof), open(o.out, 'w'), indent=1)
 
 

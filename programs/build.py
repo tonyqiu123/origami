@@ -1,7 +1,7 @@
 """Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove] [--no-abc] [--publish]
                                                  python programs/build.py --published [NAME ...]
 
-Reads cores/pool.json for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
+Reads cores/pool.json (open cores) and cores/own.json (ours) for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
 With --publish a proved program is also written to programs/NAME.json, which is kept in the repository. A program is made from its core,
 so the file carries the core's own licence text. Only cores with a licence of PERMISSIVE are published; the others are built when needed.
@@ -17,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-from origami.__main__ import as_dict, build
+from origami.__main__ import as_dict, build, total
 
 CLOCK_HZ = 60_000_000
 PERMISSIVE = {'MIT', 'MIT-0', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0'}
@@ -42,9 +42,9 @@ def published(names, pool):
         top, files = sources(pool[n])
         try:
             r = Held(j, files)
-            proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n + '_moved' * bool(moves))), pool[n].get('virtual_clock_hz')
+            proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n + '_moved' * bool(moves))), j['virtual_clock_hz']
             if not need or need * r.n > CLOCK_HZ: raise RuntimeError(f'{r.n} words a pass are too slow for {need} Hz')
-            rows.append(f'| {shown} | {r.n} | {len(r.words)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
+            rows.append(f'| {shown} | {r.n} | {total(r)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
         except Exception as e:
             rows.append(f'| {shown} | | | | FAILED |'); failed.append(shown); print(f'{shown}: FAILED: {e}')
     return '\n'.join(['| Published program | Words a pass | Words in all | Allowed | Proof of the file |', '|---|---|---|---|---|'] + rows), failed
@@ -52,7 +52,7 @@ def published(names, pool):
 
 def main():
     settings = json.load(open(os.path.join(HERE, 'settings.json')))
-    pool = {c['name']: c for c in json.load(open(os.path.join(ROOT, 'cores', 'pool.json')))['cores']}
+    pool = {c['name']: c for f in ('pool', 'own') for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores']}
     names = [a for a in sys.argv[1:] if not a.startswith('-')]
     if '--published' in sys.argv:
         table, failed = published(names, pool)
@@ -65,21 +65,22 @@ def main():
     for n in names:
         core = pool[n]
         top, files = sources(core)
-        try: r, d, proof = build(files, top, do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **settings.get(n, {}))
+        options = dict(settings.get(n, {})); need = options.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
+        try: r, d, proof = build(files, top, do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **options)
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
-        j = as_dict(r, d, files, {}, {}, proof)
-        need = core.get('virtual_clock_hz')
+        j = as_dict(r, d, files, {}, {}, proof, options.get('clock_pin'))
         j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
         json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
         if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:
             sys.path.insert(0, os.path.join(ROOT, 'cores'))
             import fetch
-            text = open(os.path.join(fetch.repo_dir(core), core['licence_file']), encoding='utf-8').read()
-            about = {'made_from': f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
+            ours = core.get('ours')
+            text = open(os.path.join(ROOT, 'LICENSE') if ours else os.path.join(fetch.repo_dir(core), core['licence_file']), encoding='utf-8').read()
+            about = {'made_from': 'our own core cores/' + core['shell'] if ours else f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
             json.dump({**about, **j}, open(os.path.join(HERE, n + '.json'), 'w'), indent=1)
         fits = 'unknown' if not need else 'yes' if need * r.n <= CLOCK_HZ else 'NO'
-        rows.append(f'| {n} | {r.n} | {len(r.words)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')
+        rows.append(f'| {n} | {r.n} | {total(r)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')
     table = '\n'.join(['| Program | Words a pass | Words in all | Flip-flops | Clock needed, Hz | Most at 60 MHz, Hz | Fits | Proof |', '|---|---|---|---|---|---|---|---|'] + rows)
     print(table)
     if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(table + '\n')

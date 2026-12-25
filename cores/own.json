@@ -1,0 +1,117 @@
+{
+ "about": "Our own cores, written for this chip in ordinary Verilog. They are not part of the pool of open cores (pool.json) and never count in a result about it. The module has the ports of a shell, so there is no separate shell. variants: the parameter sets that are simulated and compiled, the first is the default.",
+ "cores": [
+  {
+   "name": "i2c_controller",
+   "protocol": "I2C",
+   "role": "controller",
+   "ours": true,
+   "licence": "Apache-2.0",
+   "sources": [],
+   "top": "i2c_controller",
+   "shell": "own/i2c_controller.v",
+   "virtual_clock_hz": 1200000,
+   "speed": "400 kHz SCL with FAST 1, 100 kHz with FAST 0",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "scl": "uio[0]",
+    "sda": "uio[1]"
+   },
+   "status": "no simulation yet",
+   "variants": [
+    {
+     "FAST": 1
+    },
+    {
+     "FAST": 0
+    }
+   ],
+   "variant_hz": [
+    1200000,
+    400000
+   ]
+  },
+  {
+   "name": "spi_target",
+   "protocol": "SPI",
+   "role": "target",
+   "ours": true,
+   "licence": "Apache-2.0",
+   "sources": [],
+   "top": "spi_target",
+   "shell": "own/spi_target.v",
+   "virtual_clock_hz": 2400000,
+   "speed": "1 MHz SCK",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "sck": "ui_in[0]",
+    "mosi": "ui_in[1]",
+    "cs_n": "ui_in[2]",
+    "miso": "uio[0]"
+   },
+   "status": "no simulation yet",
+   "variants": [
+    {
+     "MODE": 0
+    },
+    {
+     "MODE": 1
+    },
+    {
+     "MODE": 2
+    },
+    {
+     "MODE": 3
+    }
+   ]
+  },
+  {
+   "name": "jtag_target",
+   "protocol": "JTAG",
+   "role": "target",
+   "ours": true,
+   "licence": "Apache-2.0",
+   "sources": [],
+   "top": "jtag_target",
+   "shell": "own/jtag_target.v",
+   "virtual_clock_hz": 1200000,
+   "speed": "500 kHz TCK",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "tck": "ui_in[0]",
+    "tms": "ui_in[1]",
+    "tdi": "ui_in[2]",
+    "tdo": "uio[0]"
+   },
+   "variants": [
+    {}
+   ],
+   "status": "no simulation yet"
+  },
+  {
+   "name": "swd_target",
+   "protocol": "SWD",
+   "role": "target",
+   "ours": true,
+   "licence": "Apache-2.0",
+   "sources": [],
+   "top": "swd_target",
+   "shell": "own/swd_target.v",
+   "virtual_clock_hz": 1200000,
+   "speed": "500 kHz SWCLK",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "swclk": "ui_in[0]",
+    "swdio": "uio[0]"
+   },
+   "variants": [
+    {}
+   ],
+   "status": "no simulation yet"
+  }
+ ]
+}

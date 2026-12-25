@@ -11,7 +11,7 @@ jobs:
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Lint
-        run: for n in 1 2 4; do verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -DORIGAMI_SHEETS=$n --top-module tt_um_tonyqiu123_origami src/*.v; done
+        run: for n in 1 2 3 4; do verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -DORIGAMI_SHEETS=$n --top-module tt_um_tonyqiu123_origami src/*.v; done
       - name: Datapath against the model written from the specification
         run: python3 test/lockstep/run.py 500000 ${{ github.run_number }}
 
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer]
+        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer, spi_slave_nandland]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer]
+        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer, spi_slave_nandland]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

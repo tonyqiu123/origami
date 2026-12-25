@@ -10,18 +10,29 @@ YOSYS = os.environ.get('YOSYS', 'yosys')
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'yosys')
 
 # The proof (prove.py) starts from exactly this script too, so both see the same circuit.
+# Where the source leaves a value undefined it is 0: constants (setundef), and an index past the end of a vector ($shiftx, which would give x).
 PREP = ('read_verilog -sv {files}; {params} hierarchy -check -top {top}; proc; flatten; '
-        'chformal -remove; delete t:$print t:$check t:$scopeinfo; memory_map; async2sync; dffunmap; setundef -zero; '
+        'chformal -remove; delete t:$print t:$check t:$scopeinfo; memory_map; async2sync; dffunmap; '
+        'chtype -map $shiftx $shift; setundef -zero; '
         'opt_expr; opt_clean')
+
+# For a design with more clocks than clk, or on the falling edge: the flip-flops of the others become flip-flops of the virtual clock.
+EDGES = ('opt_clean; dffunmap; select -set mine w:clk %co1:+[CLK] r:CLK_POLARITY=1\'1 %i; '
+         'select -set others t:$dff t:$adff t:$aldff %u %u @mine %d; techmap -map {map} @others; opt_expr; opt_merge -share_all; opt_clean; ')
+EDGE_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'edges.v')
 
 
 class SourceError(Exception):
     pass
 
 
-def prep_script(files, top, params=None):
+def prep_script(files, top, params=None, edges=False, clock_pin=False):
+    """clock_pin: the port clk is a pin like any other and not the virtual clock. It is renamed to clk_pin."""
     ps = ''.join(f'chparam -set {k} {v} {top}; ' for k, v in (params or {}).items())
-    return PREP.format(files=' '.join(files), params=ps, top=top)
+    s = PREP.format(files=' '.join(files), params=ps, top=top)
+    if not edges: return s
+    rename = f'cd {top}; rename clk clk_pin; cd ..; ' if clock_pin else ''
+    return s.replace('async2sync; ', rename + EDGES.format(map=EDGE_MAP) + 'async2sync; ')
 
 
 def lower_pmux(mod):
@@ -53,9 +64,15 @@ def yosys_json(script, files):
 class Design:
     """One module: inputs, outputs and flip-flops, with the next state as word cells."""
 
-    def __init__(self, files, top, params=None):
+    def __init__(self, files, top, params=None, clock_pin=False):
         # The proof cuts the same netlist, so the compiler and the proof start from one circuit.
-        mod = json.loads(yosys_json(prep_script(files, top, params), files))['modules'][top]
+        self.script = prep_script(files, top, params)
+        mod = json.loads(yosys_json(self.script, files))['modules'][top]
+        clk = (mod['ports'].get('clk') or {'bits': [None]})['bits'][0]
+        ways = [(c['connections']['CLK'][0], int(c['parameters']['CLK_POLARITY'], 2)) for c in mod['cells'].values() if 'CLK' in c['connections']]
+        if clock_pin or set(ways) - {(clk, 1)}:
+            self.script = prep_script(files, top, params, True, clock_pin)
+            mod = json.loads(yosys_json(self.script, files))['modules'][top]
         lower_pmux(mod)
         self.top = top
         self.ports = {n: (p['direction'], p['bits']) for n, p in mod['ports'].items()}
@@ -65,7 +82,8 @@ class Design:
         self.clocks = set()
         for n, c in self.cells.items():
             con = c['connections']
-            if c['type'] in ('$dff', '$_DFF_P_', '$_DFF_N_'):
+            if c['type'] == '$ff': self.ffs += list(zip(con['Q'], con['D']))
+            elif c['type'] in ('$dff', '$_DFF_P_', '$_DFF_N_'):
                 pol = c['type'] == '$_DFF_P_' or (c['type'] == '$dff' and int(c['parameters']['CLK_POLARITY'], 2) == 1)
                 clk = con['CLK' if c['type'] == '$dff' else 'C'][0]
                 self.clocks.add((clk, pol))
@@ -77,6 +95,8 @@ class Design:
         clk = self.ports.get('clk', (0, [None]))[1][0]
         if self.clocks - {(clk, True)}:
             raise SourceError(f'one clock named clk is supported, this has {len(self.clocks)}')
+        if clk is not None and any(clk in v for c in self.cells.values() for p, v in c['connections'].items() if p not in ('CLK', 'C')):
+            raise SourceError('clk is the virtual clock, so it cannot be used as a signal or on its falling edge')
         self.q = [q for q, _ in self.ffs]
         self.qset = set(self.q)
         # names and grouping: the shortest net name that holds a flip-flop bit names it

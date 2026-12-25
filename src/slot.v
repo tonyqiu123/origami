@@ -29,6 +29,13 @@ module origami_slot (
     output wire         commit,
     output reg  [13:0]  own,           // {uo[7:2], uio[7:0]} driven by this sheet
 
+    // the neighbour, for a design that is spread over two sheets
+    output reg  [1:0]   peer,
+    input  wire         peer_start,
+    input  wire [7:0]   peer_byte,
+    output wire         own_start,
+    output wire [7:0]   share,
+
     // link in from the host or from another sheet, link out to either
     output reg  [2:0]   src,           // bit 2: from sheet src[1:0]
     input  wire         x_valid,       // the other sheet's link out
@@ -44,13 +51,14 @@ module origami_slot (
     reg  [15:0] period;
     reg  [7:0]  frac, lock_at, lock_win;
     reg  [12:0] watch;
+    reg         follow;
     reg         step, clear_late, clear_links;
     wire [7:0]  d = h_word[7:0];
 
     always @(posedge clk or negedge rst_n)
         if (!rst_n) begin
             mode <= 6'd0; period <= 16'd0; frac <= 8'd0; lock_at <= 8'd0; lock_win <= 8'd0; watch <= 13'd0;
-            own <= 14'd0; src <= 3'd0; step <= 1'b0; clear_late <= 1'b0; clear_links <= 1'b0;
+            own <= 14'd0; src <= 3'd0; {follow, peer} <= 3'd0; step <= 1'b0; clear_late <= 1'b0; clear_links <= 1'b0;
         end else begin
             step <= 1'b0; clear_late <= 1'b0; clear_links <= 1'b0;
             if (h_cfg_wr) case (h_addr[3:0])
@@ -65,6 +73,7 @@ module origami_slot (
                 4'd8:  own[7:0]     <= d;
                 4'd9:  own[13:8]    <= d[5:0];
                 4'd10: src          <= d[2:0];
+                4'd12: {follow, peer} <= d[2:0];
                 4'd11: {clear_links, clear_late, step} <= d[2:0];
                 default: ;
             endcase
@@ -97,7 +106,8 @@ module origami_slot (
     origami_sheet sheet (
         .clk(clk), .rst_n(rst_n),
         .run(mode[0]), .step(step), .clear(clear_late), .timer_en(mode[1]), .event_en(mode[2]), .lock_en(mode[3]),
-        .edge_rise(mode[4]), .edge_fall(mode[5]), .period(period), .frac(frac), .lock_at(lock_at), .lock_win(lock_win), .watch(watch),
+        .edge_rise(mode[4]), .edge_fall(mode[5]), .period(period), .frac(frac), .lock_at(lock_at), .lock_win(lock_win), .watch(watch), .follow(follow),
+        .peer_start(peer_start), .peer_byte(peer_byte), .own_start(own_start), .share(share),
         .inj(h_inj), .inj_word(h_word), .peek(peek),
         .mem_en(mem_en), .mem_addr(mem_addr), .mem_q(mem_q),
         .pins(pins), .staged(staged), .commit(commit),

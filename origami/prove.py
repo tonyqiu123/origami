@@ -18,18 +18,18 @@ import time
 
 from . import isa
 from .aig import tool
-from .front import YOSYS, prep_script, yosys_json
+from .front import YOSYS, yosys_json
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
 
 
-def cut_source(files, top, params, d):
+def cut_source(script, files, top, d):
     """The source with flip-flops turned into ports S (state) and D (next state). Returns {(name, i): index}."""
-    j = json.loads(yosys_json(prep_script(files, top, params), files))
+    j = json.loads(yosys_json(script, files))
     mod = j['modules'][top]
     q, dd = [], []
     for n, c in list(mod['cells'].items()):
-        if c['type'] == '$dff':
+        if c['type'] in ('$dff', '$ff'):
             q += c['connections']['Q']; dd += c['connections']['D']; del mod['cells'][n]
         elif 'dff' in c['type'] or 'latch' in c['type'] or 'mem' in c['type']: raise RuntimeError(f'unexpected {c["type"]}')
     mod['ports']['S__'] = {'direction': 'input', 'bits': q}
@@ -45,7 +45,22 @@ def cut_source(files, top, params, d):
 
 def loaded_right(r):
     """What the host loads against what is proved: the words at each page's address, and the starting state. Returns a list of faults."""
+    from .__main__ import own_masks
     p, bad, top = r.p, [], 0
+    for s, own in enumerate(getattr(r, 'own', ())):
+        if own != own_masks(p, s, getattr(r, 'owner', None)): bad.append(f'sheet {s} owns the wrong pins')
+    if hasattr(r, 'sheets'):                    # one design over two sheets
+        for s, (words, image) in enumerate(zip(r.sheets, r.images)):
+            at = 0
+            for v, (a, ws, _) in r.parts.items():
+                if a != at or [w.encode() for w in words[a:a + len(ws[s])]] != [w.encode() for w in ws[s]]: bad.append(f'page {v} of sheet {s} is not at {at}')
+                at += len(ws[s])
+            if len(words) != at or at > 256: bad.append(f'{len(words)} words in sheet {s}, {at} proved')
+            start = r.parts[None if None in r.parts else sum(p.init[b] << i for i, b in enumerate(p.d.regs[r.reg]))][0]
+            if image[isa.PAGE] != start or not image[0] & 1: bad.append(f'the first pass of sheet {s} starts at {image[isa.PAGE]}, not at {start}')
+        for q, a in r.addr.items():
+            if r.images[a >> 8][(a & 255) >> 3] >> (a & 7) & 1 != p.init[q] ^ r.inv[q]: bad.append(f'{p.d.name.get(q)} does not start in its reset state')
+        return bad
     img_bit = lambda a: r.image[a >> 3] >> (a & 7) & 1
     for v, (at, words, _) in r.parts.items():
         if at != top: bad.append(f'page {v} starts at {at}, not at {top}')
@@ -60,37 +75,44 @@ def loaded_right(r):
     return bad
 
 
-def chain(words, d, commit):
-    """The program as hardware: one copy of the chip's datapath per word. commit: the word that must copy the pins, and no other."""
-    v = []
-    for k, w in enumerate(words):
-        v.append(f"""module word_{k}(input [183:0] st, input [6:0] fl, input c, input [31:0] si, so,
+def chain(sheets, d, commit):
+    """The program as hardware: one copy of the chip's datapath per word. sheets: the words of one sheet, or of two that run in step.
+    commit: the word that must copy the pins, and no other."""
+    v, n, ns = [], len(sheets[0]), len(sheets)
+    for s, words in enumerate(sheets):
+        for k, w in enumerate(words):
+            v.append(f"""module word_{s}_{k}(input [183:0] st, input [6:0] fl, input c, input [31:0] si, so,
   output [183:0] st_n, output [6:0] fl_n, output c_n, output [31:0] so_n, output commit, last);
-  origami_exec x(.word(64'h{w.encode():016x}), .st(st), .flags(fl), .carry(c), .specin(si), .specout(so),
+  origami_exec x(.word(64'h{w.encode():016x}), .valid(1'b1), .st(st), .flags(fl), .carry(c), .specin(si), .specout(so),
     .st_n(st_n), .flags_n(fl_n), .carry_n(c_n), .specout_n(so_n), .commit(commit), .last(last), .a_byte());
 endmodule""")
-    n = len(words)
-    v.append(f"""module program_chain(input [255:0] m0, input [7:0] uio_in, input [4:0] ui_in, input in_valid, out_ready, input [7:0] in_data,
-  input [{16 * n - 1}:0] junk, output [255:0] m1, output [21:0] pins, output pop, push, output [7:0] push_data, output twice, shape_ok);
-  wire [183:0] st [0:{n}]; wire [6:0] fl [0:{n}]; wire c [0:{n}]; wire [31:0] so [0:{n}]; wire [31:0] so_n [0:{n - 1}];
-  wire [21:0] pn [0:{n}]; wire [{n - 1}:0] cm, la, po, pu; wire [7:0] pd [0:{n}];
-  wire [{n}:0] po_seen, pu_seen, dbl;
-  assign st[0] = m0[191:8], fl[0] = m0[7:1], c[0] = m0[207], so[0] = {{m0[255:248], 2'b00, m0[245:224]}};
-  assign pn[0] = 22'd0, pd[0] = 8'd0, po_seen[0] = 0, pu_seen[0] = 0, dbl[0] = 0;""")
-    for k in range(n):
-        # The link byte is only promised while in_valid is 1. The live pins (byte 27) are never promised.
-        v.append(f"""  word_{k} w{k}(st[{k}], fl[{k}], c[{k}], {{junk[{16 * k} +: 8], in_valid ? in_data : junk[{16 * k + 8} +: 8], 1'b0, out_ready, in_valid, ui_in, uio_in}}, so[{k}],
-    st[{k + 1}], fl[{k + 1}], c[{k + 1}], so_n[{k}], cm[{k}], la[{k}]);
-  assign so[{k + 1}] = {{so_n[{k}][31:24], 2'b00, so_n[{k}][21:0]}}, pn[{k + 1}] = cm[{k}] ? so_n[{k}][21:0] : pn[{k}];
-  assign po[{k}] = so_n[{k}][22] & in_valid, pu[{k}] = so_n[{k}][23] & out_ready;
-  assign pd[{k + 1}] = pu[{k}] ? so_n[{k}][31:24] : pd[{k}];
-  assign po_seen[{k + 1}] = po_seen[{k}] | po[{k}], pu_seen[{k + 1}] = pu_seen[{k}] | pu[{k}];
-  assign dbl[{k + 1}] = dbl[{k}] | (po_seen[{k}] & po[{k}]) | (pu_seen[{k}] & pu[{k}]);""")
-    # The next pass is fetched while the last word but one runs, so the page byte must not change in the last word.
-    v.append(f"""  assign m1 = {{so[{n}], 8'd0, 8'd0, c[{n}], 7'd0, 8'd0, st[{n}], fl[{n}], 1'b1}};
-  assign pins = pn[{n}], pop = po_seen[{n}], push = pu_seen[{n}], push_data = pd[{n}], twice = dbl[{n}];
-  assign shape_ok = (la == {n}'d{1 << (n - 1)}) && (cm == {n}'d{1 << commit}) && (st[{n - 1}][7:0] == st[{n}][7:0]);
-endmodule""")
+    v.append(f"""module program_chain(input [{256 * ns - 1}:0] m0, input [7:0] uio_in, input [4:0] ui_in, input [{ns - 1}:0] in_valid, out_ready, input [7:0] in_data,
+  input [{16 * n * ns - 1}:0] junk, output [{256 * ns - 1}:0] m1, output [{22 * ns - 1}:0] pins, output [{ns - 1}:0] pop, push, output [{8 * ns - 1}:0] push_data,
+  output [{ns - 1}:0] twice, shape_ok);""")
+    for s, words in enumerate(sheets):
+        if len(words) != n: raise RuntimeError(f'the sheets run {n} and {len(words)} words')
+        i = lambda x: f'{256 * s + x}'
+        v.append(f"""  wire [183:0] st{s} [0:{n}]; wire [6:0] fl{s} [0:{n}]; wire c{s} [0:{n}]; wire [31:0] so{s} [0:{n}]; wire [31:0] so_n{s} [0:{n - 1}];
+  wire [21:0] pn{s} [0:{n}]; wire [{n - 1}:0] cm{s}, la{s}, po{s}, pu{s}; wire [7:0] pd{s} [0:{n}];
+  wire [{n}:0] po_seen{s}, pu_seen{s}, dbl{s};
+  assign st{s}[0] = m0[{i(191)}:{i(8)}], fl{s}[0] = m0[{i(7)}:{i(1)}], c{s}[0] = m0[{i(207)}], so{s}[0] = {{m0[{i(255)}:{i(248)}], 2'b00, m0[{i(245)}:{i(224)}]}};
+  assign pn{s}[0] = 22'd0, pd{s}[0] = 8'd0, po_seen{s}[0] = 0, pu_seen{s}[0] = 0, dbl{s}[0] = 0;""")
+        for k in range(n):
+            # The link byte is only promised while in_valid is 1. Byte 27 is byte 23 of the neighbour as it is now, or not promised if the design has one sheet.
+            j = 16 * (n * s + k)
+            peer = f'st{1 - s}[{k}][183:176]' if ns > 1 else f'junk[{j} +: 8]'
+            v.append(f"""  word_{s}_{k} w{s}_{k}(st{s}[{k}], fl{s}[{k}], c{s}[{k}], {{{peer}, in_valid[{s}] ? in_data : junk[{j + 8} +: 8], 1'b0, out_ready[{s}], in_valid[{s}], ui_in, uio_in}}, so{s}[{k}],
+    st{s}[{k + 1}], fl{s}[{k + 1}], c{s}[{k + 1}], so_n{s}[{k}], cm{s}[{k}], la{s}[{k}]);
+  assign so{s}[{k + 1}] = {{so_n{s}[{k}][31:24], 2'b00, so_n{s}[{k}][21:0]}}, pn{s}[{k + 1}] = cm{s}[{k}] ? so_n{s}[{k}][21:0] : pn{s}[{k}];
+  assign po{s}[{k}] = so_n{s}[{k}][22] & in_valid[{s}], pu{s}[{k}] = so_n{s}[{k}][23] & out_ready[{s}];
+  assign pd{s}[{k + 1}] = pu{s}[{k}] ? so_n{s}[{k}][31:24] : pd{s}[{k}];
+  assign po_seen{s}[{k + 1}] = po_seen{s}[{k}] | po{s}[{k}], pu_seen{s}[{k + 1}] = pu_seen{s}[{k}] | pu{s}[{k}];
+  assign dbl{s}[{k + 1}] = dbl{s}[{k}] | (po_seen{s}[{k}] & po{s}[{k}]) | (pu_seen{s}[{k}] & pu{s}[{k}]);""")
+        # The next pass is fetched while the last word but one runs, so the page byte must not change in the last word.
+        v.append(f"""  assign m1[{i(255)}:{i(0)}] = {{so{s}[{n}], 8'd0, 8'd0, c{s}[{n}], 7'd0, 8'd0, st{s}[{n}], fl{s}[{n}], 1'b1}};
+  assign pins[{22 * s} +: 22] = pn{s}[{n}], pop[{s}] = po_seen{s}[{n}], push[{s}] = pu_seen{s}[{n}], push_data[{8 * s} +: 8] = pd{s}[{n}], twice[{s}] = dbl{s}[{n}];
+  assign shape_ok[{s}] = (la{s} == {n}'d{1 << (n - 1)}) && (cm{s} == {n}'d{0 if commit is None else 1 << commit}) && (st{s}[{n - 1}][7:0] == st{s}[{n}][7:0]);""")
+    v.append('endmodule')
     open(d + '/chain.v', 'w').write('\n'.join(v))
 
 
@@ -111,34 +133,52 @@ class Held:
         from types import SimpleNamespace as Space
         for f in files:
             if hashlib.sha256(open(f, 'rb').read()).hexdigest() != j['source'].get(os.path.basename(f)): raise RuntimeError(f'{f} is not the source of this program')
-        d = Design(files, j['name'], j['parameters'])
-        self.p = Problem(d, j['fixed_inputs'], **dict(zip(('inputs', 'outputs'), ports(j.get('pins')))))
+        d = Design(files, j['name'], j['parameters'], bool(j.get('clock_pin')))
+        self.p = Problem(d, j['fixed_inputs'], **ports(j.get('pins'), j.get('clock_pin')))
         if set(j['registers']) != set(d.regs): raise RuntimeError('the registers in the file are not those of the source')
         home = {b: a for n, bits in d.regs.items() for b, a in zip(bits, j['registers'][n], strict=True) if isinstance(a, list)}
         self.L = Space(addr={b: a[0] for b, a in home.items()}, inv={b: a[1] for b, a in home.items()})
-        at = j['pages'] and {int(v): a for v, a in j['pages']['address_of_value'].items()}
+        at = j.get('pages') and {int(v): a for v, a in j['pages']['address_of_value'].items()}
         paged = set(d.regs[j['pages']['register']]) if at else set()
         lost = [d.name[q] for q in d.q if q not in home and q not in paged and q not in self.p.facts.const and q in self.p.live]
         if lost: raise RuntimeError(f'the file has no place for {lost}')
-        self.words = [isa.Word.decode(int(w, 16)) for w in j['words']]
-        if [f'{w.encode():016x}' for w in self.words] != j['words']: raise RuntimeError('a word has bits that no instruction uses')
-        self.reg, self.image, self.held, self.s = at and j['pages']['register'], j['image'], j['held'], Space(commit=j['commit'])
-        ends = sorted(at.values())[1:] + [len(self.words)] if at else [len(self.words)]
-        self.parts = {v: (a, self.words[a:e], None) for (v, a), e in zip(sorted(at.items(), key=lambda x: x[1]), ends)} if at else {None: (0, self.words, None)}
-        self.n = max(len(w) for _, w, _ in self.parts.values())
-        if self.n != j['longest_pass']: raise RuntimeError(f"the longest pass is {self.n} words, the file says {j['longest_pass']}")
+        def words(x):
+            ws = [isa.Word.decode(int(w, 16)) for w in x]
+            if [f'{w.encode():016x}' for w in ws] != x: raise RuntimeError('a word has bits that no instruction uses')
+            return ws
+        self.n, self.held = j['longest_pass'], j['held']
+        ends = lambda size: sorted(at.values())[1:] + [size] if at else [size]
+        pages = lambda size: zip(sorted(at.items(), key=lambda x: x[1]) if at else [(None, 0)], ends(size))
+        self.reg = at and j['pages']['register']
+        if 'sheets' in j:                       # one design over two sheets
+            self.sheets, self.images, self.own = [words(x['words']) for x in j['sheets']], [x['image'] for x in j['sheets']], [x['own'] for x in j['sheets']]
+            self.addr, self.inv, self.owner, self.links, self.commit = self.L.addr, self.L.inv, {int(a): s for a, s in j['owner'].items()}, j['links'], j['commit']
+            if len(self.sheets[0]) != len(self.sheets[1]): raise RuntimeError('the sheets do not have equally many words')
+            self.parts = {v: (a, [ws[a:e] for ws in self.sheets], None) for (v, a), e in pages(len(self.sheets[0]))}
+            self.longest(max(len(ws[0]) for _, ws, _ in self.parts.values()))
+            return
+        self.words, self.own = words(j['words']), [j['own']]
+        self.image, self.s = j['image'], Space(commit=j['commit'])
+        self.parts = {v: (a, self.words[a:e], None) for (v, a), e in pages(len(self.words))}
+        self.longest(max(len(w) for _, w, _ in self.parts.values()))
+
+    def longest(self, n):
+        if n != self.n: raise RuntimeError(f'the longest pass is {n} words, the file says {self.n}')
 
 
 def prove(r, files, top, params=None, keep=None):
     """r: result of compile_design. Raises if anything is not proved. Returns a report."""
     from .compile import unit_padding
-    held = r.held if isinstance(r, Held) else list(r.fixed) + unit_padding(r)     # bits that must stay as in the image
+    pair = hasattr(r, 'sheets')                 # addresses are then 256 * sheet + chip address
+    held = r.held if pair or isinstance(r, Held) else list(r.fixed) + unit_padding(r)     # bits that must stay as in the image
+    homes, inv, images = (r.addr, r.inv, r.images) if pair else (r.L.addr, r.L.inv, [r.image])
+    owner = lambda a: r.owner[a] if pair else 0     # which sheet drives an output, or has the link
     t0 = time.time()
     p = r.p
     tmp = tempfile.TemporaryDirectory()
     d = keep or tmp.name
     os.makedirs(d, exist_ok=True)
-    where, ns, ports = cut_source(files, top, params, d)
+    where, ns, ports = cut_source(p.d.script, files, top, d)
     idx = {q: where[p.d.name[q]] for q in p.d.q}
     # ---- ports of the source
     given, conn, con_rst, chip = [], [], [], {}     # chip: static address -> source of the signal
@@ -197,44 +237,48 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
     if wrong: raise RuntimeError(f'the loaded program is not the proved one: {wrong}')
 
     # ---- every page
-    img_bit = lambda a: r.image[a >> 3] >> (a & 7) & 1
-    addr = {v: at for v, (at, _, _) in r.parts.items()}
-    cells = 0
-    for v, (at, words, q) in r.parts.items():
+    img_bit = lambda a: images[a >> 8][(a & 255) >> 3] >> (a & 7) & 1
+    passes = [(v, at, words if pair else [words]) for v, (at, words, _) in r.parts.items()]
+    addr = {v: at for v, at, _ in passes}
+    for v, at, sheets in passes:
         name = 'program' if v is None else f'page{v}'
-        chain(words, d, r.s.commit)
-        m0 = [f'free[{a}]' for a in range(256)]
-        m0[0] = "1'b1"
+        ns_, n = len(sheets), len(sheets[0])
+        chain(sheets, d, r.commit if pair else r.s.commit)
+        m0 = [f'free[{a}]' for a in range(256 * ns_)]
         for a in held: m0[a] = f"1'b{img_bit(a)}"
-        for i in range(8): m0[8 + i] = f"1'b{at >> i & 1}"
-        for b, a in r.L.addr.items(): m0[a] = f"S[{idx[b]}] ^ 1'b{r.L.inv[b]}"
-        bad = [f"m1[{a}] != (D[{idx[b]}] ^ 1'b{r.L.inv[b]})" for b, a in r.L.addr.items()]
+        for s in range(ns_):
+            m0[256 * s] = "1'b1"
+            for i in range(8): m0[256 * s + 8 + i] = f"1'b{at >> i & 1}"
+        for b, a in homes.items(): m0[a] = f"S[{idx[b]}] ^ 1'b{inv[b]}"
+        bad = [f"m1[{a}] != (D[{idx[b]}] ^ 1'b{inv[b]})" for b, a in homes.items()]
         bad += [f'm1[{a}] != m0[{a}]' for a in held]
-        if v is None: bad.append(f"m1[15:8] != 8'd{at}"); here = "1'b1"
+        if v is None: bad += [f"m1[{256 * s + 15}:{256 * s + 8}] != 8'd{at}" for s in range(ns_)]; here = "1'b1"
         else:
             w = len(p.d.regs[r.reg]); nxt = value('D', r.reg)
-            bad.append('!(' + ' | '.join(f"({nxt} == {w}'d{t} & m1[15:8] == 8'd{a})" for t, a in addr.items()) + ')')
+            for s in range(ns_): bad.append('!(' + ' | '.join(f"({nxt} == {w}'d{t} & m1[{256 * s + 15}:{256 * s + 8}] == 8'd{a})" for t, a in addr.items()) + ')')
             here = f"{value('S', r.reg)} == {w}'d{v}"
-        pop = push = "1'b0"
-        data = {}
-        for n, (dr, w) in ports.items():
+        pop, push = ["1'b0"] * ns_, ["1'b0"] * ns_
+        data, to = {}, 0
+        for n_, (dr, w) in ports.items():
             if dr != 'output': continue
             for i in range(w):
-                a = p.outputs[n][i]; s = f'o_{n}[{i}]'
-                if a == isa.POP: pop = s
-                elif a == isa.PUSH: push = s
-                elif a >= 248: data[a - 248] = s
-                else: bad.append(f'pins[{a - 224}] != {s}')
-        bad += [f'pop != ({pop} & in_valid)', f'push != ({push} & out_ready)', 'twice', '!shape_ok']
-        bad += [f'(push & (push_data[{i}] != {s}))' for i, s in data.items()]
-        n = len(words)
+                a = p.outputs[n_][i]; x = f'o_{n_}[{i}]'
+                if a == isa.POP: pop[owner(a)] = x
+                elif a == isa.PUSH: push[owner(a)] = x; to = owner(a)
+                elif a >= 248: data[a - 248] = x
+                else: bad.append(f'pins[{22 * owner(a) + a - 224}] != {x}')
+        # a sheet without the design's link has a link too. Whatever it says must not matter
+        valid = [f'other[{s}]' for s in range(ns_)]; ready = [f'other[{2 + s}]' for s in range(ns_)]
+        valid[r.links[0] if pair else 0] = chip.get(isa.IN_VALID, "1'b0"); ready[r.links[1] if pair else 0] = chip.get(isa.OUT_READY, "1'b1")
+        bad += [f'pop[{s}] != ({x} & in_valid[{s}])' for s, x in enumerate(pop)] + [f'push[{s}] != ({x} & out_ready[{s}])' for s, x in enumerate(push)]
+        bad += ['|twice', '!(&shape_ok)'] + [f'(push[{to}] & (push_data[{8 * to + i}] != {x}))' for i, x in data.items()]
         bus = lambda b, w: '{' + ', '.join(chip.get(b + i, f'other[{(b + i) & 31}]') for i in reversed(range(w))) + '}'
         open(d + '/proof.v', 'w').write(f"""module proof({head},
-    input [255:0] free, input [31:0] other, input [{16 * n - 1}:0] junk, output bad);
+    input [{256 * ns_ - 1}:0] free, input [31:0] other, input [{16 * n * ns_ - 1}:0] junk, output bad);
 {outs}
-  wire [{ns - 1}:0] D; wire [255:0] m1; wire [21:0] pins; wire pop, push, twice, shape_ok; wire [7:0] push_data;
-  wire [255:0] m0 = {{{', '.join(reversed(m0))}}};
-  wire in_valid = {chip.get(isa.IN_VALID, "1'b0")}, out_ready = {chip.get(isa.OUT_READY, "1'b1")};
+  wire [{ns - 1}:0] D; wire [{256 * ns_ - 1}:0] m1; wire [{22 * ns_ - 1}:0] pins; wire [{ns_ - 1}:0] pop, push, twice, shape_ok; wire [{8 * ns_ - 1}:0] push_data;
+  wire [{256 * ns_ - 1}:0] m0 = {{{', '.join(reversed(m0))}}};
+  wire [{ns_ - 1}:0] in_valid = {{{', '.join(reversed(valid))}}}, out_ready = {{{', '.join(reversed(ready))}}};
   {source}
   program_chain chip(.m0(m0), .uio_in({bus(192, 8)}), .ui_in({bus(200, 5)}), .in_valid(in_valid), .out_ready(out_ready),
     .in_data({bus(208, 8)}), .junk(junk), .m1(m1), .pins(pins), .pop(pop), .push(push), .push_data(push_data), .twice(twice), .shape_ok(shape_ok));
@@ -264,5 +308,5 @@ sat -verify -show S,why -prove bad 0 -set-def-inputs proof
             m = re.search(r'\\why\s+\S+\s+\S+\s+([01x]+)', log)
             which = [bad[i] for i, c in enumerate(m.group(1)[::-1]) if c == '1'] if m else log[-600:]
             raise RuntimeError(f'{name} is not proved, see {d}/{name}.log: {which}')
-    return dict(proved=True, seconds=round(time.time() - t0, 1), pages=len(r.parts), state_bits=len(r.L.addr),
+    return dict(proved=True, seconds=round(time.time() - t0, 1), pages=len(passes), state_bits=len(homes),
                 constant_bits=len(p.facts.const), ranges=len(p.facts.sets))

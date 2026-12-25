@@ -27,6 +27,7 @@ module origami_sheet (
     input  wire [7:0]   lock_at,     // clocks from an edge to the next tick
     input  wire [7:0]   lock_win,    // accept an edge only when this close to the next tick. FF: always
     input  wire [12:0]  watch,       // the watched pins
+    input  wire         follow,      // start a pass whenever the neighbour does, and only then
 
     // host access while the sheet is stopped
     input  wire         inj,         // execute inj_word once
@@ -37,6 +38,12 @@ module origami_sheet (
     output wire         mem_en,
     output wire [7:0]   mem_addr,
     input  wire [63:0]  mem_q,
+
+    // the neighbour: another sheet that this one can work with on one design
+    input  wire         peer_start,
+    input  wire [7:0]   peer_byte,   // its byte 23, seen here as byte 27
+    output wire         own_start,
+    output wire [7:0]   share,
 
     // pins, already synchronised: {ui[7:3], uio[7:0]}
     input  wire [12:0]  pins,
@@ -97,7 +104,8 @@ module origami_sheet (
 
     wire         ending = act & (mem_q[22:15] == 8'hF8);
     wire         idle   = ~act | ending;
-    wire         start  = idle & (tick | pend);
+    assign       own_start = idle & (tick | pend);
+    wire         start  = follow ? peer_start : own_start;
     wire         issue  = start | ~idle;
     wire [7:0]   page;        // byte 1, including what the word now executing writes to it
 
@@ -113,10 +121,9 @@ module origami_sheet (
             first <= start;
             irv   <= act | inj;
             if (issue) pc <= mem_addr + 8'd1;
-            if (act)      ir <= mem_q;
-            else if (inj) ir <= inj_word;
+            ir    <= act ? mem_q : inj_word;
             pend  <= ~start & (pend | tick);
-            late  <= ~clear & (late | (tick & ~idle));
+            late  <= ~clear & (late | ((tick | start) & ~idle));
         end
 
     // ---- execute
@@ -129,14 +136,15 @@ module origami_sheet (
     wire         last_unused;
 
     origami_exec exec (
-        .word(ir), .st(st), .flags(flags), .carry(carry),
-        .specin({pins[7:0], in_data, 1'b0, outr_s, inv_s, pin_s[12:8], pin_s[7:0]}),
+        .word(ir), .valid(irv), .st(st), .flags(flags), .carry(carry),
+        .specin({peer_byte, in_data, 1'b0, outr_s, inv_s, pin_s[12:8], pin_s[7:0]}),
         .specout({so[29:22], 2'b00, so[21:0]}),
         .st_n(st_n), .flags_n(flags_n), .carry_n(carry_n), .specout_n(so_n),
         .commit(cmt), .last(last_unused), .a_byte(a_byte)
     );
 
-    assign page     = irv ? st_n[7:0] : st[7:0];
+    assign page     = st_n[7:0];
+    assign share    = st[183:176];
     assign staged   = so_n[21:0];
     assign commit   = irv & cmt;
     assign pop      = irv & so_n[22] & inv_s;
@@ -148,9 +156,7 @@ module origami_sheet (
             st <= 184'd0; flags <= 7'd0; carry <= 1'b0; so <= 30'd0; peek <= 8'd0;
             pin_s <= 13'd0; inv_s <= 1'b0; outr_s <= 1'b0;
         end else begin
-            if (irv) begin
-                st <= st_n; flags <= flags_n; carry <= carry_n; so <= {so_n[31:24], so_n[21:0]};
-            end
+            st <= st_n; flags <= flags_n; carry <= carry_n; so <= {so_n[31:24], so_n[21:0]};
             if (irv & ~run) peek <= a_byte;
             if (first) begin
                 pin_s <= pins; inv_s <= in_valid; outr_s <= out_ready;
