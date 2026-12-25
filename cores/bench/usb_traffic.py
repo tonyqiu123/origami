@@ -236,6 +236,34 @@ def short_and_long_se0():
     return bus
 
 
+def full_byte_before_se0():
+    """The shortest way from one packet to the next: SE0 of 670 ns (7.1.13.2.1), then two bits of J (7.1.18.1) of a sender whose clock is up to
+    1.5 % off (7.1.11). Each packet ends with seven whole bits, so that a full byte and the end come out close together."""
+    bus, r = Bus(9), random.Random(9)
+
+    def data(size, fits, level):
+        """A data packet of this size whose bits fit and that ends with this level."""
+        while True:
+            bits = packet_bits(r.choice(["DATA0", "DATA1"]), data=r.randbytes(size))
+            line = stuff(SYNC + bits)
+            if fits(bits, line[-7:] == [1] * 6 + [0]) and "JK"[line.count(0) % 2] == level:
+                return bits
+
+    kinds = [("the last bit is 0", 4, 0, lambda bits, stuffed: not stuffed and not bits[-1]),
+             ("the last bit is 1", 4, 0, lambda bits, stuffed: not stuffed and bits[-1]),
+             ("with a stuffed bit at the end", 4, 0, lambda bits, stuffed: stuffed),
+             # 48 bits, and a hub stretches the last one by 0.77 to 1.25 bits, 7.1.9.1
+             ("the last bit is there twice", 3, 510, lambda bits, stuffed: not stuffed and bits[-5:] != [1] * 5),
+             ("the last bit is there twice, which makes six 1s", 3, 510, lambda bits, stuffed: not stuffed and bits[-6:] == [0] + [1] * 5)]
+    for rate, lates in ((0.0, (0, 80, 160, 320)), (0.015, (0, 80, 160)), (-0.015, (0, 80, 160))):
+        for late in lates:
+            for level in "JK":
+                for what, size, more, fits in kinds:
+                    bus.packet(data(size, fits, level), what=f"DATA with {size} bytes, {what}, SE0 {late} ns late, after {level}", late=more + late,
+                               se0=670, gap=2 / (1 + rate), rate=rate)
+    return bus
+
+
 def _good_after(bus, n):
     """A good packet after a bad one shows that the receiver has found its way back."""
     bus.send(*[("ACK",), ("IN", 5, 1), ("DATA1", 0, 0, b"\x80\x06\x00\x01")][n % 3])
@@ -422,7 +450,7 @@ def long_transfer():
     return bus
 
 
-GOOD = {"every kind of packet": every_kind, "stuffed bits": stuffed_bits, "random traffic": random_traffic, "short and long SE0": short_and_long_se0,
+GOOD = {"every kind of packet": every_kind, "stuffed bits": stuffed_bits, "random traffic": random_traffic, "short and long SE0": short_and_long_se0, "a full byte before SE0": full_byte_before_se0,
         "enumeration": enumeration}
 BAD = {"one wrong bit": one_wrong_bit, "every PID": every_pid, "seven 1s in a row": seven_ones, "packets cut short": cut_short,
        "one more bit before SE0": extra_bit, "keep-alive, reset and resume": no_packets}

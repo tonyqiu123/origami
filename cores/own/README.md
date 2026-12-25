@@ -7,6 +7,8 @@ Each module has the ports of a shell (SPEC.md section 5), runs in any simulator,
 
 **spi_target**: the comment at the top of `spi_target.v`.
 
+**can_node**: the comment at the top of `can_node.v`.
+
 **usb_receiver**: the comment at the top of `usb_receiver.v`. It listens to a low-speed USB bus and hands over the bits of each packet. The host
 checks PID and check sums. It never drives the bus, so it is not a USB device.
 

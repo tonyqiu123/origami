@@ -163,6 +163,36 @@
     "edges": "both",
     "after": 0.5
    }
+  },
+  {
+   "name": "can_node",
+   "protocol": "CAN",
+   "role": "node: receives, acknowledges, sends",
+   "ours": true,
+   "licence": "Apache-2.0",
+   "sources": [],
+   "top": "can_node",
+   "shell": "own/can_node.v",
+   "virtual_clock_hz": 500000,
+   "clock_from": "one clock a bit, restarted by the falling edges of rxd",
+   "speed": "500 kbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "same_pass": true,
+   "pins": {
+    "rxd": "ui_in[0]",
+    "txd": "uio[0]"
+   },
+   "variants": [
+    {}
+   ],
+   "status": "no bench yet",
+   "lock_on": {
+    "pin": "ui_in[0]",
+    "edges": "fall",
+    "after": 1,
+    "to": "output"
+   }
   }
  ]
 }

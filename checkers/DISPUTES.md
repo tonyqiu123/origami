@@ -147,3 +147,13 @@ referenced to the data rate of the packet. A device may be 1.5 % off, 7.1.11.
 
 Result: the checker was wrong and is corrected. Both limits, 2 and 7.5 bit times, allow for the clock of the sender: 1.5 % for a device, 0.05 %
 for a host.
+
+## 12. The last bit of the end of a CAN frame, for a receiver (2026-12-25, settled)
+Design says: the model of a node without overload frames receives a frame whose last bit is dominant, and sends no error flag.
+
+Checker says: `can.node_flag`, bit 1 of the error flag of the node is recessive.
+
+Standard says: CAN 2.0 part B, 5: for a receiver the last bit of the end of frame is "don't care", a dominant value does not lead to a form
+error. 7.1 says the same. For the sender it is an error.
+
+Result: the checker was wrong and is corrected. After a dominant last bit it wants the flag of the sender only.

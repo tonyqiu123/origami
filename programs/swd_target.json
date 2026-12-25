@@ -1,0 +1,763 @@
+{
+ "made_from": "our own core cores/own/swd_target.v",
+ "licence": "Apache-2.0",
+ "licence_text": [
+  "                                 Apache License",
+  "                           Version 2.0, January 2004",
+  "                        http://www.apache.org/licenses/",
+  "",
+  "   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+  "",
+  "   1. Definitions.",
+  "",
+  "      \"License\" shall mean the terms and conditions for use, reproduction,",
+  "      and distribution as defined by Sections 1 through 9 of this document.",
+  "",
+  "      \"Licensor\" shall mean the copyright owner or entity authorized by",
+  "      the copyright owner that is granting the License.",
+  "",
+  "      \"Legal Entity\" shall mean the union of the acting entity and all",
+  "      other entities that control, are controlled by, or are under common",
+  "      control with that entity. For the purposes of this definition,",
+  "      \"control\" means (i) the power, direct or indirect, to cause the",
+  "      direction or management of such entity, whether by contract or",
+  "      otherwise, or (ii) ownership of fifty percent (50%) or more of the",
+  "      outstanding shares, or (iii) beneficial ownership of such entity.",
+  "",
+  "      \"You\" (or \"Your\") shall mean an individual or Legal Entity",
+  "      exercising permissions granted by this License.",
+  "",
+  "      \"Source\" form shall mean the preferred form for making modifications,",
+  "      including but not limited to software source code, documentation",
+  "      source, and configuration files.",
+  "",
+  "      \"Object\" form shall mean any form resulting from mechanical",
+  "      transformation or translation of a Source form, including but",
+  "      not limited to compiled object code, generated documentation,",
+  "      and conversions to other media types.",
+  "",
+  "      \"Work\" shall mean the work of authorship, whether in Source or",
+  "      Object form, made available under the License, as indicated by a",
+  "      copyright notice that is included in or attached to the work",
+  "      (an example is provided in the Appendix below).",
+  "",
+  "      \"Derivative Works\" shall mean any work, whether in Source or Object",
+  "      form, that is based on (or derived from) the Work and for which the",
+  "      editorial revisions, annotations, elaborations, or other modifications",
+  "      represent, as a whole, an original work of authorship. For the purposes",
+  "      of this License, Derivative Works shall not include works that remain",
+  "      separable from, or merely link (or bind by name) to the interfaces of,",
+  "      the Work and Derivative Works thereof.",
+  "",
+  "      \"Contribution\" shall mean any work of authorship, including",
+  "      the original version of the Work and any modifications or additions",
+  "      to that Work or Derivative Works thereof, that is intentionally",
+  "      submitted to Licensor for inclusion in the Work by the copyright owner",
+  "      or by an individual or Legal Entity authorized to submit on behalf of",
+  "      the copyright owner. For the purposes of this definition, \"submitted\"",
+  "      means any form of electronic, verbal, or written communication sent",
+  "      to the Licensor or its representatives, including but not limited to",
+  "      communication on electronic mailing lists, source code control systems,",
+  "      and issue tracking systems that are managed by, or on behalf of, the",
+  "      Licensor for the purpose of discussing and improving the Work, but",
+  "      excluding communication that is conspicuously marked or otherwise",
+  "      designated in writing by the copyright owner as \"Not a Contribution.\"",
+  "",
+  "      \"Contributor\" shall mean Licensor and any individual or Legal Entity",
+  "      on behalf of whom a Contribution has been received by Licensor and",
+  "      subsequently incorporated within the Work.",
+  "",
+  "   2. Grant of Copyright License. Subject to the terms and conditions of",
+  "      this License, each Contributor hereby grants to You a perpetual,",
+  "      worldwide, non-exclusive, no-charge, royalty-free, irrevocable",
+  "      copyright license to reproduce, prepare Derivative Works of,",
+  "      publicly display, publicly perform, sublicense, and distribute the",
+  "      Work and such Derivative Works in Source or Object form.",
+  "",
+  "   3. Grant of Patent License. Subject to the terms and conditions of",
+  "      this License, each Contributor hereby grants to You a perpetual,",
+  "      worldwide, non-exclusive, no-charge, royalty-free, irrevocable",
+  "      (except as stated in this section) patent license to make, have made,",
+  "      use, offer to sell, sell, import, and otherwise transfer the Work,",
+  "      where such license applies only to those patent claims licensable",
+  "      by such Contributor that are necessarily infringed by their",
+  "      Contribution(s) alone or by combination of their Contribution(s)",
+  "      with the Work to which such Contribution(s) was submitted. If You",
+  "      institute patent litigation against any entity (including a",
+  "      cross-claim or counterclaim in a lawsuit) alleging that the Work",
+  "      or a Contribution incorporated within the Work constitutes direct",
+  "      or contributory patent infringement, then any patent licenses",
+  "      granted to You under this License for that Work shall terminate",
+  "      as of the date such litigation is filed.",
+  "",
+  "   4. Redistribution. You may reproduce and distribute copies of the",
+  "      Work or Derivative Works thereof in any medium, with or without",
+  "      modifications, and in Source or Object form, provided that You",
+  "      meet the following conditions:",
+  "",
+  "      (a) You must give any other recipients of the Work or",
+  "          Derivative Works a copy of this License; and",
+  "",
+  "      (b) You must cause any modified files to carry prominent notices",
+  "          stating that You changed the files; and",
+  "",
+  "      (c) You must retain, in the Source form of any Derivative Works",
+  "          that You distribute, all copyright, patent, trademark, and",
+  "          attribution notices from the Source form of the Work,",
+  "          excluding those notices that do not pertain to any part of",
+  "          the Derivative Works; and",
+  "",
+  "      (d) If the Work includes a \"NOTICE\" text file as part of its",
+  "          distribution, then any Derivative Works that You distribute must",
+  "          include a readable copy of the attribution notices contained",
+  "          within such NOTICE file, excluding those notices that do not",
+  "          pertain to any part of the Derivative Works, in at least one",
+  "          of the following places: within a NOTICE text file distributed",
+  "          as part of the Derivative Works; within the Source form or",
+  "          documentation, if provided along with the Derivative Works; or,",
+  "          within a display generated by the Derivative Works, if and",
+  "          wherever such third-party notices normally appear. The contents",
+  "          of the NOTICE file are for informational purposes only and",
+  "          do not modify the License. You may add Your own attribution",
+  "          notices within Derivative Works that You distribute, alongside",
+  "          or as an addendum to the NOTICE text from the Work, provided",
+  "          that such additional attribution notices cannot be construed",
+  "          as modifying the License.",
+  "",
+  "      You may add Your own copyright statement to Your modifications and",
+  "      may provide additional or different license terms and conditions",
+  "      for use, reproduction, or distribution of Your modifications, or",
+  "      for any such Derivative Works as a whole, provided Your use,",
+  "      reproduction, and distribution of the Work otherwise complies with",
+  "      the conditions stated in this License.",
+  "",
+  "   5. Submission of Contributions. Unless You explicitly state otherwise,",
+  "      any Contribution intentionally submitted for inclusion in the Work",
+  "      by You to the Licensor shall be under the terms and conditions of",
+  "      this License, without any additional terms or conditions.",
+  "      Notwithstanding the above, nothing herein shall supersede or modify",
+  "      the terms of any separate license agreement you may have executed",
+  "      with Licensor regarding such Contributions.",
+  "",
+  "   6. Trademarks. This License does not grant permission to use the trade",
+  "      names, trademarks, service marks, or product names of the Licensor,",
+  "      except as required for reasonable and customary use in describing the",
+  "      origin of the Work and reproducing the content of the NOTICE file.",
+  "",
+  "   7. Disclaimer of Warranty. Unless required by applicable law or",
+  "      agreed to in writing, Licensor provides the Work (and each",
+  "      Contributor provides its Contributions) on an \"AS IS\" BASIS,",
+  "      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or",
+  "      implied, including, without limitation, any warranties or conditions",
+  "      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A",
+  "      PARTICULAR PURPOSE. You are solely responsible for determining the",
+  "      appropriateness of using or redistributing the Work and assume any",
+  "      risks associated with Your exercise of permissions under this License.",
+  "",
+  "   8. Limitation of Liability. In no event and under no legal theory,",
+  "      whether in tort (including negligence), contract, or otherwise,",
+  "      unless required by applicable law (such as deliberate and grossly",
+  "      negligent acts) or agreed to in writing, shall any Contributor be",
+  "      liable to You for damages, including any direct, indirect, special,",
+  "      incidental, or consequential damages of any character arising as a",
+  "      result of this License or out of the use or inability to use the",
+  "      Work (including but not limited to damages for loss of goodwill,",
+  "      work stoppage, computer failure or malfunction, or any and all",
+  "      other commercial damages or losses), even if such Contributor",
+  "      has been advised of the possibility of such damages.",
+  "",
+  "   9. Accepting Warranty or Additional Liability. While redistributing",
+  "      the Work or Derivative Works thereof, You may choose to offer,",
+  "      and charge a fee for, acceptance of support, warranty, indemnity,",
+  "      or other liability obligations and/or rights consistent with this",
+  "      License. However, in accepting such obligations, You may act only",
+  "      on Your own behalf and on Your sole responsibility, not on behalf",
+  "      of any other Contributor, and only if You agree to indemnify,",
+  "      defend, and hold each Contributor harmless for any liability",
+  "      incurred by, or claims asserted against, such Contributor by reason",
+  "      of your accepting any such warranty or additional liability.",
+  "",
+  "   END OF TERMS AND CONDITIONS",
+  "",
+  "   APPENDIX: How to apply the Apache License to your work.",
+  "",
+  "      To apply the Apache License to your work, attach the following",
+  "      boilerplate notice, with the fields enclosed by brackets \"[]\"",
+  "      replaced with your own identifying information. (Don't include",
+  "      the brackets!)  The text should be enclosed in the appropriate",
+  "      comment syntax for the file format. We also recommend that a",
+  "      file or class name and description of purpose be included on the",
+  "      same \"printed page\" as the copyright notice for easier",
+  "      identification within third-party archives.",
+  "",
+  "   Copyright [yyyy] [name of copyright owner]",
+  "",
+  "   Licensed under the Apache License, Version 2.0 (the \"License\");",
+  "   you may not use this file except in compliance with the License.",
+  "   You may obtain a copy of the License at",
+  "",
+  "       http://www.apache.org/licenses/LICENSE-2.0",
+  "",
+  "   Unless required by applicable law or agreed to in writing, software",
+  "   distributed under the License is distributed on an \"AS IS\" BASIS,",
+  "   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.",
+  "   See the License for the specific language governing permissions and",
+  "   limitations under the License."
+ ],
+ "name": "swd_target",
+ "words": [
+  "400c0c8d1ee89472",
+  "9174028074080800",
+  "440c0c801f040000",
+  "400d8e1e9f840000",
+  "440d9e8020040000",
+  "14600e200e040000",
+  "000000001a840000",
+  "0218600283040000",
+  "11180280180b040f",
+  "240de01e8d840000",
+  "14600e9f8e840000",
+  "000000001b040000",
+  "14600c8c0c840000",
+  "020c60028c040000",
+  "301f0d600d7c0000",
+  "400c0c8d1ee88472",
+  "9174008074040000",
+  "2018991a1f040000",
+  "51601f199f840000",
+  "4088e01fa0040000",
+  "0888088020840000",
+  "3520209aa1040000",
+  "59889aa121840000",
+  "7909210083040000",
+  "40080889220b0400",
+  "4c9ae00022840000",
+  "4008892123040000",
+  "440d9e8023840000",
+  "0888230008040000",
+  "4c88880008840000",
+  "1918008318040000",
+  "4a8ea38e24040000",
+  "222460000e840000",
+  "49898a2224840000",
+  "0a23220989840000",
+  "1123008001040000",
+  "08a4a3000a090432",
+  "6c09189918840000",
+  "6c09191999040000",
+  "6c09199a19840000",
+  "6c091a601a040000",
+  "138921a29a840000",
+  "7088880909040000",
+  "301e8de00d840000",
+  "30238e600e040000",
+  "14600c8c25040000",
+  "31a50d0ca5840000",
+  "552500000c840000",
+  "420c60008c040000",
+  "116025800d7c0000",
+  "08989a001ee89c72",
+  "511e99991f040000",
+  "020808891f840000",
+  "0088088920040000",
+  "06121c9f20840000",
+  "0ef01fa0a1040000",
+  "0408088921840000",
+  "06f421a022040000",
+  "2a21088922840000",
+  "792020a2f0040000",
+  "400c0c8d23040000",
+  "440da30023840000",
+  "498c8d0c24040000",
+  "14600c0c8c840000",
+  "818c83a274040000",
+  "1119208024840000",
+  "6418991a25040000",
+  "29a11d2525840000",
+  "2c1fa48901840000",
+  "1118038018040000",
+  "7620838901040000",
+  "2201090002890400",
+  "01018389008a8491",
+  "420c60038c358841",
+  "181d24600d088451",
+  "391fa59d1d098800",
+  "14600da30d840000",
+  "14600e23a6040000",
+  "31a60e8e26840000",
+  "552600000e040000",
+  "2826e4e00efc0000",
+  "0d889b9c1ee81c5f",
+  "400808891f689072",
+  "08098a141f8a0400",
+  "05880889205814a6",
+  "1f08088920840000",
+  "2709a0a021040000",
+  "44098a0021840000",
+  "0409219ea2040000",
+  "13881c9d22840000",
+  "08989a0023040000",
+  "0a9f9e03a3840000",
+  "1174020074040000",
+  "3c08088909040000",
+  "3308088008840000",
+  "400c0c8d24040000",
+  "240c600c8c840000",
+  "318c8d0c24840000",
+  "4a8e0da425040000",
+  "2202038001840000",
+  "400d8e2425898476",
+  "2a88000008040000",
+  "420c60020c040000",
+  "0620e0248d040000",
+  "1118020018040000",
+  "2425e00e8e840000",
+  "300da4600d840000",
+  "33099f0026040000",
+  "5f08a62126840000",
+  "5621268a27040000",
+  "0220a709a7840000",
+  "06a7a2a228040000",
+  "5c2819a728840000",
+  "a3a8a323f0040000",
+  "36098a1f0a040000",
+  "5526000009840000",
+  "331af0001a840000",
+  "062660250e7c0000",
+  "088808801ee89072",
+  "04741e8274040000",
+  "d61af01ef0040000",
+  "400c0c8d1f040000",
+  "440898801f840000",
+  "4008088920040000",
+  "400d8e1f20840000",
+  "4a8e1f0da1040000",
+  "201de69f81040000",
+  "581de69f8081141a",
+  "0888820003089400",
+  "180821600e0f0400",
+  "14600d9f0d840000",
+  "3c08088909040000",
+  "171e1f809e040000",
+  "240ee0208e840000",
+  "1118020018040000",
+  "3308088008840000",
+  "36098a200a040000",
+  "3309a00009840000",
+  "220201007b040000",
+  "2a88000008040000",
+  "14600c8c21840000",
+  "31a18d0ca2040000",
+  "28220ce00d040000",
+  "552180000c840000",
+  "420c60020c7c0000",
+  "400c0c8d1ee88872",
+  "917401007468105f",
+  "400d8e1e9f681848",
+  "14600c8c0c890400",
+  "400808891f840000",
+  "4c8d9e8020040000",
+  "318c8d0c20840000",
+  "4a8e200da1040000",
+  "066360210e040000",
+  "1118010018040000",
+  "1102010001840000",
+  "116020000d8984a8",
+  "067de0208d037c04",
+  "14600e9f0ed81080",
+  "420c60010c040000",
+  "5560138013840000",
+  "331ae0001a840000",
+  "3c08088909040000",
+  "3308088008840000",
+  "771b60001b040000",
+  "2a88000008040000",
+  "36098a1f8a040000",
+  "33099f8009fc0000",
+  "400c0c8d1ee88472",
+  "9174008074080400",
+  "08999a001f040000",
+  "22199a001f840000",
+  "11199a0020040000",
+  "29921ba020840000",
+  "1a9d9b1fa1040000",
+  "29931c2021840000",
+  "440d9e8022040000",
+  "6a9c9f7da2840000",
+  "400d8e1ea3040000",
+  "2e1c2198a3840000",
+  "2718a09ba4040000",
+  "1522989ca4840000",
+  "2e1da118a5040000",
+  "049ae000a5840000",
+  "4008088926040000",
+  "1d1ba4259b840000",
+  "3ba5a4801c840000",
+  "10189da5fb840000",
+  "1118008018040000",
+  "3c08088909040000",
+  "3308088008840000",
+  "3925a51d9d840000",
+  "240de01e8d840000",
+  "27259c239c040000",
+  "2a88000008040000",
+  "240ee0230e840000",
+  "36098a260a040000",
+  "3309a60009840000",
+  "14600e220e040000",
+  "14600c8c26840000",
+  "31a68d0ca7040000",
+  "552680000c840000",
+  "020c60008c040000",
+  "116027000d7c0000"
+ ],
+ "image": [
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "commit": "after",
+ "longest_pass": 37,
+ "pages": {
+  "register": "state",
+  "address_of_value": {
+   "0": 0,
+   "1": 15,
+   "2": 50,
+   "3": 81,
+   "4": 118,
+   "5": 145,
+   "6": 168
+  }
+ },
+ "own": {
+  "uio": 1,
+  "uo": 0
+ },
+ "slots": {
+  "table": 36,
+  "byte": 7
+ },
+ "held": [
+  21,
+  22,
+  23,
+  30,
+  31,
+  225,
+  226,
+  227,
+  228,
+  229,
+  230,
+  231,
+  233,
+  234,
+  235,
+  236,
+  237,
+  238,
+  239,
+  240,
+  241,
+  242,
+  243,
+  244,
+  245
+ ],
+ "registers": {
+  "state": [
+   null,
+   null,
+   null
+  ],
+  "n": [
+   [
+    16,
+    0
+   ],
+   [
+    17,
+    0
+   ],
+   [
+    18,
+    0
+   ],
+   [
+    19,
+    0
+   ],
+   [
+    20,
+    0
+   ]
+  ],
+  "ones": [
+   [
+    24,
+    0
+   ],
+   [
+    25,
+    0
+   ],
+   [
+    26,
+    0
+   ],
+   [
+    27,
+    0
+   ],
+   [
+    28,
+    0
+   ],
+   [
+    29,
+    0
+   ]
+  ],
+  "lost": [
+   [
+    48,
+    0
+   ]
+  ],
+  "ap": [
+   [
+    49,
+    0
+   ]
+  ],
+  "rd": [
+   [
+    50,
+    0
+   ]
+  ],
+  "a2": [
+   [
+    51,
+    0
+   ]
+  ],
+  "a3": [
+   [
+    52,
+    0
+   ]
+  ],
+  "parity": [
+   [
+    53,
+    0
+   ]
+  ],
+  "last8": [
+   [
+    32,
+    0
+   ],
+   [
+    33,
+    0
+   ],
+   [
+    34,
+    0
+   ],
+   [
+    35,
+    0
+   ],
+   [
+    36,
+    0
+   ],
+   [
+    37,
+    0
+   ],
+   [
+    38,
+    0
+   ],
+   [
+    39,
+    0
+   ]
+  ],
+  "low": [
+   [
+    248,
+    0
+   ],
+   [
+    249,
+    0
+   ],
+   [
+    250,
+    0
+   ],
+   [
+    251,
+    0
+   ],
+   [
+    252,
+    0
+   ],
+   [
+    253,
+    0
+   ],
+   [
+    254,
+    0
+   ],
+   [
+    255,
+    0
+   ]
+  ],
+  "some": [
+   [
+    54,
+    0
+   ]
+  ],
+  "p28": [
+   [
+    55,
+    0
+   ]
+  ],
+  "p30": [
+   [
+    56,
+    0
+   ]
+  ],
+  "wdataerr": [
+   [
+    57,
+    0
+   ]
+  ],
+  "readok": [
+   [
+    58,
+    0
+   ]
+  ],
+  "away": [
+   [
+    59,
+    0
+   ]
+  ],
+  "result": [
+   [
+    40,
+    0
+   ],
+   [
+    41,
+    0
+   ],
+   [
+    42,
+    0
+   ],
+   [
+    43,
+    0
+   ],
+   [
+    44,
+    0
+   ],
+   [
+    45,
+    0
+   ],
+   [
+    46,
+    0
+   ],
+   [
+    47,
+    0
+   ]
+  ],
+  "result_valid": [
+   [
+    60,
+    0
+   ]
+  ],
+  "drive": [
+   [
+    232,
+    0
+   ]
+  ],
+  "level": [
+   [
+    224,
+    0
+   ]
+  ]
+ },
+ "source": {
+  "swd_target.v": "efca33554603a559cac51c99a7412ff8badad24d35b5d1389a4afdb502b8a3af"
+ },
+ "parameters": {},
+ "fixed_inputs": {},
+ "proof": {
+  "proved": true,
+  "seconds": 6.5,
+  "pages": 7,
+  "state_bits": 50,
+  "constant_bits": 0,
+  "ranges": 1
+ },
+ "ticks": [
+  "ui_in[0]"
+ ],
+ "tick_edges": "rise",
+ "virtual_clock_hz": 1000000,
+ "most_hz": 1621621
+}

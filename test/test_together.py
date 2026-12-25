@@ -13,8 +13,9 @@ from cocotb.triggers import Timer
 from cocotb.utils import get_sim_time
 
 from chip import CLOCK_HZ, SHEETS, Chip, Wires, host
-from checkers import i2c, jtag, ps2, spi, uart
-from checkers.models import Eeprom, I2cController, JtagHost, Ps2Device, SpiController, SpiFlash, UartPeer
+from checkers import i2c, jtag, ps2, spi, swd, uart, usb
+from checkers.models import Eeprom, I2cController, JtagHost, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice, UsbHost
+from cores.bench.usb_packets import UsbPackets
 from origami.place import place, where
 
 PROGRAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'programs')
@@ -137,8 +138,56 @@ class JtagTarget:
         return jtag.check(trace, 4, idcode=0x10A11001, idcode_instruction=self.IDCODE)
 
 
+class SwdTarget:
+    """A debugger at 1 MHz connects, switches the port on, and then exchanges a byte with our host in every read and write."""
+    name, wires = 'SWD, chip as target', {'swclk': 'ui_in[0]', 'swdio': 'uio[0]'}
+    DPIDR, VALID = 0x0BC1_1001, 0x8000_0000                                     # see cores/own/README.md
+    out, back = [0x96, 0x00, 0xFF, 0x01, 0x5A, 0xC3, 0x80, 0x7E], [0x3C, 0x80, 0x01, 0xFF, 0x00, 0xA5, 0x18, 0x66]
+
+    def __init__(self): self.model = SwdHost(1e6)
+    def begin(self):
+        m = self.model
+        m.connect(); m.read(False, 0); m.write(False, 4, 0x5000_0000); m.read(False, 4); m.write(False, 8, 0)
+        for b in self.back: m.read(True, 0); m.write(True, 0, 0xDEAD_BE00 | b)
+        m.read(False, 12)                                                       # every read brings the result of the one before, this one the last
+    def done(self): return len(self.model.results) == 21
+    def check(self, trace, got):
+        r = self.model.results
+        assert all(ack == swd.OK for ack, _ in r) and r[0][1] == self.DPIDR and r[2][1] == 0xF000_0000, r
+        assert got == self.back and [d for _, d in r[6:21:2]] == [self.VALID | b for b in self.out], (got, r)
+        return swd.check(trace, protocol=1)
+
+
+class UsbListener:
+    """A USB host and a low-speed device talk to each other: reset, descriptors, address, configuration, and one report of a mouse. The chip
+    only listens. Our host must get every packet that is on the wires, in order, with the same content."""
+    name, wires = 'USB, chip listens', {'dm': 'ui_in[0]', 'dp': 'ui_in[1]'}
+    out, back, low = [], [], ('dp',)
+    DEVICE = bytes([18, 1, 0x10, 1, 0, 0, 0, 8, 0x34, 0x12, 0x78, 0x56, 0, 1, 0, 0, 0, 1])
+    TREE = bytes([9, 2, 34, 0, 1, 1, 0, 0xA0, 50, 9, 4, 0, 0, 1, 3, 1, 2, 0, 9, 0x21, 0x11, 1, 0, 1, 0x22, 52, 0, 7, 5, 0x81, 3, 8, 0, 10])
+
+    def __init__(self):
+        self.model = UsbHost(debounce_ns=20e3, reset_ns=100e3, recovery_ns=20e3, address_ns=20e3)
+        self.device = UsbDevice({(1, 0): self.DEVICE, (2, 0): self.TREE}, busy=1, speed_error=0.01)
+        self.models = [self.model, self.device]
+
+    def begin(self):
+        self.device.reports[1].append(b'\x01\xFF\x00\x7F')
+        self.model.enumerate(0x7F); self.model.read(1, tries=3, every_ns=20e3)
+    def done(self): return self.model.idle
+    def check(self, trace, got):
+        r, heard = usb.check(trace, reset_ns=100e3), UsbPackets()
+        packets = [p for p in map(heard.take, got) if p]
+        assert [x.status for x in self.model.results] == ['ok', 'ok'], self.model.results
+        assert all(p.good for p in packets), packets
+        assert [(p.name, p.address, p.endpoint, p.data) for p in packets] == [(p.name, p.address, p.endpoint, p.data) for p in r.packets]
+        assert len(packets) > 60, len(packets)
+        return r
+
+
 JOBS = {'uart_alexforencich': Uart, 'i2c_slave_alexforencich': I2cTarget, 'spi_master_nandland': SpiMaster, 'ps2_controller_jku': Keyboard,
         'i2c_controller': OwnI2cController, 'i2c_controller_FAST0': lambda: OwnI2cController('standard'), 'jtag_target': JtagTarget,
+        'swd_target': SwdTarget, 'usb_receiver': UsbListener,
         'spi_target': SpiTarget, **{f'spi_target_MODE{m}': lambda m=m: SpiTarget(m) for m in (1, 2, 3)}}
 
 
@@ -166,9 +215,11 @@ async def together(dut, chosen):
     dut._log.info(f'{names}: pins {pins}')
     for p in pins.values():
         if p.startswith('ui') and not p.startswith('uio'): c.pin(int(p[2:]), 1)                 # every line is at rest before the chip wakes up
+    low = {w for x, _, _ in jobs for w in getattr(x, 'low', ())}
+    for w in low: c.pin(int(pins[w][2:]), 0)
     await c.reset()
     for _, j, sheets in jobs: await c.send_all(host.load_program(j, sheets))
-    wires = Wires(c, pins, *(x.model for x, _, _ in jobs))
+    wires = Wires(c, pins, *(m for x, _, _ in jobs for m in getattr(x, 'models', [x.model])), low=low)
     cocotb.start_soon(wires.run())
     for _, j, sheets in jobs: await c.send_all(host.start(j, sheets[0], CLOCK_HZ))
     await Timer(250, 'us')
@@ -179,7 +230,9 @@ async def together(dut, chosen):
     for (inn, _), t in zip(links, todo):                                                       # what a target answers has to be there first
         if t: await c.transfer(host.send(inn, t[:4])); del t[:4]
     for x, _, _ in jobs: x.begin()
-    while not all(len(g) >= len(x.back) and x.done() for (x, _, _), g in zip(jobs, got)):
+
+    async def serve():
+        """Looks at every link once."""
         for (x, _, _), (inn, out), t, g in zip(jobs, links, todo, got):
             r = await c.transfer(host.receive(out, 0)); have = r[1] & 7
             if out != inn: r = await c.transfer(host.receive(inn, 0))
@@ -187,8 +240,13 @@ async def together(dut, chosen):
             if getattr(x, 'answers', False): room = min(room, 4 - (len(x.out) - len(t) - len(g)))      # room for every answer
             if have: g += (await c.transfer(host.receive(out, have)))[2:]
             if t and room > 0: await c.transfer(host.send(inn, t[:room])); del t[:room]
+
+    while not all(len(g) >= len(x.back) and x.done() for (x, _, _), g in zip(jobs, got)):
+        await serve()
         assert get_sim_time('us') - begin < 8000, (got, [getattr(x.model, 'results', None) for x, _, _ in jobs])
+    await serve()
     await Timer(200, 'us')
+    await serve()                                                                               # and nothing more than expected may come
     wires.trace.end = get_sim_time('ns')
     r = await c.transfer(host.cmd(0, 0))
     assert r[0] >> 4 == 0, 'a pass was still running at a tick'

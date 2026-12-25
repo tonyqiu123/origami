@@ -212,6 +212,17 @@ def test_a_node_must_not_acknowledge():
     assert check(with_node(bus(frame()), SENT + "1 0" + "1" * 20), RATE, node="tx").rules == {"can.node_ack"}
 
 
+def test_a_dominant_last_bit_is_an_error_for_the_sender_only():
+    """5 and 7.1. The bit before it is one for both."""
+    for end, receiver, sender in (("1111110", set(), {"can.node_flag"}), ("111110", {"can.node_flag"}, {"can.node_flag"})):
+        trace = bus(frame(tail="1 0 1" + end, gap=0), FLAG, "111")
+        ack = "1" * (len(SENT) + 1) + "0" + "1" * 30
+        assert check(with_node(trace, ack), RATE, node="tx").rules == {"can.end"} | receiver
+        assert check(with_node(trace, SENT + "1" * 30), RATE, node="tx").rules == {"can.end"} | sender
+        flag = SENT + "111" + end[:-1] + "1" + "000000" + "1" * 20
+        assert check(with_node(trace, flag), RATE, node="tx").rules == {"can.end"}
+
+
 # models
 
 WIRE = dict(tx="can", rx="can")

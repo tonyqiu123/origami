@@ -1,5 +1,6 @@
 """Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove] [--no-abc] [--publish]
                                                  python programs/build.py --published [NAME ...]
+                                                 python programs/build.py --keep NAME ...
 
 Reads cores/pool.json (open cores) and cores/own.json (ours) for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
@@ -9,6 +10,7 @@ A core of ours can have variants, parameter sets. NAME is the first of them, and
 With --published nothing is compiled: the files programs/NAME.json themselves are proved again, and once more with the pins moved as in
 together.json. So a change in the compiler cannot change or
 break a published program.
+--keep publishes what is in programs/build already, for example a program that GitHub compiled. Run --published on it afterwards.
 """
 import json
 import os
@@ -35,8 +37,10 @@ def cores():
 
 
 def options(core, settings):
-    """How to compile it. A core that answers a bus clock must show its pins in the same pass."""
-    return {**settings, **({'after': True} if core.get('same_pass') else {})}
+    """How to compile it. A core that answers a bus clock must show its pins in the same pass, and always in the same word if the chip counts on
+    the time that this takes."""
+    after = {'after': True, 'level': core.get('lock_on', {}).get('to') == 'output'} if core.get('same_pass') else {}
+    return {**settings, **after}
 
 
 def sources(core):
@@ -68,10 +72,24 @@ def published(names, pool):
     return '\n'.join(['| Published program | Words a pass | Words in all | Allowed | Proof of the file |', '|---|---|---|---|---|'] + rows), failed
 
 
+def keep(n, core, j):
+    """Writes programs/NAME.json, with the origin and the licence of the core."""
+    sys.path.insert(0, os.path.join(ROOT, 'cores'))
+    import fetch
+    ours = core.get('ours')
+    text = open(os.path.join(ROOT, 'LICENSE') if ours else os.path.join(fetch.repo_dir(core), core['licence_file']), encoding='utf-8').read()
+    about = {'made_from': 'our own core cores/' + core['shell'] if ours else f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
+    json.dump({**about, **j}, open(os.path.join(HERE, n + '.json'), 'w'), indent=1)
+
+
 def main():
     settings = json.load(open(os.path.join(HERE, 'settings.json')))
     pool = cores()
+    if {a for a in sys.argv[1:] if a.startswith('-')} - {'--no-prove', '--no-abc', '--publish', '--published', '--keep'}: print(__doc__); sys.exit(2)
     names = [a for a in sys.argv[1:] if not a.startswith('-')]
+    if '--keep' in sys.argv:
+        for n in names: keep(n, pool[n], json.load(open(os.path.join(HERE, 'build', n + '.json'))))
+        return
     if '--published' in sys.argv:
         table, failed = published(names, pool)
         print(table)
@@ -92,13 +110,7 @@ def main():
         j.update({k: core[k] for k in ('ticks', 'tick_edges', 'lock_on') if k in core})
         j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
         json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
-        if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:
-            sys.path.insert(0, os.path.join(ROOT, 'cores'))
-            import fetch
-            ours = core.get('ours')
-            text = open(os.path.join(ROOT, 'LICENSE') if ours else os.path.join(fetch.repo_dir(core), core['licence_file']), encoding='utf-8').read()
-            about = {'made_from': 'our own core cores/' + core['shell'] if ours else f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
-            json.dump({**about, **j}, open(os.path.join(HERE, n + '.json'), 'w'), indent=1)
+        if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE: keep(n, core, j)
         fits = 'unknown' if not need else 'yes' if need * r.n <= CLOCK_HZ else 'NO'
         rows.append(f'| {n} | {r.n} | {total(r)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')
     table = '\n'.join(['| Program | Words a pass | Words in all | Flip-flops | Clock needed, Hz | Most at 60 MHz, Hz | Fits | Proof |', '|---|---|---|---|---|---|---|---|'] + rows)

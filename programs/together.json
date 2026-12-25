@@ -4,6 +4,10 @@
   {"program": "i2c_slave_alexforencich", "pins": {}}
  ],
  [
+  {"program": "uart_alexforencich", "pins": {}},
+  {"program": "usb_receiver", "pins": {"ui_in[0]": "ui_in[1]", "ui_in[1]": "ui_in[2]"}}
+ ],
+ [
   {"program": "jtag_target", "pins": {"ui_in[0]": "ui_in[1]", "ui_in[1]": "ui_in[2]", "ui_in[2]": "ui_in[3]"}},
   {"program": "spi_target", "pins": {"ui_in[0]": "uio[2]", "ui_in[1]": "uio[3]", "ui_in[2]": "uio[4]", "uio[0]": "uio[1]"}}
  ],
@@ -16,6 +20,11 @@
   {"program": "uart_alexforencich", "pins": {}},
   {"program": "i2c_controller", "pins": {}},
   {"program": "spi_master_nandland", "pins": {"uo_out[0]": "uo_out[1]", "uo_out[1]": "uo_out[2]", "uio[0]": "uio[2]", "ui_in[0]": "ui_in[1]"}}
+ ],
+ [
+  {"program": "uart_alexforencich", "pins": {}},
+  {"program": "swd_target", "pins": {"ui_in[0]": "ui_in[1]"}},
+  {"program": "usb_receiver", "pins": {"ui_in[0]": "ui_in[2]", "ui_in[1]": "ui_in[3]"}}
  ],
  [
   {"program": "uart_alexforencich", "pins": {}},

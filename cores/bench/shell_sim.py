@@ -1072,8 +1072,8 @@ async def listen(dut, trace, start=0.0, ready=lambda now: 1):
     """Play the levels of `trace` on the pins from `start` on. The levels change when they change on the bus, whatever the clock does.
     In the ordinary simulator clk is the recovered clock. On the chip (LINK) the sheet recovers its clock by itself, and clk only moves the
     bytes of the link: there it is a free clock. `ready` gives out_ready for each clock from the time in ns.
-    Returns ([(clock number, byte)], [uo_out[0] just before each clock], times of the clocks). The bytes are those of each clock with
-    out_valid, on the chip those that the host took."""
+    Returns ([(clock number, byte)], times of the clocks). The bytes are those of each clock with out_valid, on the chip those that the
+    host took. A receiver only listens, so all its other outputs are 0 at each clock."""
     if LINK:
         clocks, high = [start + (n + 0.4) * FREE_NS for n in range(int((trace.end - start) / FREE_NS))], FREE_NS / 2
     else:
@@ -1082,7 +1082,7 @@ async def listen(dut, trace, start=0.0, ready=lambda now: 1):
     level = {name: trace.wave(name).at(start) for name in place}
     events = heapq.merge(((t, 0, 1) for t in clocks), ((t + high, 1, 0) for t in clocks),
                          ((c.time, 2, c) for c in trace.changes if c.time > start), [(trace.end, 3, None)], key=lambda e: e[:2])
-    got, busy, count, now = [], [], 0, 0            # now in ps from `start`
+    got, count, now = [], 0, 0          # now in ps from `start`
 
     def pins():
         dut.ui_in.value = sum(level[name] << bit for name, bit in place.items())
@@ -1105,9 +1105,9 @@ async def listen(dut, trace, start=0.0, ready=lambda now: 1):
             await Timer(due - now, "ps")
             now = due
         if what == 0:
-            valid, active = str(dut.out_valid.value), str(dut.uo_out.value[0])
-            assert valid in "01" and active in "01", f"no known value at clock {count}: out_valid {valid}, uo_out[0] {active}"
-            busy.append(int(active))
+            valid, pins_out, enables = str(dut.out_valid.value), str(dut.uo_out.value), str(dut.uio_oe.value)
+            assert valid in "01", f"no known value at clock {count}: out_valid {valid}"
+            assert set(pins_out + enables) == {"0"}, f"a receiver drives a pin at {when:.0f} ns: uo_out {pins_out}, uio_oe {enables}"
             if valid == "1" and (accept or not LINK):
                 got.append((count, int(dut.out_data.value)))
             dut.clk.value = 1
@@ -1121,16 +1121,16 @@ async def listen(dut, trace, start=0.0, ready=lambda now: 1):
         elif what == 2:
             level[value.signal] = value.value
             pins()
-    return got, busy, clocks
+    return got, clocks
 
 
 def words(bits):
     return "broken" if bits is None else "".join(map(str, bits)) or "none"
 
 
-def judge_packets(name, bus, got, busy, clocks):
-    """Compare what the shell gave with what was on the bus. A failure names the packet, its time and its levels. On the chip the order and
-    the content count, and uo_out[0] has one and a half bits more time at both ends."""
+def judge_packets(name, bus, got, clocks):
+    """Compare what the shell gave with what was on the bus. A failure names the packet, its time and its levels. On the chip only the order
+    and the content count."""
     found, rest = usb_traffic.unpack(got)
     host = UsbPackets()
     packets = [packet for packet in map(host.take, (byte for _, byte in got)) if packet]
@@ -1150,17 +1150,6 @@ def judge_packets(name, bus, got, busy, clocks):
         assert not sent.ok or packet[:4] == usb_traffic.fields(sent.bits)[:4], fail(f"for the host it is {packet}")
     assert len(found) == len(bus.sent), f"{name}: {len(found) - len(bus.sent)} packets that nobody sent, the first ends at {clocks[found[len(bus.sent)][0]]:.0f} ns"
     assert not rest, f"{name}: {rest} bytes without an end"
-    # uo_out[0]: 1 from two bits behind SYNC to SE0, 0 from one bit behind SE0 to the next packet. In between it may take its time.
-    slack = 1.5 * usb.BIT if LINK else 0.0
-    spans = iter([(s.pid + 2 * usb.BIT + slack, s.se0, s.end + usb.BIT + slack, s) for s in bus.sent])
-    span, idle = next(spans), 0.0
-    for at, active in zip(clocks, busy):
-        while span and at > span[2]:
-            idle, span = span[2], next(spans, None)
-        if span and span[0] < at <= span[1]:
-            assert active, f"{name}: uo_out[0] is 0 at {at:.0f} ns, in {span[3].what}"
-        if at > idle and (not span or at < span[3].start):
-            assert not active, f"{name}: uo_out[0] is 1 at {at:.0f} ns, between packets"
 
 
 def at_times(times):
@@ -1180,25 +1169,30 @@ async def host_deadline(dut):
     """On the chip: how late may a host take its bytes? Returns (us that a byte may wait, us between two bytes of a host that takes one
     byte at a time from a long transfer)."""
     bus = usb_traffic.fast_bytes()
-    got, busy, clocks = await listen(dut, bus.trace)
-    judge_packets("five bytes in a short time", bus, got, busy, clocks)
+    got, clocks = await listen(dut, bus.trace)
+    judge_packets("five bytes in a short time", bus, got, clocks)
     came, data = [clocks[n] for n, _ in got], [byte for _, byte in got]
     wait = min(later - time for time, later in zip(came, came[LINK:]))          # then the link is full and one more byte comes
     for late, good in ((wait - 300, True), (wait + 300, False)):
-        slow, _, _ = await listen(dut, bus.trace, ready=at_times(time + late for time in came))
+        slow, _ = await listen(dut, bus.trace, ready=at_times(time + late for time in came))
         assert ([byte for _, byte in slow] == data) == good, \
             f"a host that takes each byte {late / 1000:.2f} us after it came {'loses some' if good else 'loses none, so the link is longer than it should be'}"
 
     bus = usb_traffic.long_transfer()
-    got, busy, clocks = await listen(dut, bus.trace)
-    judge_packets("long transfer", bus, got, busy, clocks)
+    got, clocks = await listen(dut, bus.trace)
+    judge_packets("long transfer", bus, got, clocks)
     fine, lost = 2.0, 20.0
     while lost - fine > 0.1:
         every = (fine + lost) / 2
-        slow, _, _ = await listen(dut, bus.trace, ready=at_times(n * every * 1000 for n in range(int(bus.trace.end / every / 1000))))
+        slow, _ = await listen(dut, bus.trace, ready=at_times(n * every * 1000 for n in range(int(bus.trace.end / every / 1000))))
         whole = [byte for _, byte in slow] == [byte for _, byte in got]
         fine, lost = (every, lost) if whole else (fine, every)
     return wait / 1000, fine
+
+
+def fourth_after(got):
+    """The fewest clocks between a byte and the fourth one after it. A link of four bytes gives the host that time."""
+    return min((later - clock for (clock, _), (later, _) in zip(got, got[4:])), default=1000)
 
 
 async def test_usb_receiver(dut):
@@ -1208,16 +1202,16 @@ async def test_usb_receiver(dut):
     for name, make in {**usb_traffic.GOOD, **usb_traffic.BAD}.items():
         bus = make()
         bus.hold("J", 20 * usb.BIT)
-        got, busy, clocks = await listen(dut, bus.trace)
-        dut._log.info(f"result: {name}, {len(bus.sent)} packets, {len(got)} bytes, {len(clocks)} clocks")
-        judge_packets(name, bus, got, busy, clocks)
+        got, clocks = await listen(dut, bus.trace)
+        dut._log.info(f"result: {name}, {len(bus.sent)} packets, {len(got)} bytes, {len(clocks)} clocks, {fourth_after(got)} between a byte and the fourth one after it")
+        judge_packets(name, bus, got, clocks)
         if name in usb_traffic.GOOD and not LINK:       # the core never waits: one clock with out_valid for each byte, whatever out_ready is
             for text, ready in (("at 0", lambda now: 0), ("at random", lambda now: chance.randrange(2))):
-                offered, _, _ = await listen(dut, bus.trace, ready=ready)
+                offered, _ = await listen(dut, bus.trace, ready=ready)
                 n = next((n for n, (a, b) in enumerate(zip(got, offered)) if a != b), min(len(got), len(offered)))
                 assert offered == got, f"{name}: with out_ready {text} the bytes from number {n} on, as (clock, byte), are not the same: " \
                     f"it gave {offered[n:n + 4]}, need {got[n:n + 4]}"
-        shortest = min([shortest, *(later - clock for (clock, _), (later, _) in zip(got, got[4:]))])
+        shortest = min(shortest, fourth_after(got))
         count, clocks_run = count + len(bus.sent), clocks_run + len(clocks)
         if LINK:
             dut._log.info(f"progress: {name} is right")
@@ -1226,7 +1220,7 @@ async def test_usb_receiver(dut):
     bus.hold("J", 20 * usb.BIT)
     first, second = bus.sent
     for n in range(int((first.end - first.start) / usb.BIT)):       # switched on in each bit of a packet: the next one is right
-        got, _, _ = await listen(dut, bus.trace, first.start + (n + 0.3) * usb.BIT)
+        got, _ = await listen(dut, bus.trace, first.start + (n + 0.3) * usb.BIT)
         found, rest = usb_traffic.unpack(got)
         assert found and found[-1][1] == second.bits and not rest, \
             f"switched on {n} bits behind the start of a packet: the next one gave {words(found[-1][1]) if found else 'nothing'}"
@@ -1234,7 +1228,11 @@ async def test_usb_receiver(dut):
         wait, every = await host_deadline(dut)
         dut._log.info(f"measured {count} packets right, a byte may wait {wait:.1f} us for the host, one byte every {every:.1f} us is enough")
         return
-    dut._log.info(f"measured {count} packets right in {clocks_run} clocks, a byte and the fourth one after it are {shortest} clocks apart or more")
+    bus = usb_traffic.fast_bytes()
+    got, clocks = await listen(dut, bus.trace)
+    judge_packets("five bytes in a short time", bus, got, clocks)
+    dut._log.info(f"measured {count} packets right in {clocks_run} clocks, a byte and the fourth one after it are {shortest} clocks apart or more, "
+                  f"{fourth_after(got)} in the trace for the deadline of the host")
 
 
 TESTS = {

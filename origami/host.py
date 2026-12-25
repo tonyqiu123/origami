@@ -99,13 +99,15 @@ def commit_words(j):
 
 
 def lock_settings(clock_hz, virtual_hz, j):
-    """(watched pins, mode bits, lock_at) for a virtual clock that restarts at edges of a pin. j['lock_on']: {'pin': 'ui_in[0]', 'edges': 'rise' or
-    'both', 'after': the part of a virtual clock from an edge to the next tick}. A tick samples the pins lock_at + 1 clocks after the edge.
+    """(watched pins, mode bits, lock_at) for a virtual clock that restarts at edges of a pin. j['lock_on']: {'pin': 'ui_in[0]', 'edges': 'rise', 'fall'
+    or 'both', 'after': the part of a virtual clock from an edge to the next tick}. A tick samples the pins lock_at + 1 clocks after the edge.
     With 'to': 'output' the time counts from the edge at the pin to the change that the tick makes at the pins. The way in takes 2 or 3 clocks, and
     word k of a pass shows its pins 3 + k clocks after the tick. That is taken off."""
     lock = j['lock_on']
     way = 5 + max(commit_words(j)) if lock.get('to') == 'output' else 0
-    return watch([lock['pin']]), RISE | FALL * (lock['edges'] == 'both'), round(clock_hz / virtual_hz * lock['after']) - 1 - way
+    at = round(clock_hz / virtual_hz * lock['after']) - 1 - way
+    if not 0 <= at < 256: raise ValueError(f'{at + 1} clocks from an edge to the next pass, and the chip can count 1 to 256')
+    return watch([lock['pin']]), {'rise': RISE, 'fall': FALL, 'both': RISE | FALL}[lock['edges']], at
 
 
 def locked(sheet, clock_hz, j):

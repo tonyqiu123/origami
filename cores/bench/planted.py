@@ -56,12 +56,13 @@ end"""
 USB_PINS = """
 reg [14:0] se0s = 0;
 reg [7:0] since = 255;
-reg lone = 0;                   // this SE0 has no packet before it
+reg k = 0, lone = 0;            // k: there was a K since the last SE0. lone: this SE0 has none before it, so it ends no packet
 wire se0 = ui_in[1:0] == 0;
 always @(posedge clk) begin
     se0s <= !se0 ? 0 : se0s == 32767 ? 32767 : se0s + 1;
     since <= se0 ? 0 : since == 255 ? 255 : since + 1;
-    if (se0 && se0s == 0) lone <= !o_uo_out[0];
+    k <= !se0 && (k || ui_in[1]);
+    if (se0 && se0s == 0) lone <= !k;
 end"""
 
 
@@ -254,6 +255,9 @@ always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_i
         "puts a byte out twice if a stuffed bit follows": (0, r"every kind of packet: packet 4, .* bits [01]{31}, need [01]{24}\.", reference(7)),
         # The first packet whose bits are a multiple of seven is number 14, with 56.
         "loses the last byte at SE0": (0, r"every kind of packet: packet 14, .* bits [01]{49}, need [01]{56}\.", reference(8)),
+        "loses the last byte if a stuffed bit and SE0 follow": (0, r"a full byte before SE0: packet 2, .* bits [01]{49}, need [01]{56}\.", reference(10)),
+        # Three clocks after a first SE0 are one too many only if that SE0 was the last and the gap is the shortest.
+        "is busy for three clocks if a full byte comes before SE0": (0, r"short and long SE0: packet 8, ACK, its end came only at", reference(11)),
         "no mark for seven 1s": (0, r"seven 1s in a row: packet 0, .* bits [01]+, need broken", reference(9)),
         # Six bits without an edge of D- and a sender 1.5 % off need the clock to start anew inside a packet too.
         "on a sheet, locks only when a packet begins": (0, r"(every kind of packet|random traffic): packet \d+", sheet(locks="quiet > 290")),
@@ -309,7 +313,7 @@ end""", "c_ui_in": "blind != 0 ? 5'd1 : ui_in"}),
 reg [7:0] k = 0;
 always @(posedge clk) k <= !ui_in[1] ? 0 : k == 255 ? 255 : k + 1;""",
                                         "out_valid": "o_out_valid || k == 200", "out_data": "k == 200 ? 8'hC0 : o_out_data"}),
-        "keeps a byte until the host takes it": (0, r"with out_ready at 0 the bytes from number 1 on.* it gave \[\(46, 45\), \(47, 45\)", {"extra": """
+        "keeps a byte until the host takes it": (0, r"with out_ready at 0 the bytes from number 1 on.* it gave \[\(\d+, 45\), \(\d+, 45\)", {"extra": """
 reg waits = 0;
 reg [7:0] kept = 0;
 always @(posedge clk) begin
@@ -318,10 +322,8 @@ always @(posedge clk) begin
 end""", "out_valid": "o_out_valid || waits", "out_data": "o_out_valid ? o_out_data : kept"}),
         "offers a byte only to a host that is ready": (0, r"every kind of packet: with out_ready at 0 .* gave \[\]",
                                                         {"out_valid": "o_out_valid && out_ready"}),
-        "does not show that a packet runs": (0, r"every kind of packet: uo_out\[0\] is 0 at", {"uo_out": "0"}),
-        "shows a packet for four clocks too long": (0, r"every kind of packet: uo_out\[0\] is 1 at", {
-            "extra": "reg [3:0] on = 0; always @(posedge clk) on <= rst ? 0 : {on[2:0], o_uo_out[0]};",
-            "uo_out": "{5'd0, o_uo_out[0] || on != 0}"}),
+        "drives an output": (0, r"a receiver drives a pin at \d+ ns: uo_out 000001", {"uo_out": "{5'd0, ui_in[1]}"}),
+        "drives a line of the bus": (0, r"a receiver drives a pin at \d+ ns: .* uio_oe 00000001", {"uio_oe": "{7'd0, ui_in[1]}"}),
     },
 }
 
