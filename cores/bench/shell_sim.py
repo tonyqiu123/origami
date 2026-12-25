@@ -14,11 +14,15 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import fetch                                                        # noqa: E402
 from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2812       # noqa: E402
-from checkers.models import (CanNode, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter, JtagHost,      # noqa: E402
+from checkers.models import (CanNode, ClockStretcher, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter, JtagHost,      # noqa: E402
                              OneWireThermometer, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice, Ws2812Chain)
 from checkers.trace import Trace, bits_lsb, from_lsb, from_msb      # noqa: E402
 
-CORE = next(c for c in fetch.load_all() if c["name"] == os.environ["CORE"])
+CORE = dict(next(c for c in fetch.load_all() if c["name"] == os.environ["CORE"]))
+VARIANT = int(os.environ.get("VARIANT", "0"))
+PARAMETERS = CORE["variants"][VARIANT] if "variants" in CORE else {}        # run.py builds the core with these
+if "variant_hz" in CORE:
+    CORE["virtual_clock_hz"] = CORE["variant_hz"][VARIANT]
 STEPS = 8       # the models are called this many times in each virtual clock
 
 
@@ -41,6 +45,8 @@ class Bench:
         self.level.update(controls or {})
         self.time = 0               # ps
         self.to_send, self.got = [], []
+        self.accept = True          # out_ready. False is a host that does not take its bytes
+        self.outputs = []           # (ns, uio pin, 0, 1 or None): what the shell itself drives, each time that changes
         self.trace = Trace()
         self.seen = {}
         self.unknown = set()        # outputs that were seen without a value after reset
@@ -72,7 +78,11 @@ class Bench:
     def _settle(self):
         """Step the models and work out every wire. An undriven wire keeps what `controls` gave, or rests."""
         now = self.time / 1000
-        drives = [self._outputs()] + [m.step(now, self.level) for m in self.models]
+        own = self._outputs()
+        for name, value in own.items():
+            if self.pins[name][0] == "uio" and next((v for _, n, v in reversed(self.outputs) if n == name), "none yet") != value:
+                self.outputs.append((now, name, value))
+        drives = [own] + [m.step(now, self.level) for m in self.models]
         level = dict(self.level)
         for name in self.pins:
             values = {d[name] for d in drives if d.get(name) is not None}
@@ -116,6 +126,7 @@ class Bench:
     def _offer(self):
         self.dut.in_valid.value = int(bool(self.to_send))
         self.dut.in_data.value = self.to_send[0] if self.to_send else 0
+        self.dut.out_ready.value = int(self.accept)
 
     async def _follow_pin(self, count):
         """The clock of the shell is a pin that a model drives. `count` periods of its rate, also while it stands still."""
@@ -290,6 +301,230 @@ async def test_i2c_controller(dut, speed, read):
         assert bench.got == [0x5A, 0x81, 0x00, 0xFF]
     else:
         assert [m.data for m in report.messages] == [[3], [1], [2], [0]], report.messages
+
+
+# Commands of own/i2c_controller.v, from the comment at its top
+START, READ, STOP, LAST = 1, 2, 4, 8
+NOBODY, REFUSED = 0x42, 0xEE
+
+
+class RefusingEeprom(Eeprom):
+    """Does not acknowledge the data byte REFUSED. A target may do that, UM10204 3.1.6."""
+    def _accept(self, value):
+        return (self._state == "address" or value != REFUSED) and super()._accept(value)
+
+
+def i2c_write(address, data, end=STOP):
+    """(command, byte to write) for the address and each byte. `end` goes with the last one, 0 leaves the message open."""
+    out = [(START, address << 1), *((0, value) for value in data)]
+    return [*out[:-1], (out[-1][0] | end, out[-1][1])]
+
+
+def i2c_read(address, count, end=STOP):
+    return [(START, address << 1 | 1), *[(READ, None)] * (count - 1), (READ | LAST | end, None)]
+
+
+def i2c_script(first):
+    """[(commands, replies, messages on the bus)], a message is (address, read, acknowledged, bytes, ended by a STOP)."""
+    data = [first, 0x00, 0xFF, 0x55]
+    nobody = (NOBODY, False, False, [], True)
+    return [
+        (i2c_write(0x50, [0x20, *data]), [0] * 6, [(0x50, False, True, [0x20, *data], True)]),
+        # a random read of the memory: write the pointer, repeated START, read. The last byte is not acknowledged
+        (i2c_write(0x50, [0x20], 0) + i2c_read(0x50, 4), [0, 0, 0, *data],
+         [(0x50, False, True, [0x20], False), (0x50, True, True, data, True)]),
+        (i2c_read(0x50, 1), [0, 0xA5], [(0x50, True, True, [0xA5], True)]),
+        (i2c_read(0x50, 2, 0) + i2c_write(0x50, [0x24, 0xA5]), [0, 0x01, 0x80, 0, 0, 0],
+         [(0x50, True, True, [0x01, 0x80], False), (0x50, False, True, [0x24, 0xA5], True)]),
+        # nobody there, with a STOP asked for and without
+        (i2c_write(NOBODY, []), [1], [nobody]),
+        (i2c_write(NOBODY, [], 0), [1], [nobody]),
+        ([(START, NOBODY << 1 | 1)], [1], [(NOBODY, True, False, [], True)]),
+        (i2c_write(0x50, [0x30, 0x01, REFUSED], 0), [0, 0, 0, 1], [(0x50, False, True, [0x30, 0x01, REFUSED], True)]),
+    ]
+
+
+async def test_i2c_commands(dut):
+    """The commands and replies are those of the comment in own/i2c_controller.v. The bus is judged by UM10204."""
+    speed = "fast" if PARAMETERS["FAST"] else "standard"
+    limits, clock_ns = i2c.LIMITS[speed], 1e9 / CORE["virtual_clock_hz"]
+    # The slowest data that the mode allows. The model sees SCL and acts on whole steps of the bench, so up to two of them later.
+    rom = RefusingEeprom(write_ns=0, data_ns=limits.vd_dat - 2 * clock_ns / STEPS)
+    rom.memory[0x24:0x27] = b"\xa5\x01\x80"
+    holder = ClockStretcher()
+    bench = Bench(dut, [rom, holder])
+    await bench.reset()
+    await bench.clock(20)
+    expected = []
+
+    async def play(first, apart=0):
+        """All commands at once, or each byte only `apart` clocks after the reply before it."""
+        script = i2c_script(first)
+        commands = [c for part, _, _ in script for c in part]
+        replies = [r for _, part, _ in script for r in part]
+        expected.extend(m for _, _, part in script for m in part)
+        start = len(bench.got)
+        if apart:
+            for n, command in enumerate(commands, 1):
+                for value in command:
+                    bench.to_send += [] if value is None else [value]
+                    await bench.clock(apart)
+                await bench.until(lambda: len(bench.got) >= start + n, 5000)
+        else:
+            bench.to_send = [value for command in commands for value in command if value is not None]
+            await bench.until(lambda: len(bench.got) >= start + len(commands), 5000 * len(commands))
+        await bench.clock(20)
+        dut._log.info(f"result: {bench.got[start:]}, holds {holder.holds[:3]}, {bench.time / 1e6:.0f} us")
+        assert bench.got[start:] == replies, (bench.got[start:], replies)
+        assert list(rom.memory[0x20:0x24]) == [first, 0x00, 0xFF, 0x55]
+
+    await play(0x5A)
+    rises = [t for t, _ in bench.trace.wave("scl").edges(value=1)]
+    periods = sorted(b - a for a, b in zip(rises, rises[1:]))
+    dut._log.info(f"measured SCL at {1e6 / periods[len(periods) // 2]:.1f} kHz")
+    assert periods[len(periods) // 2] <= 1.01e9 / limits.f_scl, "slower than the speed that the core promises"
+    await play(0x81, apart=7)
+
+    # A host that does not take the reply: it waits with the same value, and the next byte does not begin.
+    bench.accept, first = False, len(bench.got)
+    bench.to_send = [value for command in i2c_write(0x50, [0x28, 0x77]) for value in command]
+    rises = len(list(bench.trace.wave("scl").edges(value=1)))
+    offered = []
+    for _ in range(300):
+        await bench.clock()
+        if str(dut.out_valid.value) == "1" or offered:
+            offered.append((str(dut.out_valid.value), str(dut.out_data.value)))
+    assert offered and set(offered) == {("1", "00000000")}, f"the reply does not wait: {sorted(set(offered))}"
+    assert len(list(bench.trace.wave("scl").edges(value=1))) == rises + 9, "the next command did not wait for the reply"
+    bench.accept = True
+    await bench.until(lambda: len(bench.got) >= first + 3, 5000)
+    await bench.clock(20)
+    assert bench.got[first:] == [0, 0, 0] and rom.memory[0x28] == 0x77
+    expected.append((0x50, False, True, [0x28, 0x77], True))
+
+    # Other devices hold SCL low after every fall, from less than the core's own time to two clocks more, then for very long.
+    holder.holds = [(1 + n / STEPS) * clock_ns for n in range(3 * STEPS + 1)]
+    await play(0x3C)
+    holder.holds = [25 * clock_ns]
+    await play(0xC3)
+    holder.holds = []
+    await play(0x01)
+
+    assert not any(value == 1 for _, _, value in bench.outputs), "a line of the bus is driven to 1"
+    report = i2c.check(bench.trace, speed)
+    report_ok(report)
+    seen = [(m.address, m.read, m.ack, m.data, m.stop) for m in report.messages]
+    assert seen == expected, next((n, a, b) for n, (a, b) in enumerate(zip(seen + [None], expected + [None])) if a != b)
+
+
+def check_driven(bench, name, select, late_ns):
+    """The shell drives `name` while `select` is 0 and not otherwise, each at most late_ns after select changes."""
+    wave = bench.trace.wave(select)
+    states = [(time, value is not None) for time, pin, value in bench.outputs if pin == name]
+    changes = [b for a, b in zip(states, states[1:]) if a[1] != b[1]]
+    for time, driven in changes:
+        edge = wave.last_edge(time)
+        assert edge is not None and time - edge <= late_ns and driven == (wave.at(time) == 0), \
+            f"{name} {'driven' if driven else 'released'} at {time:.0f} ns, last change of {select} at {edge} ns"
+    for edge, level in wave.edges(stop=bench.trace.end - late_ns):
+        state = [driven for time, driven in states if time <= edge + late_ns][-1]
+        assert state == (level == 0), f"{name} is {'driven' if state else 'not driven'} {late_ns:.0f} ns after {select} became {level} at {edge:.0f} ns"
+
+
+async def test_spi_four_modes(dut):
+    """A target with a byte link, as in the comment of own/spi_target.v. The shortest lead, trail and idle times are those of the
+    Block Guide, half a clock cycle."""
+    mode, clock_ns = PARAMETERS["MODE"], 1e9 / CORE["virtual_clock_hz"]
+    host = SpiController(mode, 1e6)
+    bench = Bench(dut, [host])
+    await bench.reset()
+    await bench.clock(10)
+    sent = []               # the bytes that must come out on out_*
+    selects = []            # for each result of the host: did it have a select?
+
+    def queue(words, bits=None, select=True, taken=True):
+        host.transfer(words, bits, select)
+        selects.append(select)
+        if select and taken and bits is None:
+            sent.extend(words)
+
+    async def finish():
+        await bench.until(lambda: len(host.results) == len(selects), 100_000)
+        await bench.clock(4)
+
+    async def run(*frames):
+        """Each frame is the words of one select. Returns what came back in each."""
+        for words in frames:
+            queue(words)
+        await finish()
+        return [r.received for r in host.results[-len(frames):]]
+
+    assert await run(BYTES) == [[0] * len(BYTES)], "nothing was offered, so zeros go back"
+
+    back = [0x81, 0x00, 0xFF, 0x7E, 0x01, 0x80, 0x55, 0xAA, 0x3C, 0xC3]
+    bench.to_send = back.copy()
+    await bench.clock(2)
+    got = await run(BYTES[:3], BYTES[3:4], BYTES[4:9])
+    assert got == [back[:3], back[3:4], back[4:9]], got
+    assert bench.to_send == back[9:], "a byte whose first bit was not clocked is used up"
+    queue([])                               # a select without a clock edge
+    queue([0x12, 0x34], select=False)       # a clock for another target
+    await finish()
+    assert bench.to_send == back[9:], "a byte is used up without a clock edge in a select"
+    assert await run([0x99]) == [back[9:]]
+
+    # A select that ends inside a byte: the bits are dropped, and the next select starts with a whole byte.
+    for bits in range(1, 8):
+        bench.to_send = [0xF0 | bits, 0x20 | bits]
+        await bench.clock(2)
+        queue([0xFF], bits)
+        got = await run([0xA0 | bits])
+        assert got == [[0x20 | bits]], f"after a select of {bits} bits: {got}"
+
+    # One byte, offered later and later during a select of two bytes. It goes back whole, once, in this select or the next.
+    for late in range(56):
+        value = late * 37 % 255 + 1
+        queue([0x11, 0x22])
+        await bench.clock(late)
+        offered = bench.time / 1000
+        bench.to_send = [value]
+        await finish()
+        now = host.results[-1]
+        after = (await run([0x33, 0x44]))[0]
+        assert [b for b in now.received + after if b] == [value], \
+            f"offered {offered - now.time:.0f} ns after select fell: {value:#x} came back as {now.received} and {after}"
+        if offered < now.time + 15 * host.half - 2 * clock_ns:
+            assert value in now.received, f"offered {offered - now.time:.0f} ns after select fell, only sent in the next select"
+        assert not bench.to_send
+
+    for rate in (130e3, 330e3):
+        host.half = 5e8 / rate
+        bench.to_send = back.copy()
+        await bench.clock(2)
+        assert await run(BYTES[:4], BYTES[4:10]) == [back[:4], back[4:]]
+    host.half = 500.0
+
+    assert bench.got == sent, (bench.got, sent)
+    # A host that does not take its bytes: each is offered for one clock and is lost.
+    bench.accept, valid = False, 0
+    queue([0x01, 0x02, 0x03], taken=False)
+    for _ in range(round(30e3 / clock_ns)):         # 24 bits of 1 us, and some more
+        await bench.clock()
+        valid += str(dut.out_valid.value) == "1"
+    assert len(host.results) == len(selects)
+    bench.accept = True
+    await run([0x04])
+    assert valid == 3, f"out_valid was 1 for {valid} clocks, for 3 bytes"
+    assert bench.got == sent, "a byte that was not taken came later"
+
+    report = spi.check(bench.trace, mode, shared_bus=True)
+    cut = [v for v in report.violations if v.rule == "spi.word"]
+    assert len(cut) == 7, "the seven selects that end inside a byte"
+    report.violations = [v for v in report.violations if v not in cut]
+    report_ok(report)
+    assert [t.miso for t in report.transfers] == [r.received for r, select in zip(host.results, selects) if select]
+    check_driven(bench, "miso", "cs_n", clock_ns * (1 + 1 / STEPS) + 1)
+    dut._log.info(f"measured {len(report.transfers)} selects in mode {mode}, SCK up to {report.clock_hz / 1e6:.2f} MHz")
 
 
 def around(trace, time, before, after):
@@ -505,6 +740,8 @@ TESTS = {
     "sockit_owm_freecores": lambda dut: test_onewire_master(dut),
     "swdcap_disdi": lambda dut: test_swd_gateway(dut, 0x0BA1_1AAB, 0x7472_6976, 0x4344_5753),
     "usb_hid_host_min_nand2mario": lambda dut: test_usb_host(dut),
+    "i2c_controller": lambda dut: test_i2c_commands(dut),
+    "spi_target": lambda dut: test_spi_four_modes(dut),
     "i2c_slave_alexforencich": lambda dut: test_i2c_target(dut, "standard"),
     "i2c_master_alexforencich": lambda dut: test_i2c_controller(dut, "standard", int(os.environ.get("READ", "0"))),
 }

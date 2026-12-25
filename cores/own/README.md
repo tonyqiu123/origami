@@ -20,13 +20,19 @@ instruction register has 4 bits and reads 0001 when captured. All registers shif
 
 **swd_target**: a serial wire debug port, protocol version 1 (ARM IHI 0031), without multidrop. `clk` samples the bus as above. Pins: swclk =
 `ui_in[0]`, swdio = `uio[0]`, which needs a pull-up. After a line reset (at least 50 clocks with SWDIO at 1, then at least 2 at 0) it answers
-requests with good parity and stop bits. It always answers OK, never WAIT or FAULT. It does not answer a request with a wrong parity, stop or
-park bit, and then waits for a line reset. One clock of turnaround. A write whose data has a wrong parity bit has no effect.
+requests with good parity and stop bits. It does not answer a request with a wrong parity, stop or park bit, and then waits for a line reset.
+One clock of turnaround. It never answers WAIT. A write whose data has a wrong parity bit has no effect except that WDATAERR becomes 1. While
+WDATAERR is 1, every request except a read of DPIDR or CTRL/STAT and a write of ABORT gets the answer FAULT, without a data phase, and has no
+effect.
 
 | Register | Read | Write |
 |---|---|---|
-| DP 0x0 | DPIDR, parameter `DPIDR`, default 0x0BC11001 | ABORT, ignored |
-| DP 0x4 CTRL/STAT | bits 30 and 28 as written, bits 31 and 29 equal to them, all others 0 | bits 30 and 28 are kept |
-| DP 0x8 | the same as RDBUFF | SELECT, ignored |
+| DP 0x0 | DPIDR, parameter `DPIDR`, default 0x0BC11001 | ABORT: a 1 in bit 3 (WDERRCLR) sets WDATAERR to 0, the rest is ignored |
+| DP 0x4 CTRL/STAT | bits 30 and 28 as written, bits 31 and 29 equal to them, bit 7 is WDATAERR, bit 6 is READOK (the last access port or RDBUFF read was answered with OK), all others 0 | bits 30 and 28 are kept |
+| DP 0x8 | RESEND is not supported: a protocol error, no answer, as IHI 0031 B2.2.8 allows | SELECT: only whether it is 0 is kept |
 | DP 0xC RDBUFF | the result of the last access port read | ignored |
-| any access port register | the result of the access port read before this one. The new result is bit 31: there was a byte on `in_*`, and bits 7 to 0: that byte, which is taken | the lowest byte leaves on `out_*` |
+| any access port register, SELECT is 0 | the result of the access port read before this one. The new result is bit 31: there was a byte on `in_*`, and bits 7 to 0: that byte, which is taken | the lowest byte leaves on `out_*` |
+| any access port register, SELECT is not 0 | as above, but the new result is 0 and no byte is taken, so a debugger that looks for access ports finds none | no effect |
+
+There is one access port register, whatever the address bits say. That is a limit of this small design.
+Overrun detection is another: ORUNDETECT, CTRL/STAT bit 0, stays 0, so a host must not count on a data phase after FAULT.

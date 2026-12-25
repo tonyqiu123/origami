@@ -1,6 +1,7 @@
 // SPI target, all four modes. Ours, written for this chip in ordinary Verilog. Copyright (c) 2026 tonyqiu123. SPDX-License-Identifier: Apache-2.0
 //
-// Every byte that the controller sends while cs_n is low leaves on out_*. The byte that goes back at the same time comes from in_*. It is
+// Every byte that the controller sends while cs_n is low is offered on out_* for one clock, and is lost if out_ready is 0 then. On the chip
+// that happens only when the host has left four bytes waiting. The byte that goes back at the same time comes from in_*. It is
 // 0 if in_* had none when its first bit was due. A byte on in_* is used up only when the controller clocks its first bit.
 // clk samples the bus, so half a period of SCK must be longer than one clock plus the time an output takes to appear.
 // Pins: sck = ui_in[0], mosi = ui_in[1], cs_n = ui_in[2], miso = uio[0], driven only while cs_n is low.

@@ -76,8 +76,8 @@
    "sources": [],
    "top": "jtag_target",
    "shell": "own/jtag_target.v",
-   "virtual_clock_hz": 2400000,
-   "speed": "1 MHz TCK",
+   "virtual_clock_hz": 1200000,
+   "speed": "500 kHz TCK",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -89,7 +89,7 @@
    "variants": [
     {}
    ],
-   "status": "not written yet"
+   "status": "no simulation yet"
   },
   {
    "name": "swd_target",
@@ -100,8 +100,8 @@
    "sources": [],
    "top": "swd_target",
    "shell": "own/swd_target.v",
-   "virtual_clock_hz": 2400000,
-   "speed": "1 MHz SWCLK",
+   "virtual_clock_hz": 1200000,
+   "speed": "500 kHz SWCLK",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -111,7 +111,7 @@
    "variants": [
     {}
    ],
-   "status": "not written yet"
+   "status": "no simulation yet"
   }
  ]
 }

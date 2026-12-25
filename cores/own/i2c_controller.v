@@ -5,7 +5,9 @@
 //   bit 1  read a byte instead of writing one
 //   bit 2  STOP after the byte
 //   bit 3  after a read: do not acknowledge, for the last byte of a message
-// One byte comes back on out_* for each command: the byte read, or after a write 0 if the target acknowledged and 1 if not.
+// One byte comes back on out_* for each command: the byte read, or after a write 0 if the target acknowledged and 1 if not. It waits until
+// it is taken, and the next command waits for that. After a write that was not acknowledged the controller makes a STOP by itself, asked or
+// not, so the message is over and the next command needs a START.
 //
 // FAST 0: a bit is 4 clocks, SCL low for 2 and high for 2. Give it 400 kHz for a 100 kHz bus.
 // FAST 1: a bit is 3 clocks, SCL low for 2 and high for 1. Give it 1.2 MHz for a 400 kHz bus.
@@ -84,7 +86,7 @@ module i2c_controller #(parameter FAST = 1) (
                                 left    <= left - 4'd1;
                                 scl_low <= 1'b1;
                                 phase   <= 2'd0;
-                                if (left == 4'd0) state <= stop ? STOP : REPLY;
+                                if (left == 4'd0) state <= stop || (!read && sda) ? STOP : REPLY;
                             end
                         endcase
                     end

@@ -10,8 +10,10 @@ YOSYS = os.environ.get('YOSYS', 'yosys')
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'yosys')
 
 # The proof (prove.py) starts from exactly this script too, so both see the same circuit.
+# Where the source leaves a value undefined it is 0: constants (setundef), and an index past the end of a vector ($shiftx, which would give x).
 PREP = ('read_verilog -sv {files}; {params} hierarchy -check -top {top}; proc; flatten; '
-        'chformal -remove; delete t:$print t:$check t:$scopeinfo; memory_map; async2sync; dffunmap; setundef -zero; '
+        'chformal -remove; delete t:$print t:$check t:$scopeinfo; memory_map; async2sync; dffunmap; '
+        'chtype -map $shiftx $shift; setundef -zero; '
         'opt_expr; opt_clean')
 
 # For a design with more clocks than clk, or on the falling edge: the flip-flops of the others become flip-flops of the virtual clock.
