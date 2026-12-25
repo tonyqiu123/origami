@@ -129,7 +129,9 @@ more often. With two sheets there was room for more, so a link now holds 16 byte
 
 - Ken Pettit and Tiny Tapeout: the scripts that connect the power stripes to the memory blocks, used unchanged.
 - The authors of the open cores, listed with their licences in [cores/pool.json](../cores/pool.json).
-- PRISM by Ken Pettit is the closest entry to ours. It also starts from Verilog, and compiles one state machine for its own datapath. It reaches USB and
-  Ethernet speeds that ours does not.
+- [PRISM](https://github.com/kdp1965/ihp-um-janestreet-prism) by Ken Pettit is the closest entry to ours, and in two ways it is ahead. It also starts from Verilog: a compiler turns a state machine into a table, and the chip runs
+  one state in each clock, next to counters, shifters and a CRC unit. So it is much faster. Its README of December 25 has USB devices and hosts at both speeds and 10 Mbit Ethernet, 29 protocols and functions in all, and more than a
+  dozen of its programs have run on an FPGA board against real devices. Nothing of ours has. The difference is what goes in. For PRISM somebody writes a state machine for each protocol, for its own inputs and outputs. Ours takes cores
+  that others wrote for no chip in particular, as they are, and each program is proved equal to its source.
 - Folding logic in time is old: IBM's Yorktown Simulation Engine, commercial emulators, and Manticore did it for simulation.
 - Yosys, SymbiYosys, Bitwuzla, Icarus Verilog, Verilator, cocotb, LibreLane, OpenROAD, KLayout, Magic, and the IHP open PDK.
