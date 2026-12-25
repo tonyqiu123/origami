@@ -2,5 +2,6 @@
  "uart_alexforencich": {},
  "i2c_slave_alexforencich": {"page": "core.state_reg"},
  "spi_master_nandland": {"seed": 2, "shrinks": 3},
- "ps2_controller_jku": {}
+ "ps2_controller_jku": {},
+ "spi_module_janschiefer": {}
 }

@@ -28,7 +28,8 @@ FIRST = {'ui_in': ('ui', 3), 'uo_out': ('uo', 2), 'uio': ('uio', 0)}       # the
 def load_set():
     """The four programs with their pins moved, and {protocol wire: chip pin}."""
     programs, pins = [], {}
-    for c, wires in zip(json.load(open(os.path.join(PROGRAMS, 'together.json'))), WIRES):
+    with open(os.path.join(PROGRAMS, 'together.json')) as f: chosen = json.load(f)
+    for c, wires in zip(chosen, WIRES):
         with open(os.path.join(PROGRAMS, c['program'] + '.json')) as f: programs.append(place(json.load(f), c['pins']))
         o = orders(c['pins'])
         for wire, pin in wires.items():
@@ -58,25 +59,21 @@ async def four_protocols(dut):
 
     text = list(b'four protocols, one chip')
     out = [text, [0x12, 0xED], [0x9F] + list(range(1, 100)), []]            # what the host sends to each sheet
-    back = [list(reversed(text)), [0xA5, 0x3C, 0x00], None, [0x1C, 0xF0, 0x5A]]     # what must come back. The flash decides for itself
+    back = [list(reversed(text)), [0xA5, 0x3C, 0x00, 0xFF, 0x01, 0x80] * 3, None, [0x1C, 0xF0, 0x5A]]     # what must come back. The flash decides for itself
     want = [len(back[UART]), len(back[I2C]), len(out[SPI]), len(back[PS2])]
     peer.send(back[UART]); keyboard.send(*back[PS2])
-    bus.write(0x50, back[I2C]); bus.read(0x51, 1); bus.read(0x50, 2)
+    for n in range(0, len(back[I2C]), 3): bus.write(0x50, back[I2C][n:n + 3])
+    bus.read(0x51, 1); bus.read(0x50, 2)                                    # nobody has address 0x51
     todo, got = [list(x) for x in out], [[] for _ in out]
-    span = [[None, None] for _ in out]                                      # when each sheet moved its first and its last byte, us
-    waits = 0
 
-    def done(): return all(len(g) >= n for g, n in zip(got, want)) and len(peer.received) >= len(out[UART]) and len(bus.results) == 3
+    def done(): return all(len(g) >= n for g, n in zip(got, want)) and len(peer.received) >= len(out[UART]) and len(bus.results) == 8
     while not done():
         for s in range(4):
             r = await c.transfer(host.receive(s, 0))
             have, room = r[1] & 7, 4 - (r[1] >> 4 & 7)
             if s == SPI: room = min(room, 4 - (len(out[SPI]) - len(todo[SPI]) - len(got[SPI])))     # room for every answer
             if have: got[s] += (await c.transfer(host.receive(s, have)))[2:]
-            if todo[s] and room > 0: await c.transfer(host.send(s, todo[s][:room])); todo[s] = todo[s][room:]; have = 1
-            if have:
-                t = get_sim_time('us'); span[s] = [span[s][0] or t, t]
-        waits += 1
+            if todo[s] and room > 0: await c.transfer(host.send(s, todo[s][:room])); todo[s] = todo[s][room:]
         assert get_sim_time('us') - begin < 8000, (got, peer.received, bus.results)
     await Timer(200, 'us')
     wires.trace.end = get_sim_time('ns')
@@ -85,14 +82,17 @@ async def four_protocols(dut):
     assert not wires.fights, wires.fights[:5]
 
     assert got[UART] == back[UART] and peer.received == out[UART] and not peer.errors
-    assert got[I2C] == back[I2C] and [x.ok for x in bus.results] == [True, False, True] and bus.results[2].data == out[I2C], bus.results
+    assert got[I2C] == back[I2C] and [x.ok for x in bus.results] == [True] * 6 + [False, True] and bus.results[7].data == out[I2C], bus.results
     assert got[PS2] == back[PS2]
     reports = {'UART': uart.check(wires.trace, BAUD, 'txd'), 'I2C': i2c.check(wires.trace, 'standard'),
                'SPI': spi.check(wires.trace, 0, lead_ns=3, trail_ns=0, deselect_ns=50), 'PS/2': ps2.check(wires.trace)}
     for n, x in reports.items(): assert x.ok, (n, x.violations[:5])
     assert reports['SPI'].mosi == out[SPI] and reports['SPI'].miso == got[SPI]
     assert got[SPI][:1] and reports['PS/2'].to_host == back[PS2]
-    all_at_once = min(b for _, b in span) - max(a for a, _ in span)
-    for n, (a, b) in zip(('UART', 'I2C', 'SPI', 'PS/2'), span): dut._log.info(f'{n}: first byte at {a - begin:.0f} us, last at {b - begin:.0f} us')
-    assert all_at_once > 300, f'all four were active together for only {all_at_once:.0f} us'
-    dut._log.info(f'all four protocols moved bytes during the same {all_at_once:.0f} us, no pass was late, no wire had two drivers')
+    span = []                                                               # first and last edge on the wires of each protocol, us
+    for n, w in zip(('UART', 'I2C', 'SPI', 'PS/2'), WIRES):
+        t = [x.time / 1000 - begin for x in wires.trace.changes if x.signal in w and x.time / 1000 > begin]
+        span.append((t[0], t[-1])); dut._log.info(f'{n}: {len(t)} edges, the first at {t[0]:.0f} us, the last at {t[-1]:.0f} us')
+    both = min(b for _, b in span) - max(a for a, _ in span)
+    assert both > 1000, f'all four were active together for only {both:.0f} us'
+    dut._log.info(f'all four protocols ran during the same {both:.0f} us, no pass was late, no wire had two drivers')

@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland]
+        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland]
+        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -81,6 +81,7 @@ jobs:
       - name: The program on the chip's RTL, against the protocol checkers
         run: python test/pool/run.py ${{ matrix.core }}
       - name: The same with the kept program file
+        if: ${{ hashFiles(format('programs/{0}.json', matrix.core)) != '' }}
         run: PROGRAMS=$PWD/programs python test/pool/run.py ${{ matrix.core }}
 
   published:
@@ -92,7 +93,7 @@ jobs:
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py uart_alexforencich i2c_slave_alexforencich spi_master_nandland
+      - run: $(cat python_path) cores/fetch.py uart_alexforencich i2c_slave_alexforencich spi_master_nandland ps2_controller_jku
       - name: Prove the kept program files as they are, without compiling
         run: $(cat python_path) programs/build.py --published
       - name: A file with one wrong bit must be rejected
