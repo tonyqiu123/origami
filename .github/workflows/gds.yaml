@@ -40,6 +40,28 @@ jobs:
       - name: GL test
         uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
 
+  # Not from Tiny Tapeout: a proof that the netlist of the layout does what the RTL does, for every state and input
+  netlist:
+    needs: gds
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          version: '2026-12-24'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: GDS_logs
+          path: logs
+      - name: The cell library of the PDK version that the layout used
+        run: |
+          pdk=$(grep -oE 'ciel/ihp-sg13/versions/[0-9a-f]{40}' logs/runs/wokwi/resolved.json | head -1 | grep -oE '[0-9a-f]{40}')
+          echo "IHP-Open-PDK $pdk"
+          curl -sSfL -o cells.lib "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$pdk/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib"
+      - run: python formal/netlist.py logs/runs/wokwi/final/nl/*.nl.v cells.lib --planted 40
+
   viewer:
     needs: gds
     runs-on: ubuntu-26.04

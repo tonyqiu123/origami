@@ -61,6 +61,7 @@ module origami_host (
     reg [6:0]  sh;
     wire       done  = rise & (nbit == 3'd7);
     wire [7:0] rx    = {sh, si_q[1]};
+    (* fsm_encoding = "none" *)     // synthesis keeps the bits as they are, so that formal/netlist.py finds them in the netlist
     reg [1:0]  phase;              // 0 command, 1 address, 2 data
     reg [3:0]  op;
     reg [2:0]  nbyte;              // byte of a word
