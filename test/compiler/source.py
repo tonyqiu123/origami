@@ -57,6 +57,8 @@ def bench(top, params, clocks, seed):
     par = f' #({", ".join(f".{k}({v})" for k, v in params.items())})' if params else ''
     # a bit changes about once in `hold` clocks, away from the clock edge
     drive = '\n'.join(f'            for (i = 0; i < {w}; i = i + 1) if ($urandom(seed) % {hold[n]} == 0) {n}[i] = ~{n}[i];' for n, w in INPUTS.items())
+    # an always @(*) runs only when something that it reads changes, so without this it would leave its output unknown until then
+    wake = ' '.join(f'{n} = ~{n};' for n in INPUTS)
     # an unknown bit of the source says nothing, so it is counted and not compared
     look = '\n'.join(f"""            for (i = 0; i < {w}; i = i + 1) if (a_{n}[i] === 1'bx || a_{n}[i] === 1'bz) unknown = unknown + 1; else begin
                 compared = compared + 1;
@@ -71,6 +73,7 @@ module bench;
     {top}{par} a ({ports('a')});
     gate b ({ports('b')});
     initial begin
+        #1 {wake} #1 {wake}
         for (k = 0; k < {clocks}; k = k + 1) begin
             #1 rst = k < 4;
 {drive}
