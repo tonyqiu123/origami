@@ -290,6 +290,7 @@ class Unit:
                 for c in (d, d - (1 << top)):
                     if -16 <= c <= 15 and c: cand.append(('addi', c))
         for f in (0, 1, 3): cand += [('shr', f), ('shl', f)]
+        if any(v[i] < 2 for i in live): cand.append(('ldi', sum((v[i] == 1) << i for i in live)))       # a constant, and patches for the rest
         for k, n in enumerate(names):
             if sum(V[i] == rest[8 * k + i] for i in live) >= len(live) - 2: cand.append(('mov', n))
         sup = g.support(v)
@@ -306,10 +307,86 @@ class Unit:
             dead = [i for i in range(8) if i not in live]
             if any(r[i] != self.cur[i] and not p.true([g.xor(r[i], self.cur[i]) ^ 1], [cond]) for i in dead): continue
             if op in ('addi', 'bput') and bad: continue
-            if len(bad) > 2 or (len(live) > 2 and len(bad) * 2 > len(live)): continue
+            if len(bad) > 4 or (len(live) > 2 and len(bad) * 2 > len(live)): continue
             if best is None or len(bad) < len(best[2]): best = (op, par, [(i, v[i]) for i in bad])
             if not bad: break
         return best
+
+
+class Crc(Unit):
+    """A whole register that is updated by the CRC operation. It fills bytes 4 to 7 from the top, and its polynomial is a constant in bytes 8 to 11.
+    A register that shifts right is stored back to front."""
+    HOME, POLY = 4, 8
+
+    def __init__(self, p, name, bits, back, poly):
+        row = bits[::-1] if back else list(bits)
+        self.p, self.name, self.part, self.back, self.poly = p, name, None, back, poly
+        self.pad = 32 - len(row)
+        self.q = [None] * self.pad + row
+        self.cur = [0] * self.pad + [p.src[b] for b in row]
+        self.live = list(range(self.pad, 32))
+        self.home, self.choices = Crc.HOME, None
+
+    def analyse(self, bytes_, assume=1):
+        """[(guard, 'crc', (polynomial, data), patches) or (guard, 'ldi', constant, [])], or None."""
+        p, g = self.p, self.p.g
+        lv = p.leaves([p.dbits[b] for b in self.q[self.pad:]])
+        if lv is None: return None
+        res = {}
+        for cond, bits in lv:
+            cond = g.and_(cond, assume)
+            if not p.sat.sat([cond]): continue
+            v = [0] * self.pad + p.lit(bits)
+            if v == self.cur: continue
+            if all(l < 2 for l in v): k = 'ldi', sum(l << i for i, l in enumerate(v)), ()
+            else:
+                m = self.step(v, cond)
+                if m is None or self.poly not in (None, m[0]): return None
+                self.poly = m[0]; k = 'crc', m[:2], m[2]
+            res[k] = g.or_(res.get(k, 0), cond)
+        full, out = [p.d_lit.get(b) for b in self.q], []
+        for k, cond in res.items():
+            others = g.any_([c for x, c in res.items() if x is not k])
+            out.append((self.relax(cond, *k, others, full, bytes_), *k[:2], list(k[2])))
+        return out
+
+    def step(self, v, cond):
+        """(polynomial, data, patches) if v is one step of a shift register with feedback."""
+        p, g, c = self.p, self.p.g, self.cur
+        x = {i: g.xor(v[i], c[i - 1] if i > self.pad else 0) for i in self.live}
+        sig = dict(zip(x, g.sim(p.samples, [x[i] for i in x] + [cond], WIDTH)))
+        on = g.sim(p.samples, [cond], WIDTH)[0]
+        seen = [sig[i] & on for i in self.live if sig[i] & on]
+        if not seen: return None
+        fb = x[max(self.live, key=lambda i: seen.count(sig[i] & on) if sig[i] & on else 0)]
+        poly, bad = 0, []
+        for i in self.live:
+            if p.true([x[i] ^ 1], [cond]): continue
+            if p.true([g.xor(x[i], fb) ^ 1], [cond]): poly |= 1 << i
+            else: bad.append((i, v[i]))
+        if len(bad) > 3 or poly.bit_count() < 2: return None
+        data = g.xor(fb, c[31])
+        for n in sorted(g.support([data])):         # most often it is just one input or flip-flop
+            for l in (2 * n, 2 * n + 1):
+                a, b = g.sim(p.samples, [l, data], WIDTH)
+                if (a ^ b) & on == 0 and p.true([g.xor(l, data) ^ 1], [cond]): return poly, l, tuple(bad)
+        return poly, data, tuple(bad)
+
+    def result(self, op, par, bytes_):
+        g, c = self.p.g, self.cur
+        if op == 'ldi': return [par >> i & 1 for i in range(32)]
+        fb = g.xor(c[31], par[1])
+        return [g.xor(c[i - 1] if i else 0, fb if par[0] >> i & 1 else 0) for i in range(32)]
+
+
+def find_crc(views, name):
+    """The register `name` as a Crc unit, if one page or more can update it with the CRC operation. views: the logic of each page."""
+    bits = views[0].regs.get(name, [])
+    if not 5 <= len(bits) <= 32 or any(b not in views[0].d_lit for b in bits): return None
+    for back in (False, True):
+        for q in views:
+            u = Crc(q, name, bits, back, None)
+            if any(op == 'crc' for _, op, _, _ in u.analyse({}) or ()): return u
 
 
 class PageUnit:
@@ -341,6 +418,12 @@ def layout(p, units, in_flags, skip=(), far=False):
     used = set(p.out)
     bytes_ = list(FAR_BYTES if far else STATE_BYTES)
     unit_bits = set()
+    wide = [u for u in units if isinstance(u, Crc)]
+    for u in wide:
+        bytes_ = [b for b in bytes_ if not Crc.HOME <= b < Crc.POLY + 4]
+        for i in u.live: L.addr[u.q[i]] = 8 * u.home + i; L.inv[u.q[i]] = 0
+        unit_bits |= set(u.q)
+    units = [u for u in units if not isinstance(u, Crc)]
     needed = indexers(p, units) | {par[0] for u in units for _, op, par, _ in u.choices or () if op == 'bput'}
     for u in sorted(units, key=lambda u: (u.name not in needed, len(u.live) > 5)):
         # a whole byte that is a port
@@ -388,7 +471,7 @@ class Program:
                 if cond > 1: want.append((cond, ('guard', u, k)))
                 for i, l in patches:
                     if l > 1: want.append((l, ('patch', u, k, i)))
-                if op == 'bput' and par[2] > 1: want.append((par[2], ('data', u, k)))
+                if op in ('bput', 'crc') and par[-1] > 1: want.append((par[-1], ('data', u, k)))
         homes = {a: q for q, a in L.addr.items()}
         self.image = {}
         self.port_ops = []
@@ -398,6 +481,8 @@ class Program:
             always = l < 2 and (not p.whole or p.whole.show[a] == l)
             if always and a not in (isa.POP, isa.PUSH): self.image[a] = l     # the strobes clear themselves in every word
             if not always or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
+        for u in homes_of or units:
+            if isinstance(u, Crc): self.image.update({8 * Crc.POLY + i: u.poly >> i & 1 for i in range(32)} | {8 * u.home + i: 0 for i in range(u.pad)})
         self.targets = [l for l, _ in want]
         luts, outs = g.map_luts([l for l, _ in want], 3, effort)
         extras = []
@@ -463,7 +548,7 @@ class Program:
         guards = {}                             # literal -> (value, inversion)
 
         def guard_value(u, k, what='guard'):
-            cond = u.choices[k][0] if what == 'guard' else u.choices[k][2][2]
+            cond = u.choices[k][0] if what == 'guard' else u.choices[k][2][-1]
             if cond < 2: return None if what == 'guard' else (('s', isa.ONE), cond ^ 1)
             if cond in guards: return guards[cond]
             if cond ^ 1 in guards: v, i = guards[cond ^ 1]; return v, i ^ 1
@@ -483,10 +568,21 @@ class Program:
                 else: taken.add(ref[1]); o.dest = ('flag',); r = (('o', o), inv)
             guards[cond] = r
             return r
+
+        def data_flag(u, k):
+            v, inv = guard_value(u, k, 'data')
+            if not inv: return v, 0
+            o = Op('lut', ('flag',), tt=0b01, ins=[(v, 0)]); self.ops.append(o)
+            return ('o', o), 0
         for u in units:
             mine = []
             for k, (cond, op, par, patches) in enumerate(u.choices):
                 gv = guard_value(u, k)
+                if isinstance(u, Crc) and op == 'ldi':              # one operation for each byte
+                    for b in range(u.pad >> 3, 4):
+                        o = Op('byte', ('byte', u.home + b), guard=gv, note=u.name, writes={8 * (u.home + b) + i for i in range(8)})
+                        o.fields.update(op='ldi', const=par >> 8 * b & 255); self.ops.append(o); mine.append(o)
+                    continue
                 o = Op('byte', ('byte', u.home), guard=gv, note=u.name)
                 f = o.fields
                 if op == 'ldi': f.update(op='ldi', const=par)
@@ -500,8 +596,10 @@ class Program:
                     f.update(op='bput', index=byte_home[par[0]], inv=par[1] & 1)
                     o.data = guard_value(u, k, 'data')
                     o.reads |= {8 * f['index'] + i for i in range(3)}
+                elif op == 'crc':                                   # the operation takes the data from a flag as it is
+                    f.update(op='crc'); o.data = data_flag(u, k)
                 else: f.update(op='sh', A=u.home, B=(op == 'shl') | par << 1)
-                o.writes = {8 * u.home + i for i in range(8)}
+                o.writes = {8 * u.home + i for i in range(32 if op == 'crc' else 8)}
                 self.ops.append(o); mine.append(o)
                 for i, l in patches:
                     a = 8 * u.home + i
@@ -749,6 +847,7 @@ def emit(prog, s, where=None, sheet=0):
             x.fl = isa.ALWAYS if o.guard is None else addr(o.guard[0]) | o.guard[1] << 3
             if f['op'] == 'bget': x.Y, x.B = x.Y | f['inv'] << 3, 8 | f['index'] - 2
             if f['op'] == 'bput': x.A, x.B = addr(o.data[0]) | f['inv'] << 3 | o.data[1] << 4, 16 | f['index'] - 2
+            if f['op'] == 'crc': x.Y, x.B = 0, addr(o.data[0])
             if 'against' in f: x.fl, x.B = f['against'] >> 5, f['against'] & 31
             x.note += ' ' + o.note
         elif t == len(s.words) - 1: x.op, x.fl = OP['crc'], isa.NEVER
@@ -784,6 +883,7 @@ def index_units(p, units):
 def bit_reads(p, units):
     """One bit of a byte, selected by a register: [(literal, fields)]."""
     g = p.g
+    units = [u for u in units if not isinstance(u, Crc)]
     homes = {u.name: u.home for u in units}
     src = [(u.home, u.cur) for u in units if len(u.live) >= 4] + [({'uio_in': isa.PIN_UIO, 'in_data': isa.IN_DATA}[n], b) for n, b in port_bytes(p).items()]
     out = []
@@ -809,7 +909,7 @@ def compares(p, units):
                 if b and all(x in ('0', '1') for x in b): consts.add(sum((x == '1') << i for i, x in enumerate(b)))
     out, seen = [], set()
     for u in units:
-        if len(u.live) < 2: continue
+        if len(u.live) < 2 or isinstance(u, Crc): continue
         top = 1 << (max(u.live) + 1)
         cur = [p.src[b] for b in u.q] + [0] * (8 - len(u.q))
         for c in sorted(consts):
@@ -854,17 +954,18 @@ def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, sma
 def byte_choices(p, cand, say):
     """The registers that can be updated by byte operations. Any of them can be copied from or used as an index."""
     p.index = index_units(p, cand)
-    srcs = {**port_bytes(p), **{u.name: u.cur for u in cand}}
+    srcs = {**port_bytes(p), **{u.name: u.cur for u in cand if not isinstance(u, Crc)}}
     for u in cand: u.choices = u.analyse(srcs)
     for u in cand: say('  bits' if u.choices is None else '  byte', u.name, [(op, par, len(pt)) for _, op, par, pt in u.choices or ()])
     return [u for u in cand if u.choices is not None]
 
 
-def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=2, far=False):
+def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=2, far=False, crc=None):
     """far: on a sheet of unlimited size, for split.py."""
     rng = random.Random(seed)
     say = print if verbose else (lambda *a: None)
     cand = [u for u in chunks(p) if not set(u.q) & set(skip)]
+    if crc: cand = with_crc(cand, [p], crc)
     ok = byte_choices(p, cand, say)
 
     def homes(sel, all_=True):
@@ -907,7 +1008,14 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
     return best
 
 
-def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, far=False):
+def with_crc(units, views, name):
+    """The units, with the register `name` as one that the CRC operation updates."""
+    w = find_crc(views, name)
+    if w is None: raise CompileError(f'the CRC operation cannot update {name}')
+    return [w] + [u for u in units if not set(u.q) & set(w.q)]
+
+
+def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, far=False, crc=None):
     """One page of program for every value of the register `reg`. Its value is then the page's address."""
     say = print if verbose else (lambda *a: None)
     rng = random.Random(seed)
@@ -917,8 +1025,9 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
     if any(p.g.support([l]) & {p.q_pi[q] for q in skip if q in p.q_pi} and p.g.is_pi(l) for l in p.out.values()):
         raise CompileError(f'{reg} is visible on a pin, it cannot be the page')
     units = [u for u in chunks(p) if not set(u.q) & skip]
-    byte_choices(p, units, lambda *a: None)
     views = {v: Problem(p.d, whole=p, page=(reg, v), **p.args) for v in vals}
+    if crc: units = with_crc(units, list(views.values()), crc)
+    byte_choices(p, units, lambda *a: None)
 
     def pages(L, tries, commit, effort, only=None, start=None):
         out = {}
@@ -926,8 +1035,9 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             if only is not None and v not in only: continue
             mine = []
             for u in units:                     # the same homes, but operations found for this page alone
+                if isinstance(u, Crc): mine.append(Crc(q, u.name, p.d.regs[u.name], u.back, u.poly)); continue
                 w = Unit(q, u.name, u.q, u.part); w.home = u.home; mine.append(w)
-            srcs = {**port_bytes(q), **{w.name: w.cur for w in mine}}
+            srcs = {**port_bytes(q), **{w.name: w.cur for w in mine if not isinstance(w, Crc)}}
             q.index = {n: ix for n, ix in index_units(q, mine).items() if can_index(next(w.home for w in mine if w.name == n))}
             for w in mine: w.choices = w.analyse(srcs)
             sel = [w for w in mine if w.choices is not None]
@@ -999,16 +1109,16 @@ def finish(r):
     return r
 
 
-def compile_design(p, seed=1, tries=60, verbose=False, abc=True, page=None, shrinks=2):
-    """page: None for one page, or the name of the register to split the program by."""
-    if page: return finish(compile_paged(p, page, seed, tries, verbose, abc, shrinks))
-    return finish(compile_flat(p, seed, tries, verbose, abc, (), shrinks))
+def compile_design(p, seed=1, tries=60, verbose=False, abc=True, page=None, shrinks=2, crc=None):
+    """page: None for one page, or the name of the register to split the program by. crc: the register that the CRC operation updates."""
+    if page: return finish(compile_paged(p, page, seed, tries, verbose, abc, shrinks, crc=crc))
+    return finish(compile_flat(p, seed, tries, verbose, abc, (), shrinks, crc=crc))
 
 
 def unit_padding(r):
     """Bits of a register's byte that hold no state. They keep the value from the image."""
     used = set(r.L.addr.values()) | set(r.p.out)
-    return [8 * u.home + i for u in r.units for i in range(8) if 8 * u.home + i not in used]
+    return [8 * u.home + i for u in r.units for i in range(32 if isinstance(u, Crc) else 8) if 8 * u.home + i not in used]
 
 
 def check(r, n=200, seed=7):

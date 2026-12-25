@@ -42,9 +42,10 @@ def as_dict(r, d, files, params, fixed, proof, clock_pin=None):
 def total(r): return sum(map(len, r.sheets)) if hasattr(r, 'sheets') else len(r.words)
 
 
-def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, clock_pin=None, sheets=1, **kw):
+def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, clock_pin=None, sheets=1, crc=None, **kw):
     """abc: map tables with ABC (True) or with aig.py alone (False). None tries both and keeps the shorter program: neither is always better.
     after=True: a pass ends with the pins as they are after its clock edge (compile.Problem). For a design whose virtual clock ticks on bus edges.
+    crc: the name of a register that the CRC operation may update, on one sheet only.
     sheets: 2 spreads the design over two sheets that run in step. clock_pin: 'ui_in[k]' if the port clk of the design is a pin, for example TCK. The virtual clock then only looks at it."""
     t = time.time()
     best = None
@@ -52,7 +53,7 @@ def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, 
     for a in ((False, True) if abc is None else (abc,)):
         d = Design(files, top, params, bool(clock_pin))
         p = Problem(d, fixed, **kw)
-        r = compile_split(p, seed, tries, abc=a, shrinks=shrinks, page=page) if sheets == 2 else compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks)
+        r = compile_split(p, seed, tries, abc=a, shrinks=shrinks, page=page) if sheets == 2 else compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks, crc=crc)
         if abc is None: log(f'{top}: {r.n} words a pass {"with" if a else "without"} ABC')
         if best is None or (r.n, total(r)) < (best[0].n, total(best[0])): best = r, d, p
     r, d, p = best

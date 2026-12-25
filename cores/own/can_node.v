@@ -7,7 +7,7 @@
 //
 // The bits of a frame are counted without stuffed bits and without the start bit: identifier, ..., length, data. That is what the two streams carry.
 // To the host, for every frame on the bus, its own ones too, the first bit lowest:
-//   b6 b5 b4 b3 b2 b1 b0 1       seven bits. After the data come some bits of the check sum, which the host can ignore
+//   b6 b5 b4 b3 b2 b1 b0 1       seven bits. After the data come up to 16 more, the check sum and a 1. The host can ignore them
 //   k2 k1 k0 lost mine good 0 0  the frame is over
 //      good  it was right to its end, and acknowledged by this node if somebody else sent it
 //      mine  this node sent it
@@ -21,8 +21,8 @@
 // the rest of its bytes up to the one with the top bit, and the host has to send all of it again.
 //
 // After reset it waits for eleven recessive bits before it touches the bus. After every error it sends six dominant bits.
-// THE HOST MUST COUNT ERRORS as in clause 8 of the CAN specification, and stop the sheet when the node would be off the bus. This core does not count,
-// and a node with a broken rxd line would otherwise destroy the frames of everybody else.
+// THE HOST MUST COUNT ERRORS as in clause 8 of the CAN specification, and stop the sheet when a counter reaches 128. From there on a node must not send
+// dominant error flags, and this one has no other kind. It does not count itself, and a node with a broken rxd line would destroy the frames of everybody else.
 // Two more things are missing, and neither harms other nodes: it sends no overload frames, and when somebody else starts in the third bit of the pause, it
 // receives that frame and does not compete with it.
 `default_nettype none
@@ -42,19 +42,18 @@ module can_node (
     output wire       out_valid,
     input  wire       out_ready
 );
-    // The small state register lets the compiler make a page for each state
-    localparam [2:0] IDLE = 3'd0,           // waits for eleven recessive bits, and then for a frame
-                     HEAD = 3'd1,           // n 0 to 10 identifier, 11 RTR or SRR, 12 IDE, 13 to 30 identifier, 31 RTR, 32 and 33 reserved, 34 to 37 length
-                     DATA = 3'd2,           // n bits to come
-                     CHECK = 3'd3,          // n 0 to 14
-                     TAIL = 3'd4,           // n 0 delimiter, 1 acknowledge, 2 delimiter, 3 to 9 end of frame
-                     FLAG = 3'd5;           // n 0 to 5
+    // The small state register lets the compiler make a page for each state. n is the place in the frame:
+    localparam [1:0] IDLE = 2'd0,           // waits for eleven recessive bits, and then for a frame
+                     BODY = 2'd1,           // 0 to 10 identifier, 11 RTR or SRR, 12 IDE, 13 to 30 identifier, 31 RTR, 32 and 33 reserved, 34 to 37 length,
+                                            // data up to 111, 112 to 126 check sum, 127 delimiter
+                     TAIL = 2'd2,           // 128 acknowledge, 129 delimiter, 130 to 136 end of frame
+                     DONE = 2'd3;           // tells the host. After an error 0 to 5: the error flag
     localparam [2:0] NONE = 3'd0, BIT = 3'd1, STUFF = 3'd2, FORM = 3'd3, SUM = 3'd4, ACK = 3'd5, SLOW = 3'd6;
 
     wire bus = ui_in[0];
 
-    reg  [2:0]  state;
-    reg  [6:0]  n;
+    reg  [1:0]  state;
+    reg  [7:0]  n;
     reg         last;                       // the bit before this one
     reg  [3:0]  run;                        // how many bits were equal to it, with itself. It stops at 10
     reg  [14:0] crc;
@@ -65,63 +64,35 @@ module can_node (
     reg  [7:0]  send;                       // bits to send, the next one lowest. The highest 1 is a mark: nothing is left when it is in bit 0
     reg         whole;                      // the last byte of the frame to send has been taken
     reg         mine, lost, tx;
+    reg         right;                      // the check sum was right
+    reg  [2:0]  kind;                       // what was wrong with the bit before this one
 
     wire        same  = bus == last;
-    wire [3:0]  now   = !same ? 4'd1 : run == 4'd10 ? run : run + 4'd1;
-    wire        five  = now == 4'd5;                                    // the next bit is a stuffed one
+    wire        five  = same && run == 4'd4;                            // the next bit is a stuffed one
     wire        extra = run == 4'd5;                                    // this bit is one
     wire        wrong = mine && tx != bus;
-    wire [14:0] sum   = {crc[13:0], 1'b0} ^ (crc[14] ^ bus ? 15'h4599 : 15'd0);
-    wire        empty = send == 8'd1;
+    wire        in_sum = state == BODY && n[6:4] == 3'd7;
+    wire [14:0] sum   = {crc[13:0], in_sum} ^ (crc[14] ^ bus ? 15'h4599 : 15'd0);          // a right check sum leaves all 1, and the delimiter is a 1 too
     wire        ready = run == 4'd10 && last;
-    wire        none  = remote || {len, bus} == 4'd0;                   // no data
 
-    wire        in_idle = state == IDLE;
-    wire        start   = in_idle && bus && ready && !mine && whole && in_valid;
-    wire        drop    = !mine && !whole && in_valid;                  // the rest of a frame that was not sent
+    // Place of the first bit after the length: 112 less the number of data bits
+    wire [2:0]  low   = {len[1:0], bus};
+    wire [3:0]  skip  = remote ? 4'd14 : len[2] ? 4'd6 : 4'd14 - {1'b0, low};
 
-    // The next bit of the frame, when no stuffed bit comes
-    reg         from_host, from_sum;
-    always @* begin
-        from_host = 1'b0; from_sum = 1'b0;
-        case (state)
-            IDLE:    from_host = 1'b1;
-            HEAD:    if (!extra && n[5:0] == 6'd37 && none) from_sum = 1'b1; else from_host = 1'b1;
-            DATA:    if (!extra && n == 7'd1) from_sum = 1'b1; else from_host = 1'b1;
-            CHECK:   from_sum = extra || n[3:0] != 4'd14;
-            default: ;
-        endcase
-    end
-
-    wire        in_body = state == HEAD || state == DATA || state == CHECK;
-    wire        next    = mine && !wrong && (in_body || (in_idle && !bus));     // this node decides about the next bit
-    wire        take    = next && !five && from_host;
-    wire        more    = take && send[7:1] == 7'd1 && !whole && in_valid;
-
-    reg  [2:0] error;
-    always @* begin
-        error = NONE;
-        case (state)
-            IDLE: if (mine && bus) error = BIT;
-            HEAD, DATA, CHECK: begin
-                if (extra) begin if (same) error = STUFF; end
-                else if (wrong && !(state == HEAD && !n[5] && tx)) error = BIT;
-                else if (take && empty) error = SLOW;
-            end
-            TAIL:
-                if (n[3:0] == 4'd0 && extra) begin if (same) error = STUFF; end
-                else if (n[3:0] == 4'd1) begin if (mine && bus) error = ACK; end
-                else if (!bus && !(n[3:0] == 4'd9 && !mine)) error = FORM;
-                else if (n[3:0] == 4'd2 && crc != 15'd0) error = SUM;
-            default: ;
-        endcase
-    end
+    wire        start = state == IDLE && bus && ready && !mine && whole && in_valid;
+    wire        drop  = !mine && !whole && in_valid;                    // the rest of a frame that was not sent
+    wire        next  = mine && !wrong && (state == BODY || (state == IDLE && !bus));       // this node decides about the next bit
+    wire        by_sum = in_sum || (state == BODY && !extra && (n == 8'd111 || (n == 8'd37 && skip == 4'd14)));     // and it is a bit of the check sum, or the delimiter
+    wire        take  = next && !five && !by_sum;
+    wire        more  = take && send[7:1] == 7'd1 && !whole && in_valid;
 
     always @(posedge clk) begin
         last <= bus;
-        run  <= now;
+        if (!same) run <= 4'd1;
+        else if (run != 4'd10) run <= run + 4'd1;
         full <= 1'b0;
         tx   <= 1'b1;
+        kind <= NONE;
 
         if (start || more) send <= {1'b1, in_data[6:0]};
         else if (take) send <= {1'b0, send[7:1]};
@@ -129,72 +100,68 @@ module can_node (
 
         case (state)
             IDLE: begin
-                n    <= 7'd0;
+                n    <= 8'd0;
                 crc  <= 15'd0;
                 got  <= 8'h80;
                 lost <= 1'b0;
                 if (start) begin mine <= 1'b1; tx <= 1'b0; end
-                if (!bus && ready) state <= HEAD;
+                if (!bus) begin
+                    if (ready) state <= BODY;
+                    if (mine) tx <= send[0];
+                end else if (mine) begin state <= DONE; kind <= BIT; tx <= 1'b0; end
             end
-            HEAD, DATA, CHECK: if (!extra) begin
-                crc  <= sum;
-                got  <= got[0] ? {bus, 7'h40} : {bus, got[7:1]};
-                full <= got[1] && !got[0];
-                case (state)
-                    HEAD: begin
-                        n   <= n == 7'd12 && !bus ? 7'd33 : n + 7'd1;
-                        len <= {len[1:0], bus};
-                        if (n[5:0] == 6'd11 || n[5:0] == 6'd31) remote <= bus;
-                        if (n[5:0] == 6'd37) begin
-                            state <= none ? CHECK : DATA;
-                            n     <= none ? 7'd0 : len[2] ? 7'd64 : {1'b0, len[1:0], bus, 3'd0};
-                        end
-                        if (wrong) begin mine <= 1'b0; lost <= 1'b1; end
+            BODY: begin
+                if (next) tx <= five ? !bus : !by_sum ? send[0] : extra ? crc[14] : sum[14];
+                if (extra) begin
+                    if (same) kind <= STUFF;
+                end else begin
+                    crc   <= sum;
+                    right <= &crc;
+                    got   <= got[0] ? {bus, 7'h40} : {bus, got[7:1]};
+                    full  <= got[1] && !got[0];
+                    len   <= {len[1:0], bus};
+                    n     <= n == 8'd12 && !bus ? 8'd33 : n == 8'd37 ? {1'b0, skip, 3'd0} : n + 8'd1;
+                    if (n == 8'd11 || n == 8'd31) remote <= bus;
+                    if (wrong) begin
+                        if (n[6:5] == 2'd0 && tx) begin mine <= 1'b0; lost <= 1'b1; end
+                        else kind <= BIT;
                     end
-                    DATA: begin
-                        n <= n - 7'd1;
-                        if (n == 7'd1) state <= CHECK;
+                    if (n == 8'd127) begin
+                        state <= TAIL;
+                        tx    <= mine || !(&crc);
+                        if (!bus) kind <= FORM;
                     end
-                    default: begin
-                        n <= n + 7'd1;
-                        if (n[3:0] == 4'd14) begin state <= TAIL; n <= 7'd0; end
-                    end
-                endcase
-            end
-            TAIL: if (!(n[3:0] == 4'd0 && extra)) begin
-                n <= n + 7'd1;
-                if (n[3:0] == 4'd0 && !mine && crc == 15'd0) tx <= 1'b0;
-                if (n[3:0] == 4'd9) begin
-                    state <= IDLE;
-                    got   <= {NONE, lost, mine, 3'b100};
-                    full  <= 1'b1;
-                    mine  <= 1'b0;
+                end
+                if (take && send == 8'd1) kind <= SLOW;
+                if ((extra && same) || (!extra && wrong && !(n[6:5] == 2'd0 && tx)) || (!extra && n == 8'd127 && !bus) || (take && send == 8'd1)) begin
+                    state <= DONE; n <= 8'd0; tx <= 1'b0;
                 end
             end
-            default: begin
-                n <= n + 7'd1;
-                tx <= n[2:0] == 3'd5;
-                if (n[2:0] == 3'd5) state <= IDLE;
+            TAIL: begin
+                n <= n + 8'd1;
+                if (n[3:0] == 4'd0) begin
+                    if (mine && bus) kind <= ACK;
+                end else if (!bus && !(n[3:0] == 4'd8 && !mine)) kind <= FORM;
+                else if (n[3:0] == 4'd1 && !right) kind <= SUM;
+                if (n[3:0] == 4'd0 ? mine && bus : (!bus && !(n[3:0] == 4'd8 && !mine)) || (n[3:0] == 4'd1 && !right)) begin
+                    state <= DONE; n <= 8'd0; tx <= 1'b0;
+                end else if (n[3:0] == 4'd8) begin
+                    state <= DONE; n <= 8'd0;
+                end
+            end
+            DONE: begin
+                n    <= n + 8'd1;
+                tx   <= n[2:0] == 3'd5 || (n[2:0] == 3'd0 && kind == NONE);
+                got  <= {kind, lost, mine, kind == NONE, 2'd0};
+                full <= n[2:0] == 3'd0;
+                mine <= 1'b0;
+                if (n[2:0] == 3'd5 || (n[2:0] == 3'd0 && kind == NONE)) state <= IDLE;
             end
         endcase
 
-        if (next) begin
-            if (five) tx <= !bus;
-            else if (from_sum) tx <= extra ? crc[14] : sum[14];
-            else if (from_host) tx <= send[0];
-        end
-
-        if (error != NONE) begin
-            state <= FLAG;
-            n     <= 7'd0;
-            tx    <= 1'b0;
-            got   <= {error, lost, mine, 3'b000};
-            full  <= 1'b1;
-            mine  <= 1'b0;
-        end
         if (rst) begin
-            state <= IDLE; last <= 1'b0; run <= 4'd1; full <= 1'b0; send <= 8'd1; whole <= 1'b1; mine <= 1'b0; tx <= 1'b1;
-            n <= 7'd0; crc <= 15'd0; got <= 8'h80; lost <= 1'b0; len <= 3'd0; remote <= 1'b0;
+            state <= IDLE; last <= 1'b0; run <= 4'd1; full <= 1'b0; send <= 8'd1; whole <= 1'b1; mine <= 1'b0; tx <= 1'b1; kind <= NONE;
+            n <= 8'd0; crc <= 15'd0; got <= 8'h80; lost <= 1'b0; len <= 3'd0; remote <= 1'b0; right <= 1'b0;
         end
     end
 
