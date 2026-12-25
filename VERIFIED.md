@@ -41,14 +41,14 @@ a kept file in 8 ways, and all 8 are rejected.
 
 ### How much luck is in a program's length?
 
-`python programs/sweep.py spi_master_nandland --seeds 1-64`, run in 8 parts by the `sweep` workflow. 30 words are allowed.
+`python programs/sweep.py spi_master_nandland --seeds 1-64`, in 8 parts ([run](https://github.com/tonyqiu123/origami/actions/runs/51839840887)). 30 words are allowed.
 
-| Words a pass | 29 | 30 | 31 | 32 | 33 |
-|---|---|---|---|---|---|
-| Programs out of 128 | 25 | 19 | 74 | 6 | 4 |
+| Words a pass | 20 | 21 | 22 |
+|---|---|---|---|
+| Programs out of 128 | 59 | 68 | 1 |
 
-The best program of each of the 8 parts has 29 words and is proved. At 31 words the SPI clock would be 484 kHz instead of 500: this side makes the clock, so the
-link still works, only slower.
+The best program of each of the 8 parts has 20 words, is proved, and passes the core's bench on the chip. So for this core luck hardly matters. With an earlier version of the compiler it did: the same
+128 tries gave 29 to 33 words, and only 44 of them fitted into the 30.
 
 ## The cores' own test benches, run on the chip
 
