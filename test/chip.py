@@ -80,7 +80,7 @@ class Wires:
             new = {}
             for w in self.pins:
                 v = {x for x in [self._chip_drives(w)] + [d.get(w) for d in drives] if x is not None}
-                if len(v) > 1: self.fights.append((now, w))
+                if len(v) > 1: self.fights.append((now, w, self._chip_drives(w)))
                 new[w] = min(v) if v else 1
             for w, x in new.items():
                 if self.level.get(w) != x: self.trace.add(now, w, x)
@@ -105,3 +105,4 @@ class Wires:
             wait = [m.next_time - now for m in self.models if m.next_time is not None]
             ns = min([1000.0] + [max(w, 0.001) for w in wait])
             await First(ValueChange(d.uo_out), ValueChange(d.uio_out), ValueChange(d.uio_oe), Timer(max(1, round(ns * 1000)), 'ps'))
+            await Timer(1, 'ps')                # uio_out and uio_oe change in one clock edge, but the simulator reports them one after the other

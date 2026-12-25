@@ -22,6 +22,7 @@ IN_PORTS = {'uio_in': 8 * isa.PIN_UIO, 'ui_in': 8 * isa.PIN_UI, 'in_valid': isa.
 OUT_PORTS = {'uio_out': 8 * isa.OUT, 'uio_oe': 8 * isa.OE, 'uo_out': 8 * isa.UO, 'in_ready': isa.POP,
              'out_valid': isa.PUSH, 'out_data': 8 * isa.OUT_DATA}
 STATE_BYTES = range(2, 24)
+COMMITS = [*range(1, 14), *range(16, 80, 4)]      # words in which the pins may be copied. Early is better, late only if nothing else works
 WIDTH = 256                     # random vectors used to guess, SAT decides
 
 
@@ -326,6 +327,7 @@ def layout(p, units, in_flags, skip=()):
         spots = [set((a >> 3) for a, inv in where.get(l >> 1, []) if not inv and a & 7 == i) for i, l in enumerate(u.cur) if l > 1]
         both = set.intersection(*spots) if spots else set()
         port_only = [b for b in both if all((8 * b + i) in p.out for i in range(8))]
+        if not (port_only and len(u.live) == 8) and not bytes_: raise CompileError('more registers than one sheet has bytes')
         u.home = port_only[0] if port_only and len(u.live) == 8 else bytes_.pop(0)
         for i in u.live: L.addr[u.q[i]] = 8 * u.home + i; L.inv[u.q[i]] = 0
         unit_bits |= set(u.q)
@@ -814,8 +816,9 @@ def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, sma
     """small: a seed for resub.shrink, or None to use the mapper's tables as they are."""
     prog = Program(p, L, units, effort, homes_of, small)
     r = None
-    if commits is None: commits = [None] if not prog.commit_needed else [0] if not prog.port_ops else list(range(1, 14))
+    if commits is None: commits = [None] if not prog.commit_needed else [0] if not prog.port_ops else COMMITS
     for c in commits:
+        if c and c >= 14 and r: break
         for _ in range(tries):
             s = schedule(prog, rng, c, limit=(r.n if r else 250), noise=rng.choice((0.5, 1.5, 4)))
             if s and (r is None or len(s.words) < r.n):
@@ -922,7 +925,7 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2):
     need = any(224 <= a < 246 for a in p.out)
     ported = any(224 <= a < 246 and a not in L.addr.values() and l > 1 for a, l in p.out.items())
     res, last_commit = None, -1
-    for c in ([None] if not need else [0] if not ported else range(1, 14)):
+    for c in ([None] if not need else [0] if not ported else COMMITS):
         if pages(L, max(4, tries // 4), c, 1 if abc else -1): last_commit = c; break
     else: raise CompileError('no schedule found')
     res = pages(L, tries, c, 1 if abc else -1)
