@@ -305,7 +305,7 @@ The claim to prove is: **what the pins do is what the Verilog says.** It is spli
 
 Then checks that share nothing with the design:
 - The test benches that come with the open cores, run against the chip instead of the core.
-- Protocol decoders and device models written by others (sigrok, cocotb extensions), and by a second author who sees only this document.
+- Protocol decoders and device models written by others (sigrok, cocotb extensions), and by a second Claude Code agent that sees only this document.
 - Planted bugs in the compiler, the model and the RTL. Every one must be caught, and we list which check caught it.
 
 Step 1 matters most for how this was built. An AI wrote the compiler, and compilers have bugs. The proof means a bug costs us a

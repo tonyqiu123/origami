@@ -18,8 +18,10 @@ module tt_um_tonyqiu123_origami (
 );
     localparam NS = `ORIGAMI_SHEETS;
 
-    // ---- reset leaves on a clock edge
+    // ---- reset leaves on a clock edge. The second flip-flop is an asynchronous reset for the rest and an ordinary signal here, on purpose
+    /* verilator lint_off SYNCASYNCNET */
     reg [1:0] rst_q;
+    /* verilator lint_on SYNCASYNCNET */
     always @(posedge clk or negedge rst_n)
         if (!rst_n) rst_q <= 2'b00; else rst_q <= {rst_q[0], 1'b1};
     wire rst_i = rst_q[1];
@@ -124,7 +126,7 @@ module tt_um_tonyqiu123_origami (
     assign uio_oe      = pin_q[15:8] & owned[7:0];
     assign uo_out[7:2] = pin_q[21:16];
 
-    wire _unused = &{1'b0, ena, 1'b0};
+    wire _unused = &{1'b0, ena, owned[13:8], m_en, m_wr, 1'b0};
 endmodule
 
 `default_nettype wire

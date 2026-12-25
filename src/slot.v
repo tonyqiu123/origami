@@ -74,18 +74,18 @@ module origami_slot (
     wire       pop, push, in_valid, in_valid_n, in_ready, out_valid, out_ready_n;
     wire [7:0] in_data, out_data;
     wire [2:0] in_used, out_used;
-    wire       unused_ready;
+    wire       unused_ready, unused_ready_n, unused_valid_n;
 
     assign x_take = src[2] & x_valid & in_ready;
     origami_link link_in (
         .clk(clk), .rst_n(rst_n), .clear(clear_links),
         .push(src[2] ? x_valid : h_push), .din(src[2] ? x_data : d),
-        .pop(pop), .dout(in_data), .valid(in_valid), .valid_n(in_valid_n), .ready(in_ready), .ready_n(), .used(in_used)
+        .pop(pop), .dout(in_data), .valid(in_valid), .valid_n(in_valid_n), .ready(in_ready), .ready_n(unused_ready_n), .used(in_used)
     );
     origami_link link_out (
         .clk(clk), .rst_n(rst_n), .clear(clear_links),
         .push(push), .din(out_data),
-        .pop(h_pop | o_take), .dout(o_data), .valid(out_valid), .valid_n(), .ready(unused_ready), .ready_n(out_ready_n), .used(out_used)
+        .pop(h_pop | o_take), .dout(o_data), .valid(out_valid), .valid_n(unused_valid_n), .ready(unused_ready), .ready_n(out_ready_n), .used(out_used)
     );
     assign o_valid = out_valid;
     assign levels  = {1'b0, in_used, 1'b0, out_used};
@@ -109,7 +109,7 @@ module origami_slot (
     assign m_wr   = h_mem_wr;
     assign m_addr = mem_en ? mem_addr : h_addr;
 
-    wire _unused = &{1'b0, busy, in_valid, unused_ready, h_addr[7:4], 1'b0};
+    wire _unused = &{1'b0, busy, in_valid, unused_ready, unused_ready_n, unused_valid_n, h_addr[7:4], 1'b0};
 endmodule
 
 `default_nettype wire

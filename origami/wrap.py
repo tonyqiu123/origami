@@ -8,6 +8,9 @@ For this to look the same from outside, no output may depend on an input in the 
 What `wrapper` does not show: speed, because the chip clock here is far faster than the real one so that a pass fits into any
 bench clock; and the time from chip reset to the first commit, because the pins start at the program's starting levels.
 `shell_wrapper` below runs at the real clock rate.
+
+Inputs that a test bench leaves unknown (x) reach the program as random levels, new in each pass. Passing x on would only test the
+simulator: a table lookup with one x in its index gives x even when the result does not depend on that bit.
 """
 from . import isa
 
@@ -32,7 +35,12 @@ def wrapper(r, name, ports, inputs, outputs, clock_ps, params=None, fixed=None, 
     for p, addrs in inputs.items():
         if p not in ports: continue
         for i in range(ports[p][1]): pins[addrs[i] - 192] = f'{p}[{i}]' if ports[p][1] > 1 else p
-    v.append('    wire [12:0] pins = {' + ', '.join(reversed(pins)) + '};')
+    v.append('    wire [12:0] raw = {' + ', '.join(reversed(pins)) + '};')
+    v.append("""    // a real pin reads 0 or 1. Where the bench drives x or z, each pass gets a random level, so the program must not depend on it
+    reg [12:0] noise = 0; wire [12:0] pins;
+    genvar pg; generate for (pg = 0; pg < 13; pg = pg + 1) begin : level
+        assign pins[pg] = (raw[pg] === 1'b0 || raw[pg] === 1'b1) ? raw[pg] : noise[pg];
+    end endgenerate""")
     v.append('''    wire [21:0] staged; wire commit; wire m_en, m_wr; wire [7:0] m_addr; wire [63:0] mem_q;
     reg fclk = 0, rst_n = 0, go = 0;
     reg [21:0] pin_q;
@@ -61,6 +69,7 @@ def wrapper(r, name, ports, inputs, outputs, clock_ps, params=None, fixed=None, 
     endtask
     // One pass for each clock edge. It starts before the edge and can end after it, so the start is a separate event.
     reg start = 0; integer started = 0;
+    always @(start) noise = $random;
     always @(posedge {clk}) start <= #{clock_ps - lead} ~start;
     always @(start) begin go = 1; tick(1); go = 0; tick({n + 5}); started = started + 1; end''')
     for p, val in (fixed or {}).items():

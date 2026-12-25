@@ -1,0 +1,298 @@
+{
+ "made_from": "https://github.com/nandland/spi-master at commit 1ab581969f8ea2f794072a144b55cd74e5a54f34, unchanged",
+ "licence": "MIT",
+ "licence_text": [
+  "MIT License",
+  "",
+  "Copyright (c) 2019 russell-merrick",
+  "",
+  "Permission is hereby granted, free of charge, to any person obtaining a copy",
+  "of this software and associated documentation files (the \"Software\"), to deal",
+  "in the Software without restriction, including without limitation the rights",
+  "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+  "copies of the Software, and to permit persons to whom the Software is",
+  "furnished to do so, subject to the following conditions:",
+  "",
+  "The above copyright notice and this permission notice shall be included in all",
+  "copies or substantial portions of the Software.",
+  "",
+  "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR",
+  "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
+  "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+  "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+  "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+  "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+  "SOFTWARE."
+ ],
+ "name": "spi_master_nandland",
+ "words": [
+  "b18c0c9d9e5818c9",
+  "139d83789ee814a0",
+  "1b0c8d1e1f040000",
+  "03f066829f840000",
+  "3a1b809ea0040000",
+  "090c009da0840000",
+  "7e9e70008c840000",
+  "7e9f70008d040000",
+  "4470668000840000",
+  "4790109f8380981a",
+  "3188089d21089410",
+  "020083829d840000",
+  "2b092108a1840000",
+  "551c00007b840000",
+  "22701d0001040000",
+  "551d800002040000",
+  "3b901f8001b79081",
+  "55640000033594bf",
+  "6ea1700008d97cd0",
+  "557000007b0a1000",
+  "777020800c040000",
+  "551c800078040000",
+  "4c9c81801c840000",
+  "46f078a078840000",
+  "6f08701d08040000",
+  "088381801d040000",
+  "00a189701c040000",
+  "5df0218009040000",
+  "38706682f07c0000"
+ ],
+ "image": [
+  1,
+  0,
+  7,
+  7,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0
+ ],
+ "commit": 0,
+ "longest_pass": 29,
+ "pages": null,
+ "own": {
+  "uio": 1,
+  "uo": 3
+ },
+ "slots": {
+  "table": 29,
+  "byte": 8
+ },
+ "registers": {
+  "$auto$async2sync.cc:253:execute$309": [
+   [
+    240,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$311": [
+   [
+    56,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$315": [
+   [
+    248,
+    0
+   ],
+   [
+    249,
+    0
+   ],
+   [
+    250,
+    0
+   ],
+   [
+    251,
+    0
+   ],
+   [
+    252,
+    0
+   ],
+   [
+    253,
+    0
+   ],
+   [
+    254,
+    0
+   ],
+   [
+    255,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$319": [
+   [
+    16,
+    0
+   ],
+   [
+    17,
+    0
+   ],
+   [
+    18,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$327": [
+   [
+    241,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$301": [
+   [
+    24,
+    0
+   ],
+   [
+    25,
+    0
+   ],
+   [
+    26,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$317": [
+   [
+    1,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$307": [
+   [
+    48,
+    0
+   ],
+   [
+    49,
+    0
+   ],
+   [
+    50,
+    0
+   ],
+   [
+    51,
+    0
+   ],
+   [
+    52,
+    0
+   ],
+   [
+    53,
+    0
+   ],
+   [
+    54,
+    0
+   ],
+   [
+    55,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$323": [
+   [
+    224,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$313": [
+   [
+    32,
+    0
+   ],
+   [
+    33,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$305": [
+   [
+    57,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$303": [
+   [
+    40,
+    0
+   ],
+   [
+    41,
+    0
+   ],
+   [
+    42,
+    0
+   ],
+   [
+    43,
+    0
+   ],
+   [
+    44,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$299": [
+   [
+    58,
+    0
+   ]
+  ],
+  "$auto$async2sync.cc:253:execute$297": [
+   [
+    59,
+    0
+   ]
+  ]
+ },
+ "source": {
+  "spi_master_nandland.v": "8e0e71aafbe1373330e9ce700ec8f9aacdac1497ecd510d93ce6e9a80415c39e",
+  "SPI_Master.v": "61bcaf5c4f81ef1f6bb247114ac51155e32ed714eca371f207a0793928771842"
+ },
+ "parameters": {},
+ "fixed_inputs": {},
+ "proof": {
+  "proved": true,
+  "seconds": 7.8,
+  "pages": 1,
+  "state_bits": 37,
+  "constant_bits": 0,
+  "ranges": 1
+ },
+ "virtual_clock_hz": 2000000,
+ "most_hz": 2068965
+}

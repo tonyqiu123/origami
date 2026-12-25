@@ -11,7 +11,7 @@ jobs:
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Lint
-        run: verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -DORIGAMI_SHEETS=4 --top-module tt_um_tonyqiu123_origami src/*.v
+        run: for n in 1 2 4; do verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -DORIGAMI_SHEETS=$n --top-module tt_um_tonyqiu123_origami src/*.v; done
       - name: Datapath against the model written from the specification
         run: python3 test/lockstep/run.py 500000 ${{ github.run_number }}
 
@@ -41,6 +41,23 @@ jobs:
       - run: $(cat python_path) programs/build.py ${{ matrix.core }}
       - uses: actions/upload-artifact@v7
         with: { name: 'program-${{ matrix.core }}', path: programs/build/*.json }
+
+  planted:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install -r origami/requirements.txt && which python > python_path
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
+      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
+      - name: The proof must reject planted faults
+        run: $(cat python_path) test/compiler/planted.py ${{ matrix.core }} 40
 
   on_chip:
     needs: program

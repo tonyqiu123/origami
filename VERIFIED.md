@@ -1,77 +1,90 @@
-# Measured numbers and the command behind each
+# What has been measured, and how to repeat it
 
-Tools: Yosys 0.72. Cell library: IHP-Open-PDK, sg13cmos5l standard cells, main branch at e73adb4045.
-`$PDK` is the folder holding the two .lib files, renamed typ.lib and slow.lib (1.20 V 25 C, 1.08 V 125 C).
+Every number here comes from a command in this repository, or from a named file of the PDK. Estimates are marked as estimates.
+Tools: Yosys 0.72, Icarus Verilog 13, cocotb 2.1.0 (1.9.2 for the upstream benches), Python 3.12. Dates are 2026.
+The `prove` workflow runs the same commands on every push.
 
-| Number | Value | How |
+## Programs proved equal to their source
+
+The sources are the authors' own files, unchanged, at the commits in `cores/pool.json`. The proof covers every state the core can reach and every
+level of the inputs (SPEC.md section 9, step 1). It is about the program words that the file holds, run by the datapath `src/exec.v` itself.
+
+| Core | Words in the longest pass | Words in all | Fastest virtual clock at 60 MHz | Clock the core needs | Proof |
+|---|---|---|---|---|---|
+| uart_alexforencich, both directions | 29 | 29 | 2,068,965 Hz | 921,600 Hz, 115,200 baud | proved, 4 s |
+| i2c_slave_alexforencich, 8 pages | 31 | 205 | 1,935,483 Hz | 1,200,000 Hz, 100 kHz bus | proved, 24 s |
+| spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz, 500 kHz clock | proved, 8 s |
+| uart_rx, alone, all ports on pins | 19 | 19 | | test bench only | proved |
+| uart_tx, alone, all ports on pins | 45 | 45 | | test bench only | proved |
+
+Commands: `python cores/fetch.py NAME`, then `python programs/build.py --no-abc NAME`. The last two rows: `python test/upstream/run_uart.py --make`.
+
+## The cores' own test benches, run on the chip
+
+alexforencich/verilog-uart ships a cocotb bench for each direction. The files are used as they are. A module with the core's name and ports holds the
+chip's RTL and the compiled program in place of the core (`origami/wrap.py`).
+
+| Bench | On the original source | On the chip's RTL |
+|---|---|---|
+| test_uart_rx | 2 of 2 pass | 2 of 2 pass |
+| test_uart_tx | 2 of 2 pass | 2 of 2 pass |
+
+Commands: `python test/upstream/run_uart.py --source`, `python test/upstream/run_uart.py --bench`.
+
+What this does not show: speed. The bench clock is 125 MHz, so the simulated chip clock is made fast enough for a whole pass to fit in it. Pins that the
+bench leaves unknown get a random level in every pass, because a real pin is always 0 or 1.
+
+## Can the proof fail?
+
+`python test/compiler/planted.py NAME COUNT` plants faults in a compiled program: a second commit, a commit in the wrong word, a wrong next page, a page
+byte put right too late, a false fact, and random one-bit faults. An accepted fault that shows a difference on random states fails the test.
+
+| Program | Faults that must be rejected | Harmless changes | Random one-bit faults |
+|---|---|---|---|
+| uart_alexforencich | 5 of 5 rejected | 2 of 2 accepted | 24: 18 rejected, 6 accepted. The 6 agree with the core on random states |
+| spi_master_nandland | 5 of 5 rejected | 2 of 2 accepted | 24: 15 rejected, 9 accepted. The 9 agree with the core on random states |
+
+A flipped bit can be harmless: an operand that the word does not use, or a state that cannot happen.
+
+The proof has already found a real compiler bug. In `uart_rx`, in one idle state, a register became 128 where the source gives 0, because two updates of the
+register shared a word. Random testing had passed that program. `python test/compiler/counterexamples.py` keeps the case.
+
+## The chip
+
+| Test | Result | Command |
+|---|---|---|
+| `src/exec.v` against the Python model written from SPEC.md | 30,000 random words, 0 differences | `python test/lockstep/run.py 30000 7` |
+| Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
+| Whole chip, the proved UART loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | the same command |
+| Lint, one, two and four sheets | no warnings | `verilator --lint-only -Wall`, full line in `.github/workflows/prove.yaml` |
+
+### Programs on one sheet against the protocol checkers
+
+The checkers in `checkers/` were written by a second Claude Code agent, from SPEC.md and the protocol standards. It has no part in the RTL or the compiler.
+Command: `python test/pool/run.py NAME`. Pins start at the program's starting levels here, so the time from chip reset to the first commit is not covered
+(SPEC.md section 5).
+
+| Program | Result |
+|---|---|
+| uart_alexforencich | passes, both directions, 115,200 baud measured |
+| i2c_slave_alexforencich | passes, 100 kHz bus |
+| spi_master_nandland | passes, mode 0, 500 kHz clock |
+
+The SPI controller first failed: its select was low for 0.56 us with no clock edge right after reset. The flash data sheet allows that
+(`checkers/DISPUTES.md`, 1). The checker now accepts exactly that case.
+
+## Sizes and times from the PDK
+
+IHP-Open-PDK, sg13cmos5l.
+
+| Number | Value | Where |
 |---|---|---|
 | 8x4 die | 1724.16 x 710.64 um | `DIEAREA` in tt-support-tools, tech/ihp-sg13cmos5l/def/tt_block_8x4_pgvdd.def |
 | SRAM 256 x 64 | 784.48 x 118.78 um | `SIZE` in RM_IHPSG13_1P_256x64_c2_bm_bist.lef |
-| SRAM clock to output, slow corner | 5.15 to 5.32 ns | `cell_rise` table of A_DOUT in RM_IHPSG13_1P_256x64_c2_bm_bist_slow_1p08V_125C.lib |
-| Prototype sheet area | 53,176 um2, 3,941 cells, 348 flip-flops | command A |
-| Prototype execute step, slow corner, no wires | 4.57 ns | command B |
-| Slots and flip-flops of open cores | table in SPEC.md section 7 | command C |
+| SRAM clock to output, slow corner | 5.15 to 5.32 ns | `cell_rise` of A_DOUT in RM_IHPSG13_1P_256x64_c2_bm_bist_slow_1p08V_125C.lib |
 
-Not yet measured: anything after place and route. The slot counts in SPEC.md section 7 come from a cost model, not from the compiler.
+## Not measured yet
 
-## Compiled programs, 2026-12-24
-
-**None of these is proved yet.** The compiler's own random check passes for all three (200 random states for each page). Sources are unchanged.
-Tables were mapped by the Python mapper and `origami/resub.py`, without ABC.
-
-| Program | Words in the longest pass | Words in all | Fastest virtual clock at 60 MHz | Clock needed | On the chip RTL |
-|---|---|---|---|---|---|
-| uart_alexforencich, both directions | 29 | 29 | 2,068,965 Hz | 921,600 Hz | passes |
-| i2c_slave_alexforencich, 8 pages | 31 | 205 | 1,935,483 Hz | 1,200,000 Hz | passes |
-| spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz | passes, see below |
-
-Programs: `python programs/build.py --no-prove --no-abc`. Chip column: `python test/pool/run.py` (RTL in Icarus Verilog, one sheet, bytes put
-straight into the links, benches of `cores/bench`). It starts with the pins at the program's starting levels, so it does not cover the time from
-chip reset to the first commit (SPEC.md section 5).
-
-The SPI controller first failed its bench: one select of 0.56 us with no clock edge right after reset. That was settled from the flash data
-sheet as allowed (checkers/DISPUTES.md, 1), the bench now accepts exactly that case, and the unchanged program passes.
-
-**Planted faults, partly run.** One random bit of the SPI program flipped, four trials: the bench caught three. The fourth (word 14, table 44
-to 54) passed the bench. Open: whether it changes anything that can happen, or the bench misses it. The same trials on the UART were stopped
-before they finished.
-
-| Test | Result | How |
-|---|---|---|
-| `exec.v` against the Python model | 30,000 random words, 0 differences | `python test/lockstep/run.py 30000 3` |
-| Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
-| Whole chip, the UART program loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | `make -B COCOTB_TEST_MODULES=test_uart PROGRAM=<repo>/programs/build/uart_alexforencich.json` in test/ |
-| The upstream benches of uart_rx and uart_tx on the original source, as a baseline | pass, 2 tests each | `python test/upstream/run_uart.py --source` |
-
-## Estimates before the compiler
-
-A:
-```
-cd research/estimate
-yosys -p "read_verilog -sv sheet_proto.v; synth -flatten -top sheet_proto; dfflibmap -liberty $PDK/typ.lib; abc -liberty $PDK/slow.lib -D 16000; opt_clean -purge; stat -liberty $PDK/typ.lib"
-```
-B:
-```
-yosys -p "read_verilog -sv sheet_proto.v; synth -flatten -top sheet_proto; dfflibmap -liberty $PDK/slow.lib; abc -liberty $PDK/slow.lib -D 16000 -script +strash;ifraig;scorr;dc2;dch,-f;map,-B,0.9,-D,16000;topo;buffer,-c,-N,16;upsize,-D,16000;dnsize,-D,16000;stime,-p"
-```
-C:
-```
-python3 research/estimate/est.py yosys <top module> <verilog files>
-```
-
-| Repository | Commit | Modules tried |
-|---|---|---|
-| alexforencich/verilog-uart | 1b867e5 | uart_tx, uart_rx, uart |
-| alexforencich/verilog-i2c | a65be40 | i2c_slave, i2c_master, i2c_single_reg |
-| ben-marshall/uart | 5fd2db8 | uart_tx, uart_rx |
-| nandland/spi-master | 1ab5819 | SPI_Master |
-| nandland/spi-slave | e12af34 | SPI_Slave (two clocks) |
-| chance189/I2C_Master | 84cdaab | i2c_master (both edges) |
-| vishrutsharma777/manchester-encoding | 303153e | manchester_enc, manchester_dec |
-| splinedrive/fpga_neo_pixel | 97d94be | ws2812_ctl (too big), ws2812_sequence |
-| Logic-Bai/fpga_i2c_slave | 9673e35 | i2c_slave |
-| smartfoxdata/ps2_ascii | d729f93 | ps2_scan2ascii |
-| urish/tt-usbcdc-device | 33340b5 | uart_tx, uart_rx |
-| Tommydag/CAN-Bus-Controller | 8a5e52d | can_tx (too big) |
-| ChrisPVille/jtaglet | 6cccf69 | jtaglet (both edges) |
-| GhlHub/servo_pwm | 336b4e3 | servo_pwm_ch (vendor pad, did not synthesise) |
+- Anything after place and route: area, timing, power.
+- The area and speed tables in SPEC.md sections 6 and 7. They come from an early prototype and a counting script that are not in this repository, so take
+  them as estimates.
