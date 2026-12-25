@@ -347,7 +347,7 @@ later. Word k of a pass shows its pins 3 + k clocks after the tick. For the I2C 
 - Operation 2 runs a word with the inputs that the last pass sampled, or 0 after `rst_n`. Bytes 26 and 27 and the carry are as they are now. An end mark ends nothing there.
 - If two sheets own the same pin, the last commit counts, and in the same clock that of the higher sheet. If nobody owns it, a `uio` pin is released and a `uo` pin keeps its level.
 - Bits 3 and 2 of the command byte are ignored. Sheets that the chip does not have, operations 0 and 8 to 15, and settings 14, 15 and from 17 on do nothing, and their
-  answers have no meaning. Setting 16 is the same for every sheet number.
+  answers have no meaning. Settings 10 and 12 may only name a sheet that the chip has. Setting 16 is the same for every sheet number.
 
 A program file lists where each register of the Verilog lives, so the host can stop a sheet and print them by name.
 

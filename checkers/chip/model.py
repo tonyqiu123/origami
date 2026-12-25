@@ -22,6 +22,18 @@ Transfer = namedtuple("Transfer", "fall rises bits back rise")          # clocks
 step = lru_cache(maxsize=None)(is_end)
 
 
+def settled(seen, need, clocks=3):
+    """Both records of a line without the pulses that are shorter than that, and with the times of `seen` where they differ by no more."""
+    def long(record):
+        out = []
+        for (clock, level), (end, _) in zip(record, record[1:] + [(float("inf"), 0)]):
+            if end - clock > clocks and (not out or out[-1][1] != level):
+                out.append((clock, level))
+        return out
+    seen, need = long(seen), long(need)
+    return seen, [(a[0] if abs(a[0] - b[0]) <= clocks else b[0], b[1]) for a, b in zip(seen, need)] + need[len(seen):]
+
+
 class Sheet:
     def __init__(self, number):
         self.number = number
