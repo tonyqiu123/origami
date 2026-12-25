@@ -21,7 +21,10 @@ reg [8:0] got = 0;
 reg [7:0] last = 0;
 reg [2:0] sent = 0;             // counts to five
 reg miso_was = 1;               // the level of a clock of SCK before
+reg [1:0] rest = 0;             // clocks since the last byte, a divider that never stops
 wire fifth = sent == 4, again = FAULT == 12 && twice;
+// With FAULT 18 the select comes together with the first edge of SCK, but only if a byte comes after a pause, and then one time in four.
+wire early = FAULT == 18 && open && rest == 3;
 wire [5:0] n = at + 1;
 wire go = busy && !(FAULT == 17 && !slow);
 wire rise = go && n[1:0] == RISE[1:0] && n >= RISE && at < 4 * CLOCKS, fall = go && n[1:0] == RISE[1:0] + 2'd2 && n > RISE;
@@ -34,6 +37,7 @@ always @(posedge clk) begin
     out_valid <= 0;
     more <= 0;
     slow <= !slow;
+    rest <= busy ? 0 : rest + 1;
     mosi_was <= {mosi_was[0], out[9]};
     if (rst) begin
         busy <= 0;
@@ -57,7 +61,7 @@ always @(posedge clk) begin
                 open <= 1;
                 at <= 0;
                 slow <= 0;
-                sck <= FAULT == 10;
+                sck <= FAULT == 10 || early;
                 out <= {FAULT == 1 ? turned(given) : given, 2'b00};
             end
         end

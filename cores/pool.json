@@ -6,7 +6,9 @@
   "top": "the core module that the shell instantiates",
   "virtual_clock_hz": "the clock for which speed is given. pin means that clk is an edge of a protocol pin",
   "clocks": "clocks in the core inside its shell",
+  "same_pass": "the pass shows the pins as they are after its clock edge. One rule for this file and for the hold-out test, in the words of draw.py: same_pass if the core answers a clock made by somebody else, or makes a clock on its pins and reads the answer only one virtual clock after the edge",
   "status": "what has been run on the shell so far",
+  "fails": "only for a core that fails its own bench as it is, in an ordinary simulator: a regular expression that is found in the message of the bench. bench/planted.py looks for it, and so does the test on the chip, where the core has to fail for the same reason",
   "notes": "one line of 160 characters at most, for a table",
   "details": "what else to know before working with the core",
   "data": "files that the core reads while it is compiled or simulated, by their path from the repository. Start the tool there"
@@ -206,6 +208,7 @@
    },
    "shell": "shells/i2c_slave_alexforencich.v",
    "virtual_clock_hz": 1200000,
+   "same_pass": true,
    "speed": "100 kHz Standard-mode",
    "clocks": 1,
    "edges": "posedge",
@@ -222,7 +225,7 @@
     "how": "In tb: python test_i2c_slave.py. Needs MyHDL and its VPI module for Icarus Verilog (myhdl.vpi)."
    },
    "notes": "It moves SDA three clocks after SCL falls. I2C allows 3.45 us for that at 100 kHz, so the clock is 1.2 MHz. It holds SCL while it waits for a byte.",
-   "details": "The core moves SDA FILTER_LEN + 2 clocks after it can first see SCL low. UM10204 gives 3.45 us at 100 kHz, so three clocks plus the delay of the chip need about 1.2 MHz with FILTER_LEN 1. At a slower clock it still works with a controller that samples late, but it breaks tVD;DAT. It stretches SCL while it waits for a byte or for room.",
+   "details": "The core moves SDA FILTER_LEN + 2 clocks after it can first see SCL low. UM10204 gives 3.45 us at 100 kHz, so three clocks plus the delay of the chip need about 1.2 MHz with FILTER_LEN 1. At a slower clock it still works with a controller that samples late, but it breaks tVD;DAT. It stretches SCL while it waits for a byte or for room. same_pass: it answers SCL, a clock of the other side.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 36 flip-flops"
   },
   {
@@ -321,6 +324,7 @@
    },
    "shell": "shells/spi_slave_nandland.v",
    "virtual_clock_hz": 2000000,
+   "same_pass": true,
    "speed": "SCK is a clock of its own here, clk only has to be faster than a byte",
    "clocks": 2,
    "edges": "posedge clk, posedge SCK, asynchronous select",
@@ -338,7 +342,8 @@
     "how": "Not run yet. Compile with the core and run. It prints values and does not check them."
    },
    "notes": "It fails in an ordinary simulator too: it sends its first bit twice, so a controller reads 0x96 as 0xCB. What it receives is right.",
-   "details": "Two clocks (clk and SCK), select as an asynchronous reset that loads data, and a high impedance value inside the core. MISO changes on the rising edge, which is the sampling edge in mode 0, and the first bit is sent twice. A controller that samples on the edge reads 0x96 as 0xCB. It needs a controller that samples later.",
+   "details": "Two clocks (clk and SCK), select as an asynchronous reset that loads data, and a high impedance value inside the core. MISO changes on the rising edge, which is the sampling edge in mode 0, and the first bit is sent twice. A controller that samples on the edge reads 0x96 as 0xCB. It needs a controller that samples later. same_pass: it answers SCK, a clock of the other side.",
+   "fails": "received=\\[203\\]",
    "status": "receives right, but fails its simulation on MISO. Yosys 0.72: 44 flip-flops"
   },
   {
@@ -596,6 +601,7 @@
    },
    "notes": "It fails in an ordinary simulator too: it samples at the end of a bit and reads 0x4F as 0xA7, and it sends its top data bit again as the stop bit.",
    "details": "Two clocks derived in logic, no reset, blocking and non-blocking writes to the same registers in the receiver, state codes held in registers. The dividers count one clock too many, and a count that is a power of two is cut to 0, so the clock has to be chosen with care: at 1,228,800 Hz the core does not work. The receiver takes each bit about 32 sixteenths of a bit after the start edge and later, so at the end of the bit and not in its middle, and its clock is never faster than the nominal one. 8 of 13 bytes were received wrong, for example 0x4F as 0xA7. The transmitter does not drive the line high in its stop state, so the top data bit stays there in place of the stop bit: only the 3 of 13 bytes with that bit set got through.",
+   "fails": "got \\[167, 0, 255, 85, 170, 129",
    "status": "fails its simulation in both directions. Yosys 0.72: 62 flip-flops",
    "includes": [
     "uart/UartStates.vh"
@@ -646,9 +652,10 @@
     ],
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
-   "notes": "It needs a running SCK as an input, made by a divider of the same repository. The select is on a uio pin, so it needs a pull-up until the program starts.",
-   "details": "Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample.",
-   "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys 0.72: 24 flip-flops"
+   "notes": "It fails in an ordinary simulator too: after a pause its select can fall with the first SCK edge, in one phase of four. Bytes without a pause are right.",
+   "details": "Safe: bytes that follow each other without a pause, the 14 in a row of the bench were right. Not safe: a byte that comes after a pause, and the first byte is one too. The core needs a running SCK as an input, made by a divider of the same repository, and a byte that finds it at rest starts in the next clock in which that SCK is low. SCK is low for two clocks. If in_valid rises in the second one, the select falls together with the first rise of SCK, and a target that needs time between the two can miss the first bit. Measured with pauses that meet all four phases: the wires were right in three, and wrong both times in the fourth. Nothing in the shell or on the chip keeps a byte out of that phase. checkers/DISPUTES.md, 17. Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample. The select is on a uio pin, so it needs a pull-up until the program starts.",
+   "fails": "spi\\.lead: first clock edge 0\\.0 ns after select",
+   "status": "right for bytes in a row, but fails its simulation for a byte after a pause (checkers/DISPUTES.md, 17). Yosys 0.72: 24 flip-flops"
   },
   {
    "name": "spireg_opensatellite",
@@ -668,6 +675,7 @@
    },
    "shell": "shells/spireg_opensatellite.v",
    "virtual_clock_hz": 2000000,
+   "same_pass": true,
    "speed": "250 kHz SCK, mode 0",
    "clocks": 1,
    "edges": "posedge",
@@ -685,6 +693,7 @@
     "how": "Not run yet. Compile with rtl/spireg.v and rtl/spireg_example.v. It prints values and does not check them."
    },
    "notes": "Samples SCK with three flip-flops, so it is a target with one clock. MISO is always driven.",
+   "details": "same_pass: it answers SCK, a clock of the other side.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 45 flip-flops"
   },
   {
@@ -807,6 +816,7 @@
    },
    "shell": "shells/i2s_top_tx_matejgomboc.v",
    "virtual_clock_hz": 2000000,
+   "same_pass": true,
    "speed": "8,000 samples a second, stereo, 8 bit, SCK 128 kHz",
    "clocks": 1,
    "edges": "posedge",
@@ -823,6 +833,7 @@
     "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
    },
    "notes": "Asynchronous reset.",
+   "details": "same_pass: it answers SCK and WS, clocks of the other side.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 17 flip-flops",
    "includes": [
     "bus_cnt_width.v"
@@ -848,6 +859,7 @@
    },
    "shell": "shells/i2s_top_rx_matejgomboc.v",
    "virtual_clock_hz": 256000,
+   "same_pass": true,
    "speed": "8,000 samples a second, stereo, 8 bit, SCK 128 kHz",
    "clocks": 2,
    "edges": "posedge clk, both edges of a clock made in the shell",
@@ -864,6 +876,7 @@
     "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
    },
    "notes": "It uses both edges of its clock. The shell makes that clock from clk, and it is also the output SCK.",
+   "details": "same_pass: SCK is clk / 2. The other side changes SD after SCK falls, and the core takes it as SCK rises, only one clock later. Without same_pass the core read 0x4F as 0x27 on the chip, each bit one place late.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 14 flip-flops",
    "includes": [
     "bus_cnt_width.v"
@@ -895,6 +908,7 @@
    },
    "shell": "shells/jtaglet_chrispville.v",
    "virtual_clock_hz": 500000,
+   "same_pass": true,
    "clock_pin": "ui_in[2]",
    "speed": "TCK up to 125 kHz",
    "clocks": 1,
@@ -911,7 +925,7 @@
     "how": "The repository has no test bench for this module."
    },
    "notes": "Its clock is the pin TCK, and it uses both edges. TCK is a quarter of the virtual clock at most, so that each level lasts for two.",
-   "details": "clk is TCK, an edge of a pin. On the chip that pin is clock_pin, and the program looks at it in each virtual clock. JTAG has no lowest TCK, so the virtual clock is only as high as the program allows. TDO uses the falling edge. Asynchronous reset.",
+   "details": "clk is TCK, an edge of a pin. On the chip that pin is clock_pin, and the program looks at it in each virtual clock. JTAG has no lowest TCK, so the virtual clock is only as high as the program allows. TDO uses the falling edge. Asynchronous reset. same_pass: it answers TCK, a clock of the other side.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 67 flip-flops"
   },
   {
@@ -1333,6 +1347,7 @@
    },
    "notes": "It fails in an ordinary simulator too: its ACK starts 8.4 bit times after a report, and USB allows 7.5. Its clock of 12 MHz leaves five slots.",
    "details": "Its program is a ROM of 700 words of 4 bits, read from a file. The path starts at the root of the repository, so tools have to be started there (fetch.work_dir). In simulation it sets up a low speed keyboard and reads its keys, but its ACK starts 8.4 bit times after a report, and USB 2.0 section 7.1.18.1 allows a host 7.5. Its first keep-alive is also too long in simulation, from a counter without a reset value. Run with the core's own SIM_FAST, which shortens its waits.",
+   "fails": "usb\\.eop_width: SE0 lasts 2000 ns\\s.*usb\\.late: ACK starts 8\\.4",
    "status": "fails its simulation (checkers/DISPUTES.md, 7), but the keys arrive. Yosys 0.72: 208 flip-flops and 2920 bits of memory"
   },
   {
@@ -1525,6 +1540,7 @@
    },
    "shell": "shells/opendap_sw_dp_wren6991.v",
    "virtual_clock_hz": "pin",
+   "same_pass": true,
    "speed": "SWCLK up to what the slots allow",
    "clocks": 1,
    "edges": "posedge",
@@ -1541,7 +1557,7 @@
     "how": "Not run. It is built with Yosys and a C++ compiler."
    },
    "notes": "Not tested: an always block and a submodule drive the same registers, swdo and swdo_en. Verilog does not allow that, and tools read it differently.",
-   "details": "Icarus Verilog 13 refuses the core, because swdo and swdo_en in opendap_sw_dp_serial_comms.v are driven by an always block and by the output of a submodule at once. The pinned commit is the newest one upstream. clk is SWCLK, an edge of a pin. The core starts in the dormant state, the host has to wake it up (Arm IHI 0031G, B5.3.4). The access port is made in the shell. Asynchronous reset.",
+   "details": "Icarus Verilog 13 refuses the core, because swdo and swdo_en in opendap_sw_dp_serial_comms.v are driven by an always block and by the output of a submodule at once. The pinned commit is the newest one upstream. clk is SWCLK, an edge of a pin. The core starts in the dormant state, the host has to wake it up (Arm IHI 0031G, B5.3.4). The access port is made in the shell. Asynchronous reset. same_pass: it answers SWCLK, a clock of the other side.",
    "status": "not compiled: Icarus Verilog 13 refuses two registers that are driven twice, see details. Yosys 0.72: 99 flip-flops"
   },
   {
@@ -1559,6 +1575,7 @@
    "parameters": {},
    "shell": "shells/swdcap_disdi.v",
    "virtual_clock_hz": 10000000,
+   "same_pass": true,
    "speed": "SWCLK below clk",
    "clocks": 2,
    "edges": "posedge clk, posedge SWCLK",
@@ -1575,7 +1592,7 @@
     "how": "Not run. The bench is for the Tiny Tapeout wrapper around this module."
    },
    "notes": "Does not fit: it has 515 flip-flops, not counting its four synchronisers, and two sheets have 382.",
-   "details": "Two clocks (clk and SWCLK) with synchronisers between them, and generated source. The count is without those in its four synchroniser modules, which the source asks to keep apart.",
+   "details": "Two clocks (clk and SWCLK) with synchronisers between them, and generated source. The count is without those in its four synchroniser modules, which the source asks to keep apart. same_pass: it answers SWCLK, a clock of the other side.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 515 flip-flops and 8 bits of memory, see details"
   },
   {
@@ -1593,6 +1610,7 @@
    "parameters": {},
    "shell": "shells/mdio_master_alexforencich.v",
    "virtual_clock_hz": 1000000,
+   "same_pass": true,
    "speed": "MDC at 250 kHz",
    "clocks": 1,
    "edges": "posedge",
@@ -1605,8 +1623,8 @@
     "files": [],
     "how": "The repository has no test bench for this module."
    },
-   "notes": "It takes MDIO four clocks after MDC rises, and a transceiver may need 300 ns, so its clock must stay below 13.3 MHz. A bit is four clocks.",
-   "details": "The prescaler is an input of the core and is tied to 1, the least that works. The standard has no lower limit for MDC.",
+   "notes": "It takes MDIO one clock after MDC rises, and a transceiver may need 300 ns, so its clock must stay below 3.3 MHz. A bit is four clocks.",
+   "details": "same_pass: the transceiver changes MDIO after MDC rises, and the core takes it as many clocks later as its prescaler says. The prescaler is an input of the core and is tied to 1, the least that works, so that is one clock. The standard has no lower limit for MDC.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 119 flip-flops"
   }
  ]

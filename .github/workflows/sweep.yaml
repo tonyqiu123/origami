@@ -9,8 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         todo:
-          - "programs/build.py jtaglet_chrispville --no-abc;test/showlog.py jtaglet_chrispville;test/compiler/empty_link.py;programs/build.py uart_alexforencich spi_module_janschiefer"
-          - "programs/build.py jtaglet_chrispville;test/showlog.py jtaglet_chrispville;test/pool/run.py jtaglet_chrispville"
+          - "test/compiler/empty_link.py;test/compiler/counterexamples.py;programs/build.py uart_alexforencich spi_target i2c_controller swd_target"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
