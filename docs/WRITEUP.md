@@ -109,6 +109,10 @@ one with the link, and only the proof saw it. The proof also rejected programs t
 Both rules are now written down and part of the proof. The last one is of the kind that a proof cannot see: for a design whose clock is a
 pin, compiler and proof both let a byte move in every virtual clock, and not once in each period of the pin. On the chip an open JTAG core gave each byte four times, and its bench noticed.
 
+**An open core that is wrong once in four times.** An open SPI controller passed its bench, in the simulator and on the chip, and stood in our table. Then the second agent read its source and predicted
+a fault. The divider for its clock never stops, so a byte that comes after a pause can find it in any phase, and in one of four the select and the clock change in the same instant. The bench had always
+sent all bytes in one go. With single bytes after pauses the core fails, in the simulator and in the same way on the chip. Its program is still proved: it does what the source does, and that is all a proof can say.
+
 **A host that was too slow.** With UART, SWD and USB together, 2 of 110 USB packets were damaged. The chip was right. Our host looked at the USB link too rarely, and a link held only four bytes. The host now looks
 more often. With two sheets there was room for more, so a link now holds 16 bytes.
 

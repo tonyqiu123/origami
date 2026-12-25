@@ -274,12 +274,13 @@ A bench that accepts everything proves nothing. So each of the 39 cores with a b
 `python cores/bench/planted.py NAME`, in Icarus Verilog 12. This is about the benches in an ordinary simulator, not about the chip.
 
 For 22 open cores the second agent wrote the lists from the protocols and ran them before any bench was repaired ([first run](https://github.com/tonyqiu123/origami/actions/runs/51794512088)). 28 of 284 faults got through. The benches were then repaired
-([all lists](https://github.com/tonyqiu123/origami/actions/runs/51796452497), [four of them again](https://github.com/tonyqiu123/origami/actions/runs/51801751882)):
+([all lists](https://github.com/tonyqiu123/origami/actions/runs/51796452497), [four of them again](https://github.com/tonyqiu123/origami/actions/runs/51801751882), [SPI controllers with single bytes](https://github.com/tonyqiu123/origami/actions/runs/51812342827),
+[the four cores that fail](https://github.com/tonyqiu123/origami/actions/runs/51813358689)):
 
 | Benches for | Cores | First run: got through | Repaired: got through |
 |---|---|---|---|
 | UART | 9 | 13 of 144 | 0 of 144 |
-| SPI controllers | 3 | 6 of 50 | 0 of 50 |
+| SPI controllers | 3 | 6 of 50 | 0 of 53 |
 | SPI targets | 2 | 1 of 23 | 0 of 23 |
 | I2C target | 1 | 2 of 11 | 0 of 11 |
 | SWD gateway | 1 | 3 of 8 | 0 of 8 |
@@ -287,10 +288,11 @@ For 22 open cores the second agent wrote the lists from the protocols and ran th
 | 1-Wire controller | 1 | 1 of 9 | 0 of 11 |
 | I2S receiver | 1 | 1 of 9 | 0 of 9 |
 | PS/2, WS2812, USB host | 3 | 0 of 22 | 0 of 22 |
-| **These 22** | 22 | **28 of 284** | **0 of 288** |
+| **These 22** | 22 | **28 of 284** | **0 of 291** |
 | The other 17, with lists from earlier rounds | 17 | | 0 of 145 |
 
-Controls are counted apart. 103 right versions must pass, and all do. Three open cores fail their bench unchanged (`spi_slave_nandland`, `uart8_hell03end`, `usb_hid_host_min_nand2mario`), and the lists expect exactly that.
+Controls are counted apart. 102 right versions must pass, and all do. Four open cores fail their bench unchanged (`spi_slave_nandland`, `spi_module_janschiefer`, `uart8_hell03end`, `usb_hid_host_min_nand2mario`).
+The lists expect exactly that, and the reason is in the field `fails` of `cores/pool.json`. A program made from such a core must fail on the chip with the same reason.
 
 What the 28 had in common:
 
@@ -332,8 +334,10 @@ edge, so a change was seen one virtual clock later. For a design that makes the 
 No proof could show this, because the proof used the same rule. The bench on the chip did. Now a program for a target ticks on the edges of its bus and shows the pins after the clock edge
 in the same pass, and the proof compares with that (SPEC.md section 5).
 
-**A core that fails everywhere.** `spi_slave_nandland`, an open SPI target, sends its first bit twice. It does so in the ordinary simulator too, unchanged, and the chip repeats it
+**Cores that fail everywhere.** `spi_slave_nandland`, an open SPI target, sends its first bit twice. It does so in the ordinary simulator too, unchanged, and the chip repeats it
 exactly. Its program is proved, but we do not count it as a working protocol.
+`spi_module_janschiefer`, an open SPI controller, passed at first. Then its bench got single bytes after pauses. For one phase of its clock divider in four, select and clock now start in the same instant, and
+a flash memory needs 3 ns between them. Bytes without a pause are right. The unchanged core does it in the ordinary simulator ([run](https://github.com/tonyqiu123/origami/actions/runs/51812342827)) and the chip does it too ([run](https://github.com/tonyqiu123/origami/actions/runs/51813603443)).
 
 ### Programs on one sheet against the protocol checkers
 
@@ -346,7 +350,7 @@ Command: `python test/pool/run.py NAME`. Pins start at the program's starting le
 | uart_alexforencich | passes, both directions, 115,200 baud measured |
 | i2c_slave_alexforencich | passes, 100 kHz bus |
 | spi_master_nandland | passes, mode 0, 500 kHz clock |
-| spi_module_janschiefer | passes, mode 0, 500 kHz clock |
+| spi_module_janschiefer | passes, mode 0, 500 kHz clock. With the later bench it fails after pauses, like its source, see above |
 | ps2_controller_jku | passes, receive |
 
 The SPI controller first failed: its select was low for 0.56 us with no clock edge right after reset. The flash data sheet allows that
