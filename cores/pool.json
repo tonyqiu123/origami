@@ -771,7 +771,7 @@
     ],
     "how": "Not run yet. Compile with rtl/ws2812_sequence.v. It makes a wave file and checks nothing."
    },
-   "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Awkward: only 10 slots a clock, and no slower clock is possible. The low time after a 1 needs three clocks or more in this core, or the line does not go low at all, and it is as long as the high time of a 0, which may be 550 ns at most.",
+   "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Awkward: only 10 slots a clock, and no slower clock is possible. The low time after a 1 needs three clocks or more in this core, or the line does not go low at all, and it is as long as the high time of a 0, which may be 550 ns at most. It sends one word and no reset code: whoever gives the bytes has to wait 50 us or more after each word, and the bench does (checkers/DISPUTES.md, 16). By its source, two words given at once have a low time of nine clocks or more between them, 1.5 us, which is too long for a bit and too short for a reset code. So this shell cannot serve a chain of LEDs.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 66 flip-flops"
   },
   {
