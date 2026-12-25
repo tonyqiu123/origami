@@ -5,6 +5,7 @@ Reads cores/pool.json (open cores) and cores/own.json (ours) for the sources (ge
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
 With --publish a proved program is also written to programs/NAME.json, which is kept in the repository. A program is made from its core,
 so the file carries the core's own licence text. Only cores with a licence of PERMISSIVE are published; the others are built when needed.
+A core of ours can have variants, parameter sets. NAME is the first of them, and NAME_FAST0, NAME_MODE3 and so on are the others.
 With --published nothing is compiled: the files programs/NAME.json themselves are proved again, and once more with the pins moved as in
 together.json. So a change in the compiler cannot change or
 break a published program.
@@ -23,6 +24,17 @@ CLOCK_HZ = 60_000_000
 PERMISSIVE = {'MIT', 'MIT-0', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0'}
 
 
+def cores():
+    """{name of a program: its core, with the parameters, the clock and the number of its variant}, from both lists."""
+    out = {}
+    for f in ('pool', 'own'):
+        for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores']:
+            for k, params in enumerate(c.get('variants', [{}])):
+                name = '_'.join([c['name'], *(f'{a}{v}' for a, v in params.items())]) if k else c['name']
+                out[name] = {**c, 'parameters': params, 'variant': k, 'virtual_clock_hz': c.get('variant_hz', {k: c.get('virtual_clock_hz')})[k]}
+    return out
+
+
 def sources(core):
     """The shell first, then the core's own files."""
     out = subprocess.run([sys.executable, os.path.join(ROOT, 'cores', 'fetch.py'), '--files', core['name']], capture_output=True, text=True, check=True).stdout
@@ -35,7 +47,8 @@ def published(names, pool):
     from origami.prove import Held, prove
     rows, failed = [], []
     kept = [(n, {}) for n in names or sorted(f[:-5] for f in os.listdir(HERE) if f.endswith('.json') and f[:-5] in pool)]
-    kept += [(c['program'], c['pins']) for c in json.load(open(os.path.join(HERE, 'together.json'))) if c['pins'] and (not names or c['program'] in names)]
+    moved = {json.dumps(c, sort_keys=True): c for s in json.load(open(os.path.join(HERE, 'together.json'))) for c in s if c['pins']}
+    kept += [(c['program'], c['pins']) for c in moved.values() if not names or c['program'] in names]
     for n, moves in kept:
         j, shown = json.load(open(os.path.join(HERE, n + '.json'))), n + ' with its pins moved' * bool(moves)
         if moves: j = place(j, moves)
@@ -52,7 +65,7 @@ def published(names, pool):
 
 def main():
     settings = json.load(open(os.path.join(HERE, 'settings.json')))
-    pool = {c['name']: c for f in ('pool', 'own') for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores']}
+    pool = cores()
     names = [a for a in sys.argv[1:] if not a.startswith('-')]
     if '--published' in sys.argv:
         table, failed = published(names, pool)
@@ -66,10 +79,10 @@ def main():
         core = pool[n]
         top, files = sources(core)
         options = dict(settings.get(n, {})); need = options.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
-        try: r, d, proof = build(files, top, do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **options)
+        try: r, d, proof = build(files, top, params=core['parameters'], do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **options)
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
-        j = as_dict(r, d, files, {}, {}, proof, options.get('clock_pin'))
+        j = as_dict(r, d, files, core['parameters'], {}, proof, options.get('clock_pin'))
         j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
         json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
         if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:

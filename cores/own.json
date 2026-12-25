@@ -10,7 +10,7 @@
    "sources": [],
    "top": "i2c_controller",
    "shell": "own/i2c_controller.v",
-   "virtual_clock_hz": 1200000,
+   "virtual_clock_hz": 2800000,
    "speed": "400 kHz SCL with FAST 1, 100 kHz with FAST 0",
    "clocks": 1,
    "edges": "posedge",
@@ -28,8 +28,8 @@
     }
    ],
    "variant_hz": [
-    1200000,
-    400000
+    2800000,
+    1000000
    ]
   },
   {

@@ -15,7 +15,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, HERE]
-from build import CLOCK_HZ, sources                                             # noqa: E402
+from build import CLOCK_HZ, cores, sources                                             # noqa: E402
 from origami.__main__ import build, total                                              # noqa: E402
 from origami.front import Design                                                # noqa: E402
 
@@ -33,8 +33,8 @@ def main():
     name = sys.argv[1]
     lo, hi = map(int, option('--seeds', '1-4').split('-'))
     end = time.time() + 60 * float(option('--minutes', '30'))
-    core = next(c for f in ('pool', 'own') for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores'] if c['name'] == name)
-    known = json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {})
+    core = cores()[name]
+    known = {'params': core['parameters'], **json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {})}
     need = known.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
     if option('--sheets', ''): known['sheets'] = int(option('--sheets', ''))
     allowed = CLOCK_HZ // need if isinstance(need, int) else None
@@ -53,7 +53,7 @@ def main():
     good = lambda: [t for t in out['tries'] if t[1]]
     best = lambda: min(good(), key=lambda t: (t[1], t[2]))
     fits = lambda: bool(good()) and (allowed is None or best()[1] <= allowed)
-    try: regs = Design(files, top, None, bool(known.get('clock_pin'))).regs
+    try: regs = Design(files, top, core['parameters'], bool(known.get('clock_pin'))).regs
     except Exception as e: regs, out['why'] = None, f'{type(e).__name__}: {str(e).strip()[-300:]}'
     if regs is not None:
         run([{**known, 'seed': s, 'abc': a} for s in range(lo, hi + 1) for a in (False, True)])

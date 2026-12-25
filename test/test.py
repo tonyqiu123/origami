@@ -4,12 +4,11 @@ import random
 import cocotb
 from cocotb.triggers import ClockCycles
 
-from chip import Chip, CLOCK_HZ, host
+from chip import CLOCK_HZ, SHEETS, Chip, host
 from origami import isa
 from origami.isa import OP, Word
 
 AND = 0x88
-SHEETS = [0]
 
 
 @cocotb.test()

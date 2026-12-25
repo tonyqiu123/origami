@@ -1,5 +1,6 @@
 """Drives the chip's pins from cocotb: clock, reset, the host SPI port and the protocol pins."""
 import os
+import re
 import sys
 
 import cocotb
@@ -10,6 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from origami import host
 
 CLOCK_HZ = 60_000_000
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(ROOT, 'src', 'project.v')) as f: SHEETS = list(range(int(re.search(r'`define ORIGAMI_SHEETS (\d)', f.read())[1])))
 
 
 class Chip:

@@ -14,6 +14,15 @@ Only this check uses the shortened outline. The `power` workflow tests the check
 The false alarm was found and explained by others first: [issue 1](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/1) and
 [issue 4](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/4) of the Tiny Tapeout example.
 
+## Whose cores
+
+| Where | What | Changed by us |
+|---|---|---|
+| `cores/pool.json` | Open cores by others: UART, SPI, I2C, PS/2, I2S, Manchester and more | No. Each has a small shell in `cores/shells/` that joins its ports to the chip's pins |
+| `cores/own/` | Four small cores of ours, for what the open ones could not do on this chip: I2C controller, SPI target, JTAG target, SWD target | We wrote them, in ordinary Verilog |
+
+Our cores must pass the same benches in a normal simulator as they do on the chip. A result about "open cores" never counts them.
+
 ## Third-party files
 
 These files are not our work.
@@ -27,4 +36,4 @@ These files are not our work.
 | `.github/workflows`, `test/Makefile`, `test/tb.v`, `src/config.json`, `info.yaml` | Project frame, with our changes | [Tiny Tapeout's Verilog template](https://github.com/TinyTapeout/ttihp-verilog-template) | Apache-2.0 |
 
 [LICENSE](LICENSE) holds the Apache-2.0 text. None of the sources ships a NOTICE file.
-The protocol cores that the chip runs are not in this repository: `cores/fetch.py` downloads them, and `cores/pool.json` names each author and licence.
+The open protocol cores that the chip runs are not in this repository: `cores/fetch.py` downloads them, and `cores/pool.json` names each author and licence.

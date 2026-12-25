@@ -4,7 +4,9 @@ This tests the open core and its shell, not the chip. The same bench can be used
 pins are reached.
 """
 import os
+import random
 import sys
+from collections import Counter
 from pathlib import Path
 
 import cocotb
@@ -14,8 +16,9 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import fetch                                                        # noqa: E402
 from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2812       # noqa: E402
-from checkers.models import (CanNode, ClockStretcher, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter, JtagHost,      # noqa: E402
-                             OneWireThermometer, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice, Ws2812Chain)
+from checkers.models import (CanNode, ClockStretcher, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter,      # noqa: E402
+                             JtagHost, JtagTap, OneWireThermometer, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice,
+                             Ws2812Chain)
 from checkers.trace import Trace, bits_lsb, from_lsb, from_msb      # noqa: E402
 
 CORE = dict(next(c for c in fetch.load_all() if c["name"] == os.environ["CORE"]))
@@ -43,6 +46,7 @@ class Bench:
         self.echo = echo or {}
         self.level = dict(self.rest)
         self.level.update(controls or {})
+        self.both = []              # (ns, uio pin) where the shell and a model drive a wire at once, also if they agree
         self.time = 0               # ps
         self.to_send, self.got = [], []
         self.accept = True          # out_ready. False is a host that does not take its bytes
@@ -73,7 +77,7 @@ class Bench:
     def _note_unknown(self, name):
         if name not in self.unknown:
             self.unknown.add(name)
-            self.dut._log.warning(f"measured {name} without a known value after reset")
+            self.dut._log.warning(f"measured {name} without a known value after reset ({self.time / 1000:.0f} ns)")
 
     def _settle(self):
         """Step the models and work out every wire. An undriven wire keeps what `controls` gave, or rests."""
@@ -83,6 +87,7 @@ class Bench:
             if self.pins[name][0] == "uio" and next((v for _, n, v in reversed(self.outputs) if n == name), "none yet") != value:
                 self.outputs.append((now, name, value))
         drives = [own] + [m.step(now, self.level) for m in self.models]
+        self.both += [(now, name) for name, value in own.items() if value is not None and any(d.get(name) is not None for d in drives[1:])]
         level = dict(self.level)
         for name in self.pins:
             values = {d[name] for d in drives if d.get(name) is not None}
@@ -184,6 +189,14 @@ class Bench:
                 self.dut._log.info(f"progress: {n} clocks, at most {clocks}, {len(self.got)} bytes received, {len(self.to_send)} to send")
             await self.clock()
         raise AssertionError(f"not done after {clocks} clocks: got {self.got}, left to send {self.to_send}")
+
+
+def explain(bench, report, before, after, count=2):
+    """Put the wires around the first violations in the log, times from the violation: the levels on the wires, then what the shell
+    itself drives (None is released)."""
+    for v in report.violations[:count]:
+        own = [(round(t - v.time), pin, level) for t, pin, level in bench.outputs if v.time - before <= t <= v.time + after]
+        bench.dut._log.info(f"result: {v.time:.0f} ns {v.rule}: {v.text}. Wires {around(bench.trace, v.time, before, after)}. Shell {own}")
 
 
 def report_ok(report):
@@ -403,6 +416,7 @@ async def test_i2c_commands(dut):
     expected.append((0x50, False, True, [0x28, 0x77], True))
 
     # Other devices hold SCL low after every fall, from less than the core's own time to two clocks more, then for very long.
+    stretched = bench.time / 1000
     holder.holds = [(1 + n / STEPS) * clock_ns for n in range(3 * STEPS + 1)]
     await play(0x3C)
     holder.holds = [25 * clock_ns]
@@ -412,9 +426,12 @@ async def test_i2c_commands(dut):
 
     assert not any(value == 1 for _, _, value in bench.outputs), "a line of the bus is driven to 1"
     report = i2c.check(bench.trace, speed)
-    report_ok(report)
+    explain(bench, report, 4 * clock_ns, clock_ns)
+    dut._log.info(f"result: {len(report.violations)} violations of {sorted(report.rules)}, "
+                  f"{sum(v.time < stretched for v in report.violations)} of them before a device held SCL")
     seen = [(m.address, m.read, m.ack, m.data, m.stop) for m in report.messages]
     assert seen == expected, next((n, a, b) for n, (a, b) in enumerate(zip(seen + [None], expected + [None])) if a != b)
+    report_ok(report)
 
 
 def check_driven(bench, name, select, late_ns):
@@ -521,6 +538,7 @@ async def test_spi_four_modes(dut):
     cut = [v for v in report.violations if v.rule == "spi.word"]
     assert len(cut) == 7, "the seven selects that end inside a byte"
     report.violations = [v for v in report.violations if v not in cut]
+    explain(bench, report, 2 * clock_ns, clock_ns)
     report_ok(report)
     assert [t.miso for t in report.transfers] == [r.received for r, select in zip(host.results, selects) if select]
     check_driven(bench, "miso", "cs_n", clock_ns * (1 + 1 / STEPS) + 1)
@@ -597,6 +615,151 @@ async def test_jtag(dut, idcode):
     assert host.results[4] == 0x96
     report_ok(jtag.check(bench.trace, 4, idcode=idcode, idcode_instruction=0xE))
     assert bench.got == [0x5A], bench.got
+
+
+def quiet(host):
+    """The host has nothing left to do."""
+    return not host._queue and host.next_time is None
+
+
+class ShadowTap(JtagTap):
+    """Follows the pins with the model of a test access port and compares TDO at every rising edge of TCK in a Shift state.
+    `offered` is the byte that Capture-DR takes with the instruction DATA, None if the bench does not know it."""
+    inputs = ("tck", "tms", "tdi", "tdo")
+    outputs = {}
+
+    def __init__(self, idcode, data):
+        super().__init__(4, idcode, 1, {data: [8, 0]})
+        self.data, self.offered = data, None
+        self.samples, self.wrong = [], []       # (ns, state) of each rising edge, (ns, state, wanted, seen) of each wrong bit
+
+    def drive(self, pin, level, delay=0.0):
+        pass
+
+    def _capture(self):
+        if self.state == "Capture-DR" and self.instruction == self.data:
+            return [None] * 8 if self.offered is None else bits_lsb(self.offered, 8)
+        return super()._capture()
+
+    def on_change(self, old, new):
+        if new["tck"] and not old["tck"]:
+            self.samples.append((self.now, self.state))
+            if self.state.startswith("Shift") and self._shift[0] not in (None, old["tdo"]):
+                self.wrong.append((round(self.now), self.state, self._shift[0], old["tdo"]))
+        super().on_change(old, new)
+
+
+def way_to(state):
+    """The shortest TMS sequence from Run-Test/Idle to a state."""
+    ways = {"Run-Test/Idle": []}
+    while state not in ways:
+        for known, way in list(ways.items()):
+            for tms in (0, 1):
+                ways.setdefault(jtag.STATES[known][tms], [*way, tms])
+    return ways[state]
+
+
+async def test_jtag_target(dut):
+    """The interface is that of own/README.md. The wire is judged by TI SSYA002C, the primer on IEEE 1149.1, because the text of the
+    standard is not free. So nothing here says that the core follows a clause of the standard which the primer leaves out."""
+    idcode, data = PARAMETERS.get("IDCODE", 0x10A1_1001), 2
+    host, shadow = JtagHost(5e5), ShadowTap(idcode, data)
+    bench = Bench(dut, [host, shadow])
+    await bench.reset()
+    await bench.clock(10)
+
+    async def run():
+        """Do what was queued. Returns what the scans read."""
+        start = len(host.results)
+        await bench.until(lambda: quiet(host), 200_000)
+        await bench.clock(10)
+        assert not shadow.wrong, f"(ns, state, wanted, seen): {shadow.wrong[:3]}"
+        return host.results[start:]
+
+    host.raw([(0, 1)])                      # it starts in Test-Logic-Reset, so IDCODE is there without a reset
+    host.dr(0, 32)
+    assert await run() == [idcode]
+    begin = bench.time / 1000
+
+    host.reset()
+    host.dr(0x5A << 32 | 0x1234_5678, 40)   # behind the 32 bits comes what was shifted in first
+    assert await run() == [0x78 << 32 | idcode]
+    for code in [n for n in range(16) if n != data]:
+        host.ir(code, 4)
+        host.dr(0xB2, 8)
+        captured, read = await run()
+        assert captured == 1, f"the instruction register reads {captured:04b}"
+        assert read == (idcode & 0xFF if code == 1 else 0xB2 << 1 & 0xFF), f"instruction {code:04b} reads {read:#x}"
+
+    # DATA: a byte each way for every scan. A byte that comes after Capture-DR waits for the next scan.
+    assert not bench.got
+    bench.to_send = [0x96, 0x00, 0xFF, 0x01]
+    host.ir(15, 4)
+    host.dr(0, 16)
+    host.ir(data, 4)
+    await run()
+    assert len(bench.to_send) == 4, "a byte is used up without Capture-DR of the instruction DATA"
+    for pause, write, read in ((0, 0x3C, 0x96), (3, 0x80, 0x00), (0, 0x01, 0xFF), (1, 0xFF, 0x01), (0, 0x00, 0x00)):
+        host.pause = pause
+        host.dr(write, 8)
+        assert await run() == [read] and bench.got[-1:] == [write], (host.results[-1], bench.got)
+    host.pause = 0
+    host.dr(0xA53, 12)                      # longer than the register: the last eight bits stay
+    await bench.clock(30)                   # 25 us, which is inside the scan
+    bench.to_send = [0x69]
+    assert await run() == [0x300] and bench.got[-1] == 0xA5 and bench.to_send == [0x69], (host.results[-1], bench.got)
+    host.dr(0x11, 8)
+    assert await run() == [0x69]
+    assert bench.got == [0x3C, 0x80, 0x01, 0xFF, 0x00, 0xA5, 0x11], bench.got
+
+    # Five clocks with TMS at 1 reset it from every state.
+    for state in jtag.STATES:
+        host.ir(15, 4)
+        host.raw([(tms, 1) for tms in way_to(state)])
+        await run()
+        assert shadow.state == state
+        host.reset()
+        host.dr(0, 32)
+        assert await run() == [idcode], f"after a reset from {state}"
+
+    # A walk through all states. The shadow compares each bit of TDO, and what leaves on out_*.
+    draw, before = random.Random(1), len(bench.got)
+    shadow.offered, shadow.writes = 0, []
+    host.raw([(int(draw.random() < 0.4), draw.getrandbits(1)) for _ in range(6000)])
+    host.raw([(1, 1)] * 5 + [(0, 1)])
+    await run()
+    assert {state for _, state in shadow.samples} == set(jtag.STATES)
+    assert bench.got[before:] == [value for _, value in shadow.writes], (bench.got[before:], shadow.writes)
+
+    # TDO is driven at each edge that shifts, at no other, and it is switched on and off only behind a falling edge.
+    clock, late = bench.trace.wave("tck"), 1e9 / CORE["virtual_clock_hz"] * (1 + 1 / STEPS) + 1
+    states = [(time, value is not None) for time, pin, value in bench.outputs if pin == "tdo"]
+    for time, state in shadow.samples:
+        driven = [on for at, on in states if at < time][-1:]
+        assert driven == [state.startswith("Shift")], f"TDO is {'driven' if driven == [True] else 'released'} at {time:.0f} ns in {state}"
+    for (_, was), (time, driven) in zip(states, states[1:]):
+        edge = clock.last_edge(time)
+        assert was == driven or (clock.at(time) == 0 and time - edge <= late), \
+            f"TDO {'driven' if driven else 'released'} at {time:.0f} ns, last edge of TCK at {edge:.0f} ns to {clock.at(time)}"
+
+    report = jtag.check(cut(bench.trace, begin), 4, idcode=idcode, idcode_instruction=1)
+    # The reset out of Shift-IR and the walk make instruction scans of the wrong length. That is the host and not the core.
+    report.violations = [v for v in report.violations if v.rule != "jtag.ir_length"]
+    explain(bench, report, 4000, 1000)
+    report_ok(report)
+    dut._log.info(f"measured {len(report.scans)} scans, {len(shadow.writes)} random bytes, {len(shadow.samples)} clocks of TCK")
+
+
+def cut(trace, start):
+    """The trace from `start` on, with the levels of that time."""
+    out = Trace()
+    for name in {c.signal for c in trace.changes}:
+        out.add(start, name, trace.wave(name).at(start))
+    for change in trace.changes:
+        if change.time > start:
+            out.add(*change)
+    out.end = trace.end
+    return out
 
 
 async def test_can(dut, rate, own_id, other_id):
@@ -682,6 +845,108 @@ async def test_swd_gateway(dut, dpidr, ap_idr, magic):
     report_ok(swd.check(bench.trace))
 
 
+async def test_swd_target(dut):
+    """The interface is that of own/README.md, the rules are those of IHI 0031G: tables B4-2 to B4-5 for the answers, B2.2.2 for
+    CTRL/STAT, B2.2.8 for RESEND."""
+    dpidr = PARAMETERS.get("DPIDR", 0x0BC1_1001)
+    host = SwdHost(5e5)
+    bench = Bench(dut, [host])
+    await bench.reset()
+    await bench.clock(20)
+    dp, ap = False, True
+    ident, ctrl, select, last = 0x0, 0x4, 0x8, 0xC      # DP registers. A write to 0x0 is ABORT, a read of 0x8 is RESEND
+    error, readok, nobody, unknown = 0x80, 0x40, (7, None), "unknown"
+    ok, fault = (swd.OK, None), (swd.FAULT, None)
+
+    async def run(*steps):
+        """(expected answer, read or write, access port?, register, value to write, wrong data parity?)"""
+        start = len(host.results)
+        for _, what, *arguments in steps:
+            what(*arguments)
+        await bench.until(lambda: quiet(host), 1000 + 200 * len(steps))
+        await bench.clock(10)
+        for n, (step, result) in enumerate(zip(steps, host.results[start:], strict=True), 1):
+            if step[0] != (swd.OK, unknown):
+                name = f"{step[1].__name__} of {'AP' if step[2] else 'DP'} {step[3]:#x}" + "".join(f" {x:#x}" for x in step[4:])
+                assert result == step[0], f"step {n}, {name}: got {show(result)}, need {show(step[0])}"
+
+    def show(result):
+        return f"{result[0]:03b} {'-' if result[1] is None else hex(result[1])}"
+
+    async def connect():
+        host.connect()
+        await run(((swd.OK, dpidr), read, dp, ident))
+
+    read, write = host.read, host.write
+    await connect()
+    await run(((swd.OK, 0), read, dp, ctrl),
+              (ok, write, dp, ctrl, 0x5000_0000), ((swd.OK, 0xF000_0000), read, dp, ctrl),
+              (ok, write, dp, ctrl, 0xAFFF_FFFF), ((swd.OK, 0), read, dp, ctrl),
+              (ok, write, dp, ctrl, 0x4000_0000), ((swd.OK, 0xC000_0000), read, dp, ctrl),
+              (ok, write, dp, ctrl, 0x1000_0000), ((swd.OK, 0x3000_0000), read, dp, ctrl),
+              (ok, write, dp, ctrl, 0), ((swd.OK, 0), read, dp, ctrl), (ok, write, dp, select, 0))
+
+    # Reads of the access port are posted: each returns the result of the one before. RDBUFF returns the last and starts none.
+    bench.to_send = [0xA5, 0x00, 0xFF]
+    await run(((swd.OK, unknown), read, ap, 0x0), ((swd.OK, readok), read, dp, ctrl),
+              ((swd.OK, 0x8000_00A5), read, dp, last), ((swd.OK, 0x8000_00A5), read, dp, last))
+    assert bench.to_send == [0x00, 0xFF], bench.to_send
+    await run(((swd.OK, 0x8000_00A5), read, ap, 0x4), ((swd.OK, 0x8000_0000), read, ap, 0x8), ((swd.OK, 0x8000_00FF), read, ap, 0xC),
+              ((swd.OK, 0), read, dp, last), (ok, write, dp, last, 5))
+    assert not bench.got
+    await run(*((ok, write, ap, 4 * n, 0xDEAD_BE00 | value) for n, value in enumerate((0x4F, 0x00, 0xFF, 0x81))))
+    assert bench.got == [0x4F, 0x00, 0xFF, 0x81], bench.got
+
+    # Another access port, or another bank of registers: nothing is there.
+    bench.to_send = [0x77]
+    for value in (0xF0, 0x0100_0000):
+        await run((ok, write, dp, select, value), ((swd.OK, unknown), read, ap, 0xC), ((swd.OK, 0), read, dp, last), (ok, write, ap, 0xC, 0x99))
+    assert bench.to_send == [0x77] and len(bench.got) == 4, (bench.to_send, bench.got)
+    await run((ok, write, dp, select, 0), ((swd.OK, 0), read, ap, 0x0), ((swd.OK, 0x8000_0077), read, dp, last))
+
+    # A wrong request has no answer and no effect. Without a line reset the next one has none either.
+    bench.to_send = [0x55]
+    for bit in (5, 6, 7):                                                       # parity, stop, park
+        host.tamper = lambda bits: [b ^ (n == bit) for n, b in enumerate(bits)]
+        await run((nobody, read, ap, 0x4))
+        host.tamper = None
+        if bit == 5:
+            await run((nobody, read, ap, 0x4))
+        await connect()
+        await run(((swd.OK, 0x8000_0077), read, dp, last))
+    await run((nobody, read, dp, select))                                       # RESEND
+    await connect()
+    assert bench.to_send == [0x55]
+
+    # A write with a wrong data parity does nothing but set WDATAERR. Until that is cleared, FAULT for all but three requests. B4.2.4
+    await run((ok, write, ap, 0x0, 0x12, True), ((swd.OK, error | readok), read, dp, ctrl),
+              (fault, read, ap, 0x0), ((swd.OK, error), read, dp, ctrl),
+              (fault, read, dp, last), (fault, write, dp, ctrl, 0x5000_0000), (fault, write, dp, select, 0xF0), (fault, write, dp, last, 0),
+              (fault, write, ap, 0x0, 0x34), ((swd.OK, dpidr), read, dp, ident),
+              (ok, write, dp, ident, 0x17), ((swd.OK, error), read, dp, ctrl),      # every bit of ABORT but WDERRCLR
+              (ok, write, dp, ident, 0x08, True), ((swd.OK, error), read, dp, ctrl),
+              (ok, write, dp, ident, 0x08), ((swd.OK, 0), read, dp, ctrl))
+    assert bench.to_send == [0x55] and len(bench.got) == 4, (bench.to_send, bench.got)
+    await run((ok, write, ap, 0x0, 0x44), ((swd.OK, 0x8000_0077), read, ap, 0x0), ((swd.OK, 0x8000_0055), read, dp, last),
+              (ok, write, dp, ctrl, 0x5000_0000, True), ((swd.OK, error | readok), read, dp, ctrl), (ok, write, dp, ident, 0x08),
+              (ok, write, dp, select, 0xF0, True), (ok, write, dp, ident, 0x08), (ok, write, ap, 0x0, 0x45))
+    assert bench.got[4:] == [0x44, 0x45], bench.got
+
+    report = swd.check(bench.trace)
+    # What this host did wrong on purpose, and the request without an answer that B2.2.8 allows.
+    wanted = Counter({"swd.parity": 1, "swd.stop_bit": 1, "swd.park": 1, "swd.write_parity": 4, "swd.recover": 1, "swd.silent": 2})
+    rules = Counter(v.rule for v in report.violations)
+    report.violations = [v for v in report.violations if rules[v.rule] != wanted[v.rule]]
+    explain(bench, report, 4000, 4000)
+    assert rules == wanted, (rules - wanted, wanted - rules)
+    assert not bench.both, f"two drivers on SWDIO at {bench.both[0][0]:.0f} ns, {len(bench.both)} times"
+
+    # A line reset inside a request. The checker above has no part in this: these bits are no request.
+    host.raw([1, 0, 1, 1])
+    await connect()
+    dut._log.info(f"measured {len(report.transfers)} transfers, {len(report.resets)} line resets")
+
+
 # USB 1.1 table 9-8, and the boot keyboard of appendix E in the HID class definition 1.11
 DEVICE = bytes([18, 1, 0x10, 0x01, 0, 0, 0, 8, 0x34, 0x12, 0x78, 0x56, 0, 1, 0, 0, 0, 1])
 KEYBOARD = bytes([9, 2, 34, 0, 1, 1, 0, 0xA0, 50, 9, 4, 0, 0, 1, 3, 1, 1, 0, 9, 0x21, 0x11, 0x01, 0, 1, 0x22, 63, 0,
@@ -742,6 +1007,8 @@ TESTS = {
     "usb_hid_host_min_nand2mario": lambda dut: test_usb_host(dut),
     "i2c_controller": lambda dut: test_i2c_commands(dut),
     "spi_target": lambda dut: test_spi_four_modes(dut),
+    "jtag_target": lambda dut: test_jtag_target(dut),
+    "swd_target": lambda dut: test_swd_target(dut),
     "i2c_slave_alexforencich": lambda dut: test_i2c_target(dut, "standard"),
     "i2c_master_alexforencich": lambda dut: test_i2c_controller(dut, "standard", int(os.environ.get("READ", "0"))),
 }

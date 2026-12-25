@@ -131,6 +131,9 @@ def main():
 
     pool = load_all()
     known = {c["name"] for c in pool}
+    # NAME_FAST0 and the like is a variant of our core NAME, see programs/build.py
+    variants = {"_".join([c["name"], *(f"{k}{v}" for k, v in p.items())]): c["name"] for c in pool for p in c.get("variants", [])}
+    opts.names = [variants.get(n, n) for n in opts.names]
     for name in opts.names:
         if name not in known:
             ap.error(f"no core named {name} in pool.json or own.json")

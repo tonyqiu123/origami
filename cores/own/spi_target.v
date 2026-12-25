@@ -48,7 +48,7 @@ module spi_target #(parameter MODE = 0) (
             have  <= in_valid;
         end else if (drive) shift <= {shift[6:0], 1'b0};
         if (rst) begin
-            sel_q <= 1'b0; full <= 1'b0; count <= 3'd0;
+            sel_q <= 1'b0; full <= 1'b0; count <= 3'd0; shift <= 8'd0;
         end
     end
 
