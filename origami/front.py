@@ -176,6 +176,8 @@ def yosys_json(script, files):
         r = run(script)
         if r.returncode and 'ERROR: System task' in r.stdout + r.stderr: r = run(silent(script, files))
         if r.returncode: raise SourceError((r.stdout + r.stderr)[-1500:])
+        lost = re.search(r'Replacing floating point parameter (\S+) = (\S+) with string', r.stdout + r.stderr)
+        if lost: raise SourceError(f'the parameter {lost[1]} is given as a real number, and Yosys keeps only six decimals of it: {lost[2]}. Give an integer parameter instead')
         os.replace(out + '.tmp', out)
     return open(out).read()
 

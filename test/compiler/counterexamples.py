@@ -6,6 +6,7 @@ The proof covers every state. This keeps the known ones cheap to try, on the Pyt
 import json
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -55,8 +56,27 @@ def run(case):
     return got
 
 
+def refused():
+    """2026-12-25. Yosys keeps six decimals of a real number that is handed to a module as a parameter, so 0.5e-6 became 0. The proof of the WS2812 driver was
+    then right about another circuit, and its bench on the chip found out. Such a design is refused now."""
+    from origami.front import Design, SourceError
+    text = """module pulse #(parameter real HIGH = 0.4e-6) (input wire clk, input wire rst, output reg [2:0] n);
+    localparam TIMES = $rtoi(HIGH * 6e6 + 0.5);
+    always @(posedge clk) n <= rst || n == TIMES ? 3'd0 : n + 3'd1;
+endmodule
+module real_parameter (input wire clk, input wire rst, output wire [2:0] uo_out); pulse%s p(.clk(clk), .rst(rst), .n(uo_out)); endmodule
+"""
+    with tempfile.TemporaryDirectory() as d:
+        for name, how, fine in (('default', '', True), ('override', ' #(.HIGH(0.5e-6))', False)):
+            f = os.path.join(d, name + '.v')
+            with open(f, 'w') as o: o.write(text % how)
+            try: Design([f], 'real_parameter'); ok, why = fine, 'accepted'
+            except SourceError as e: ok, why = not fine and 'real number' in str(e), str(e)[-200:]
+            print('ok  ' if ok else 'FAIL', 'a real parameter,', name + ':', why); yield ok
+
+
 if __name__ == '__main__':
-    bad = 0
+    bad = sum(not ok for ok in refused())
     for c in CASES:
         got = run(c); ok = got == c['expect']; bad += not ok
         print('ok  ' if ok else 'FAIL', c.get('core') or c['pool'], c.get('options', ''), c['state'], '->', got, '' if ok else f"expected {c['expect']}")

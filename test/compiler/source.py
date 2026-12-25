@@ -90,6 +90,16 @@ endmodule
 """
 
 
+def simulate(out, bench_file, folder, files):
+    """What the bench prints. Icarus 13 refuses a few old sources that version 12 takes, so the system's own is asked if the first one in PATH says no."""
+    dirs = sorted({os.path.dirname(f) for f in files})
+    for where in ('', '/usr/bin/'):
+        r = subprocess.run([where + 'iverilog', '-g2012', '-o', out, '-s', 'bench', *[f'-I{x}' for x in dirs], bench_file, f'{folder}/gate.v', *files], capture_output=True, text=True)
+        if not r.returncode: return subprocess.run([where + 'vvp', '-n', out], cwd=tables(files)[1], check=True, capture_output=True, text=True).stdout
+        if not os.path.exists('/usr/bin/iverilog'): break
+    raise subprocess.CalledProcessError(r.returncode, 'iverilog', r.stdout, r.stderr)
+
+
 def check(name, core, clocks):
     """(right, one line about it)"""
     top, files = sources(core)
@@ -104,9 +114,7 @@ def check(name, core, clocks):
     for seed in (1, 2, 3):
         tb = f'{folder}/bench{seed}.v'
         with open(tb, 'w') as f: f.write(bench(top, core['parameters'], clocks, seed))
-        dirs = sorted({os.path.dirname(f) for f in files})
-        subprocess.run(['iverilog', '-g2012', '-o', f'{folder}/sim', '-s', 'bench', *[f'-I{x}' for x in dirs], tb, f'{folder}/gate.v', *files], check=True, capture_output=True, text=True)
-        out = subprocess.run(['vvp', '-n', f'{folder}/sim'], cwd=tables(files)[1], check=True, capture_output=True, text=True).stdout
+        out = simulate(f'{folder}/sim', tb, folder, files)
         m = re.search(r'result bad (\d+) compared (\d+) unknown (\d+)', out)
         total = [a + int(b) for a, b in zip(total, m.groups())]
         if int(m[1]) and not first: first = '; ' + '; '.join(re.findall(r'^clock .*', out, re.M))

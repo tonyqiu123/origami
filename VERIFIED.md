@@ -117,6 +117,13 @@ virtual clock too late. The program of `i2s_top_rx_matejgomboc` was proved, and 
 the first one 20 clocks after the start. This is a test with random inputs, not a proof.
 The two cores whose clock is a pin (`jtaglet_chrispville`, `spi_slave_nandland`) are left out of it.
 
+**It happened a second time.** The open WS2812 driver takes its pulse times as real numbers. Yosys hands an overridden real parameter on with six decimals, so 0.5e-6 seconds became 0, and a pulse of three clocks became
+one of none. The program was proved against that netlist, and on the chip its line stopped after the first 1 ([run](https://github.com/tonyqiu123/origami/actions/runs/51824915138), job `sweep (ws2812_sequence_splinedrive, 1)`). The comparison
+with the source had passed for this core before its shell got that parameter, and was not run again, because it only covered programs that we keep. Run on the old shell, it finds 7,708 different
+bits of 479,424, the first one at clock 48. The compiler now refuses such a parameter, `counterexamples.py` has the case, the shell uses an integer one, and the `sweep` workflow compares source and netlist for every core that it
+compiles. No other core in the pool has such a parameter. With the right netlist the program has 10 words of 10, is proved and passes on the chip. The second reader, below, cannot check this core: slang does not take real numbers. So
+for this program only the simulation, and no proof, says that the netlist is the source.
+
 **A second reader.** `python test/compiler/reader.py` reads each core with slang, a front end for SystemVerilog that shares no code with the reader of Yosys, and proves that both circuits are the
 same: every register has the same next value and every output is the same, for every state and input. The steps after the reader are the same for both, so only the simulation above checks those.
 

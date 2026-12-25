@@ -2,7 +2,10 @@
 // The shell collects three bytes (green, red, blue) for it.
 // The core rounds its pulse times to whole clocks. The short one has to be three clocks or more: with two, a 1 has no low time at all.
 // Three clocks may last 550 ns, the most for the high time of a 0, so clk must be faster than 5.45 MHz. At clk = 6 MHz the short pulse is
-// 500 ns, for which T0H_TIME is set, and a bit is 500 + 833 ns, 750 kbit/s.
+// 500 ns, and a bit is 500 + 833 ns, 750 kbit/s.
+// SYSTEM_CLOCK_FREQ is not the real clock. The core works out its pulses from it, 400 and 850 ns in whole clocks, and at 6 MHz that would be two
+// and five. With 6.4 MHz it is three and five. The core uses the number for nothing else, only for a reset time that it prints. T0H_TIME would say
+// it more directly, but Yosys hands on a real parameter as text with six decimals, so 0.5e-6 became 0. So only the integer is overridden here.
 // Pins: dout = uo_out[0].
 `default_nettype none
 
@@ -38,8 +41,7 @@ module ws2812_sequence_splinedrive (
     end
 
     ws2812_sequence #(
-        .SYSTEM_CLOCK_FREQ(6_000_000),
-        .T0H_TIME(0.5e-6)
+        .SYSTEM_CLOCK_FREQ(6_400_000)       // clk is 6 MHz, see above
     ) core (
         .clk   (clk),
         .resetn(~rst),

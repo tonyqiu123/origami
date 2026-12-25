@@ -37,6 +37,7 @@ jobs:
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog        # version 12, for the sources that 13 refuses
       - run: $(cat python_path) cores/fetch.py
       - name: The netlist that the compiler and the proof start from does what the source does
         run: $(cat python_path) test/compiler/source.py
@@ -123,7 +124,7 @@ jobs:
         cores:                          # kept files of open cores that no other job compiles
           - uart_rx_ben_marshall uart_tx_ben_marshall simpleuart_picorv32
           - spi_master_cs_nandland spireg_opensatellite i2c_master_alexforencich
-          - mdio_master_alexforencich tm1637_alangarf
+          - mdio_master_alexforencich tm1637_alangarf ws2812_sequence_splinedrive
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

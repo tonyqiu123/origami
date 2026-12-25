@@ -776,8 +776,7 @@
    ],
    "top": "ws2812_sequence",
    "parameters": {
-    "SYSTEM_CLOCK_FREQ": 6000000,
-    "T0H_TIME": "0.5e-6"
+    "SYSTEM_CLOCK_FREQ": 6400000
    },
    "shell": "shells/ws2812_sequence_splinedrive.v",
    "virtual_clock_hz": 6000000,
@@ -795,7 +794,7 @@
     "how": "Not run yet. Compile with rtl/ws2812_sequence.v. It makes a wave file and checks nothing."
    },
    "notes": "It sends one 24 bit word, and the host has to wait 50 us after each. So it serves one LED and no chain. Its clock of 6 MHz leaves ten slots.",
-   "details": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. The clock has to be faster than 5.45 MHz: the low time after a 1 needs three clocks or more in this core, or the line does not go low at all, and it is as long as the high time of a 0, which may be 550 ns at most. The core sends no reset code: whoever gives the bytes has to wait 50 us or more after each word, and the bench does (checkers/DISPUTES.md, 16). By its source, two words given at once have a low time of nine clocks or more between them, 1.5 us, which is too long for a bit and too short for a reset code.",
+   "details": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). SYSTEM_CLOCK_FREQ is not the real clock here: it only sets these times, and with 6.4 MHz they are three and five clocks, 500 and 833 ns at the clock of 6 MHz. T0H_TIME is left alone, because Yosys hands on a real parameter as text with six decimals, and 0.5e-6 became 0. The shell collects 24 bits. The clock has to be faster than 5.45 MHz: the low time after a 1 needs three clocks or more in this core, or the line does not go low at all, and it is as long as the high time of a 0, which may be 550 ns at most. The core sends no reset code: whoever gives the bytes has to wait 50 us or more after each word, and the bench does (checkers/DISPUTES.md, 16). By its source, two words given at once have a low time of nine clocks or more between them, 1.5 us, which is too long for a bit and too short for a reset code.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 66 flip-flops"
   },
   {

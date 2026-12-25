@@ -15,7 +15,8 @@ is only a guess, and the proof shows if it is right. If there are still some lef
 on them.
 
 Slang does not take a non-blocking assignment in an initial block. Such a core is read without its initial blocks, and its starting values are not
-compared. The line about it says so. A core that slang refuses for another reason is left out, and that is an error if we publish its program.
+compared. The line about it says so. A core that slang refuses for another reason is left out, and that is an error if we publish its program,
+unless UNREADABLE names the core and the reason. For those only the simulation in source.py stands between the first reader and the source.
 
 --planted COUNT changes one cell of the second circuit at a time. The proof must reject it, or no difference may show up in 4,096 random states.
 """
@@ -159,6 +160,9 @@ def planted(name, a, b, count, starts=True):
     return wrong or not rejected
 
 
+UNREADABLE = {'ws2812_sequence_splinedrive': "value of type 'real' is unsupported"}       # it works out its pulse times with real numbers
+
+
 def main():
     args = sys.argv[1:]; count = 0
     if '--planted' in args: i = args.index('--planted'); count = int(args[i + 1]); del args[i:i + 2]
@@ -176,7 +180,7 @@ def main():
                 if starts and not early: raise
                 b = read(files, top, pool[n]['parameters'], pin, True, '--ignore-initial ' * (not starts) + '--allow-use-before-declare ' * early)
             ok, text, _ = prove(a, b, starts)
-        except SourceError as e: ok, text = False if n in settings else None, 'not compared. ' + re.sub(r'\s+', ' ', str(e))[-300:]
+        except SourceError as e: ok, text = False if n in settings and UNREADABLE.get(n, 'no reason') not in str(e) else None, 'not compared. ' + re.sub(r'\s+', ' ', str(e))[-300:]
         print(f'{"ok   " if ok else "WRONG" if ok is False else "-    "} {n}: {text}', flush=True)
         wrong += ok is False
         if ok and count: wrong += bool(planted(n, a, b, count, starts))

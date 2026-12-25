@@ -39,6 +39,11 @@ jobs:
       - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
       - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
         run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
+      - name: The netlist that was compiled and proved does what the source does
+        env: { NAME: '${{ matrix.core }}' }
+        run: |
+          sudo apt-get update && sudo apt-get install -y iverilog
+          mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
       - name: The best program on the chip's RTL, with the bench of the core
         env: { NAME: '${{ matrix.core }}' }
         run: |
@@ -52,4 +57,7 @@ jobs:
           path: |
             programs/build/*.json
             programs/build/chip_*.txt
+            programs/build/source_*.txt
             build/proof
+      - name: Red if the netlist is not the source
+        run: "! grep '^WRONG' programs/build/source_*.txt"

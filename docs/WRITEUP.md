@@ -79,6 +79,10 @@ This is the part we would want to read in somebody else's write-up.
 netlist. That step treated a clock that the design makes itself one virtual clock too late, so both agreed on the same mistake. A bench written from the I2S specification found it. Correcting this
 gave one bit back. The other one was the next fault. We then added the comparison with the source.
 
+It happened again, with an open driver for WS2812 LEDs. It gets its pulse times as real numbers, and Yosys passes such a parameter on with six decimals: 0.0000005 seconds became 0. The program was proved, and on the chip the
+line stopped after the first 1. Our comparison with the source sees it within 50 clocks, but it ran only for programs that we keep, and this one was new. Now it runs for every program that the search finds, and the compiler
+refuses such a parameter. Both times it was a bench on the chip that told us, written by the second agent from the specification or the data sheet.
+
 **Three rules of the chip that were not true.** By then we had a proof of the sheet's control, a proof of every program and all protocol benches passing. The black-box test still found three faults in the RTL. The late
 flag "is never hidden", said our text, and it was lost if the host cleared it in the very clock in which a pass was late. A sheet that had stopped following its neighbour made one pass that nobody had asked for.
 And a pin given to a new program showed, until its first commit, the level that the old program had left there. That last one matters on a chip whose purpose is to be reprogrammed. No protocol bench had seen

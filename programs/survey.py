@@ -26,22 +26,28 @@ def on_chip(path):
     return 'no result' if not lines else 'as its source, which fails its bench' if any(word == 'same' for word, _ in lines) else 'passes'
 
 
+def like_source(path):
+    """What test/compiler/source.py printed: '' if the netlist that was proved does what the source does."""
+    text = open(path).read() if os.path.exists(path) else 'not run'
+    return '' if text.startswith('ok ') else 'the clock is a pin, not compared' if 'a pin' in text else 'NOT THE SOURCE: ' + text.strip()[:120]
+
+
 def main():
     got = {}
     which = 'holdout' if '--holdout' in sys.argv else 'pool'
     for folder in [a for a in sys.argv[1:] if not a.startswith('--')]:
         for f in glob.glob(os.path.join(folder, '**', 'sweep_*.json'), recursive=True):
             d = json.load(open(f))
-            got[d['name']] = d, on_chip(os.path.join(os.path.dirname(f), f"chip_{d['name']}.txt"))
+            got[d['name']] = d, on_chip(os.path.join(os.path.dirname(f), f"chip_{d['name']}.txt")), like_source(os.path.join(os.path.dirname(f), f"source_{d['name']}.txt"))
     pool = [c for c in json.load(open(os.path.join(os.path.dirname(HERE), 'cores', which + '.json')))['cores'] if c['shell']]
     rows, proved, passed, same, missing = [], 0, 0, 0, []
     for c in sorted(pool, key=lambda c: (c['protocol'].lower(), c['name'])):
         if c['name'] not in got: missing.append(c['name']); continue
-        d, chip = got[c['name']]; b = d['best']; how = b['config'] if b else {}
-        ok = bool(b and b['fits'] and d['proved']); proved += ok; passed += ok and chip == 'passes'; same += ok and chip.startswith('as its source')
+        d, chip, note = got[c['name']]; b = d['best']; how = b['config'] if b else {}
+        ok = bool(b and b['fits'] and d['proved'] and not note.startswith('NOT')); proved += ok; passed += ok and chip == 'passes'; same += ok and chip.startswith('as its source')
         what = ', '.join(filter(None, ['two sheets' if how.get('sheets') == 2 else '', f"pages by `{how['page']}`" if how.get('page') else '', f"CRC in `{how['crc']}`" if how.get('crc') else '']))
         why = 'too slow' if b and not b['fits'] else (d['why'].splitlines() or [''])[-1][:110]
-        rows.append(f"| {c['protocol']} | {c['name']} | {c['role']} | {b['words_a_pass'] if b else 'none'} of {d['allowed'] or 'any'} | {d.get('step', '')}{': ' + what if what else ''} | {'yes' if ok else why} | {chip} |")
+        rows.append(f"| {c['protocol']} | {c['name']} | {c['role']} | {b['words_a_pass'] if b else 'none'} of {d['allowed'] or 'any'} | {d.get('step', '')}{': ' + what if what else ''} | {'yes' if ok else note if note.startswith('NOT') and b else why} | {chip} |")
     print(f'{len(pool)} open cores: {proved} fit and are proved, {passed} of these pass on the chip, and {same} fail there with the fault that their source has in an ordinary simulator.' + (f' No result yet: {", ".join(missing)}.' if missing else '') + '\n')
     print('| Protocol | Core | Role | Slots, longest pass | Step of the ladder | Fits and proved | Bench on the chip |\n|---|---|---|---|---|---|---|\n' + '\n'.join(rows))
 

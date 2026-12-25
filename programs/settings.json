@@ -30,5 +30,6 @@
  "uart_tx_ben_marshall": {"seed": 1, "abc": true},
  "spi_master_cs_nandland": {"seed": 1, "abc": false},
  "spireg_opensatellite": {"sheets": 2, "seed": 1, "abc": true},
- "i2c_master_alexforencich": {"seed": 2, "abc": true}
+ "i2c_master_alexforencich": {"seed": 2, "abc": true},
+ "ws2812_sequence_splinedrive": {"sheets": 2, "page": "core.state", "seed": 1, "abc": true}
 }
