@@ -209,8 +209,8 @@ class CanNodeJob:
     acknowledges the others. Our host counts errors and sends a frame again that was lost."""
     name, wires = 'CAN', {'rxd': 'ui_in[0]', 'txd': 'uio[0]'}
     RATE = 500_000
-    MINE = [(0x2A5, b'\x00\xFF\x55'), (0x01234567, bytes(range(8))), (0x7F0, b'')]
-    OTHERS = [[(0x100, b'\x01'), (0x300, b'\x80\x00\x00\x01'), (0x123, b'\xAA' * 8)], [(0x2A4, b'\x12\x34'), (0x1FFFFFFF, b'\x00' * 5), (0x000, b'\xFF')]]
+    MINE = [(0x2A5, b'\x00\xFF\x55'), (0x01234567, bytes(range(8))), (0x7EF, b'')]
+    OTHERS = [[(0x100, b'\x01'), (0x300, b'\x80\x00\x00\x01'), (0x123, b'\xAA' * 8)], [(0x2A4, b'\x12\x34'), (0x1FBFFFFF, b'\x00' * 5), (0x000, b'\xFF')]]
 
     def __init__(self):
         self.nodes = [CanNode(self.RATE, speed_error=e, pins={'rx': 'can', 'tx': 'can'}) for e in (0.003, -0.003)]
