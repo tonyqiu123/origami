@@ -16,6 +16,9 @@ sys.path.insert(0, str(HERE.parent))
 
 import fetch    # noqa: E402
 
+# Switches of the cores themselves, for simulation only. SIM_FAST makes a wait of 1 ms, 12001 clocks, 80 clocks long.
+DEFINES = {"usb_hid_host_min_nand2mario": {"SIM_FAST": 1}}
+
 
 def run(core, extra):
     from cocotb_tools.runner import get_runner
@@ -26,8 +29,9 @@ def run(core, extra):
     runner = get_runner("icarus")
     log = build / "run.log"
     runner.build(sources=[a for a in args if not a.startswith("-I")], includes=[a[2:] for a in args if a.startswith("-I")],
-                 hdl_toplevel=name, build_dir=build, build_args=["-g2012"], timescale=("1ns", "1ps"), always=True, log_file=log)
-    results = runner.test(hdl_toplevel=name, test_module="shell_sim", test_dir=HERE, build_dir=build, log_file=build / "test.log",
+                 hdl_toplevel=name, build_dir=build, build_args=["-g2012"], defines=DEFINES.get(name, {}),
+                 timescale=("1ns", "1ps"), always=True, log_file=log)
+    results = runner.test(hdl_toplevel=name, test_module="shell_sim", test_dir=fetch.work_dir(core) or HERE, build_dir=build, log_file=build / "test.log",
                           results_xml=str(build / "results.xml"), extra_env={"CORE": name, "PYTHONPATH": str(HERE), **extra})
     return Path(results).read_text()
 

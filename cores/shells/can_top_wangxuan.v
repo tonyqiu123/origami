@@ -1,7 +1,7 @@
 // Shell for the can_top core of github.com/WangXuan95/FPGA-CAN (GPL-3.0), core unchanged. A whole CAN 2.0 controller.
 // An awkward one: it has a memory of 1024 words of 32 bits and several hundred flip-flops, so it is not expected to fit.
 // 10 clocks a bit: 1 + 5 + 2 + 2. 125 kbit/s at clk = 1.25 MHz.
-// Four bytes on in_* make one data word for a frame, first byte in bits 7 to 0. Received data bytes leave on out_*.
+// Four bytes on in_* make the data of one frame. Bytes are in the order of the bus on both links: the first one on in_* is sent first.
 // Pins: can_rx = ui_in[0], can_tx = uo_out[0].
 `default_nettype none
 
@@ -29,7 +29,7 @@ module can_top_wangxuan (
             word  <= 24'h000000;
             count <= 2'd0;
         end else if (in_valid & in_ready) begin
-            word  <= {in_data, word[23:8]};
+            word  <= {word[15:0], in_data};
             count <= count + 2'd1;
         end
 
@@ -44,7 +44,7 @@ module can_top_wangxuan (
         .can_tx  (can_tx),
         .tx_valid(in_valid & (count == 2'd3)),
         .tx_ready(word_ready),
-        .tx_data ({in_data, word}),
+        .tx_data ({word, in_data}),
         .rx_valid(out_valid),
         .rx_last (),
         .rx_data (out_data),

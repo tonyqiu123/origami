@@ -257,7 +257,7 @@
     "how": "Compile the bench with SPI_Master.v and run it, MISO is looped back from MOSI. It prints values and does not check them."
    },
    "notes": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready, which rises together with the last clock edge. A flash accepts that (its hold time counts from the edge before), the half cycle of trail time in the Motorola SPI Block Guide is not met. spi_master_cs_nandland has a proper select. o_RX_DV is a pulse with no backpressure. The select needs a pull-up, a uio pin is not driven until the program starts.",
-   "status": "its shell was changed: select moved from uo_out[2] to uio[0], and nothing has been run since. With the old shell it passed its simulation against the models and checkers (bench/run.py), and Yosys 0.72 had been run"
+   "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys 0.72 was run before the select moved there from uo_out[2]"
   },
   {
    "name": "spi_master_cs_nandland",
@@ -297,7 +297,7 @@
     "how": "Not run yet. Compile with both sources and run. MISO is looped back from MOSI. It prints values and does not check them."
    },
    "notes": "Asynchronous active-low reset. The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop. The select needs a pull-up, a uio pin is not driven until the program starts.",
-   "status": "its shell was changed: select moved from uo_out[2] to uio[0], and nothing has been run since. With the old shell it passed its simulation against the models and checkers (bench/run.py), and Yosys had not been run"
+   "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys not run yet"
   },
   {
    "name": "spi_slave_nandland",
@@ -636,7 +636,7 @@
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
    "notes": "Needs a running SCK as an input. Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample. The select needs a pull-up, a uio pin is not driven until the program starts.",
-   "status": "its shell was changed: select moved from uo_out[2] to uio[0], and nothing has been run since. With the old shell it passed its simulation against the models and checkers (bench/run.py), and Yosys had not been run"
+   "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys not run yet"
   },
   {
    "name": "spireg_opensatellite",
@@ -753,11 +753,11 @@
    ],
    "top": "ws2812_sequence",
    "parameters": {
-    "SYSTEM_CLOCK_FREQ": 5000000
+    "SYSTEM_CLOCK_FREQ": 6666667
    },
    "shell": "shells/ws2812_sequence_splinedrive.v",
-   "virtual_clock_hz": 5000000,
-   "speed": "800 kbit/s, one LED",
+   "virtual_clock_hz": 6666667,
+   "speed": "740 kbit/s, one LED",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -770,8 +770,8 @@
     ],
     "how": "Not run yet. Compile with rtl/ws2812_sequence.v. It makes a wave file and checks nothing."
    },
-   "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Only 12 slots a clock at this speed.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
+   "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Awkward: only 9 slots a clock. The core fails with a slower clock: if the short pulse is two clocks, as at 5 MHz, the line does not go low after a 1.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "i2s_top_tx_matejgomboc",
@@ -807,7 +807,7 @@
     "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
    },
    "notes": "Asynchronous reset.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet",
    "includes": [
     "bus_cnt_width.v"
    ],
@@ -848,7 +848,7 @@
     "how": "Not run yet. Compile with the core. It stops on the first wrong bit."
    },
    "notes": "Awkward: both clock edges, and the clock itself is an output.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet. Needs two-clock support in the compiler (both edges of a second clock)",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet. Needs two-clock support in the compiler (both edges of a second clock)",
    "includes": [
     "bus_cnt_width.v"
    ],
@@ -894,7 +894,7 @@
     "how": "The repository has no test bench for this module."
    },
    "notes": "clk is TCK, an edge of a pin. TDO uses the falling edge. Asynchronous reset.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet. Needs two-clock support in the compiler (both edges of TCK)"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet. Needs two-clock support in the compiler (both edges of TCK)"
   },
   {
    "name": "can_level_bit_wangxuan",
@@ -968,7 +968,7 @@
     "how": "Not run yet. Compile with the three sources and run. It prints the frames that the nodes send and receive."
    },
    "notes": "Awkward: a memory of 1024 words of 32 bits and wide registers. Not expected to fit.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys not run yet"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "diff_manchester_encoder_alxlcv",
@@ -1268,7 +1268,7 @@
     "how": "Not run. The bench is for the whole Tiny Tapeout design, not for this module alone."
    },
    "notes": "Data is taken at the rising clock edge, the description of the protocol says falling edge. Parity and stop bit are not checked. The register with the last clock level has no reset.",
-   "status": "Written, but nothing has been run on it yet"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "usb_hid_host_min_nand2mario",
@@ -1306,7 +1306,7 @@
     "how": "Not run. The target sim-minimal of the Makefile compiles it with Icarus Verilog, with SIM_FAST defined."
    },
    "notes": "Awkward: its program is a ROM of 700 words of 4 bits, read from a file. The path starts at the root of the repository, so tools have to be started there (fetch.work_dir). Not expected to fit.",
-   "status": "Written, but nothing has been run on it yet"
+   "status": "fails its simulation: it sets up a low speed keyboard and reads its keys, but its ACK starts 8.4 bit times after a report, and USB 2.0 section 7.1.18.1 allows a host 7.5. Its first keep-alive is also too long in simulation, from a counter without a reset value (checkers/DISPUTES.md, 7). Run with the core's own SIM_FAST, which shortens its waits. Yosys not run yet"
   },
   {
    "name": "usb_avakar",
@@ -1340,7 +1340,7 @@
     "how": "The repository has no test bench for this module."
    },
    "notes": "Awkward: 48 MHz leaves one slot at 60 MHz, so it can not run on the chip at full speed. No control requests in the core, a host can not enumerate it. The licence file calls itself No-notice MIT License, its text is that of MIT-0. Asynchronous reset.",
-   "status": "Written, but nothing has been run on it yet"
+   "status": "elaborates in Icarus Verilog 13. No simulation: the USB checker and models here are for low speed only, and the core has no test bench. Yosys not run yet"
   },
   {
    "name": "usb_keyboard_wangxuan",
@@ -1412,7 +1412,7 @@
     "how": "Not run. Compile both with the source and run."
    },
    "notes": "The default of BAW depends on the tool: 2 with Icarus Verilog, 1 with others, which is too short for a bus of 8 bits. The shell sets it. Asynchronous reset. The text of the licence is in lic/lgpl.txt.",
-   "status": "Written, but nothing has been run on it yet"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet"
   },
   {
    "name": "one_wire_tx_cometisland",
@@ -1509,7 +1509,7 @@
     "how": "Not run. It is built with Yosys and a C++ compiler."
    },
    "notes": "clk is SWCLK, an edge of a pin. The core starts in the dormant state, the host has to wake it up (Arm IHI 0031G, B5.3.4). The access port is made in the shell. Asynchronous reset.",
-   "status": "Written, but nothing has been run on it yet"
+   "status": "not compiled: Icarus Verilog 13 refuses the core, because swdo and swdo_en in opendap_sw_dp_serial_comms.v are driven by an always block and by the output of a submodule at once. The pinned commit is the newest one upstream. Yosys not run yet"
   },
   {
    "name": "swdcap_disdi",
@@ -1542,7 +1542,7 @@
     "how": "Not run. The bench is for the Tiny Tapeout wrapper around this module."
    },
    "notes": "Awkward: two clocks with synchronisers between them, and generated source.",
-   "status": "Written, but nothing has been run on it yet. Needs two-clock support in the compiler (clk and SWCLK)"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys not run yet. Needs two-clock support in the compiler (clk and SWCLK)"
   },
   {
    "name": "mdio_master_alexforencich",
@@ -1572,7 +1572,7 @@
     "how": "The repository has no test bench for this module."
    },
    "notes": "The prescaler is an input of the core and is tied to 4.",
-   "status": "Written, but nothing has been run on it yet"
+   "status": "elaborates in Icarus Verilog 13. No simulation yet: there is no checker for MDIO here. Yosys not run yet"
   }
  ]
 }
