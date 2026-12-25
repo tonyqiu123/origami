@@ -457,7 +457,7 @@ class Program:
                 o = table_to(ref, inv, ('bit', a)); o.writes = {a}; o.note = 'port'
                 if a == isa.POP: pop = o
                 elif a == isa.PUSH: push = o
-                else: self.port_ops.append(o)
+                elif is_pin(a): self.port_ops.append(o)      # a byte for the link does not wait for the commit
         guards = {}                             # literal -> (value, inversion)
 
         def guard_value(u, k, what='guard'):

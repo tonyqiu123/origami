@@ -82,16 +82,16 @@ def usb_false_end(when):
     return {"extra": USB_PINS, "out_valid": f"o_out_valid || {when}", "out_data": f"{when} ? 8'hC0 : o_out_data"}
 
 
-# The link of the chip, SPEC.md section 5: a buffer of four bytes, one for each way. A change with "link" puts the core behind two of them
-# and tells the bench with LINK=4.
+# The link of the chip, SPEC.md section 5: a buffer of four bytes, one for each way. A change with "link" puts the core behind two of them,
+# of that many bytes, and tells the bench with LINK=4.
 LINK = """
-module link4 (input clk, input rst, input [7:0] in_data, input in_valid, output in_ready, output [7:0] out_data, output out_valid, input out_ready);
+module link_buffer (input clk, input rst, input [7:0] in_data, input in_valid, output in_ready, output [7:0] out_data, output out_valid, input out_ready);
 reg [7:0] held [0:3];
 reg [2:0] count = 0;
 reg [1:0] first = 0;
 wire [1:0] last = first + count[1:0];
 wire put = in_valid && in_ready, take = out_valid && out_ready;
-assign in_ready = count != 4, out_valid = count != 0, out_data = out_valid ? held[first] : 8'd0;
+assign in_ready = count != DEPTH, out_valid = count != 0, out_data = out_valid ? held[first] : 8'd0;
 always @(posedge clk) if (rst) begin count <= 0; first <= 0; end else begin
     if (put) held[last] <= in_data;
     first <= first + take;
@@ -163,15 +163,20 @@ FAULTS = {
         "is too fast": (1, r"i2c\.fSCL", {"parameters": "FAST = 1"}),
         "offers a reply for one clock only": (0, r"the reply does not wait", {"extra": "reg was = 0; always @(posedge clk) was <= o_out_valid;",
                                                       "out_valid": "o_out_valid && !was", "c_out_ready": "1'b1"}),
+        "none, behind the link": (0, None, {"link": 4}),
+        "none, FAST 0, behind the link": (1, None, {"link": 4}),
+        # The link hides a core that does not wait until it is full: the fifth reply is lost, and SCL goes on. Seven bytes and a STOP are 64.
+        "does not wait for the host, behind the link": (0, r"the host takes no reply, and 64 clocks of SCL came, need 45", {"c_out_ready": "1'b1", "link": 4}),
+        "behind a link of three bytes": (0, r"the host takes no reply, and 36 clocks of SCL came, need 45", {"link": 3}),
     },
     "spi_target": {
         "none": (0, None, {}),
         "none, MODE 3": (3, None, {}),
-        "none, behind the link": (0, None, {"link": True}),
-        "none, MODE 3, behind the link": (3, None, {"link": True}),
+        "none, behind the link": (0, None, {"link": 4}),
+        "none, MODE 3, behind the link": (3, None, {"link": 4}),
         "uses up a byte in a select without a clock": (0, r"a byte is used up without a clock edge in a select", EMPTY_SELECT),
         "uses up a byte in a select without a clock, behind the link": (0, r"the next answer is \[\[0\]\], need \[\[195\]\]",
-                                                                         {**EMPTY_SELECT, "link": True}),
+                                                                         {**EMPTY_SELECT, "link": 4}),
         "wrong phase": (0, r"went back", {"parameters": "MODE = 1"}),
         "wrong polarity": (1, r"spi\.phase", {"parameters": "MODE = 3"}),
         # Modes 0 and 3 sample on the rising edge, 1 and 2 on the falling one. This core has its first bit out before the first edge in
@@ -209,9 +214,9 @@ always @(posedge clk) if (o_out_valid) begin held <= o_out_data; full <= 1; end 
             "extra": """reg tck = 0; reg [2:0] ones = 0;
 always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_in[1] ? 0 : ones == 7 ? 7 : ones + 1; end""",
             "c_ui_in": "{ui_in[4:2], ui_in[1] && ones != 4, ui_in[0]}"}),
-        "none, behind the link": (0, None, {"link": True}),
+        "none, behind the link": (0, None, {"link": 4}),
         "takes bytes that no scan asked for": (0, r"used up without Capture-DR", {"in_ready": "1'b1"}),
-        "takes bytes that no scan asked for, behind the link": (0, r"the scan read 0x0, need 0x96", {"in_ready": "1'b1", "link": True}),
+        "takes bytes that no scan asked for, behind the link": (0, r"the scan read 0x0, need 0x96", {"in_ready": "1'b1", "link": 4}),
         "puts each byte out twice": (0, r"\[60, 60", {"extra": "reg again = 0; always @(posedge clk) again <= o_out_valid && !again;",
                                              "out_valid": "o_out_valid || again"}),
         "highest bit of the data first": (0, r"\[60, 1\]", {"out_data": "{" + ", ".join(f"o_out_data[{n}]" for n in range(8)) + "}"}),
@@ -228,9 +233,9 @@ always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_i
         "works on the other edge of SWCLK": (0, r"step 1, read of DP 0x0: got", {"c_clk": "~clk"}),
         "holds SWDIO into the turnaround": (0, r"SWDIO is driven by the target at clock", {
             "extra": "reg on = 0; always @(posedge clk) on <= o_uio_oe[0];", "uio_oe": "{7'd0, o_uio_oe[0] || on}"}),
-        "none, behind the link": (0, None, {"link": True}),
+        "none, behind the link": (0, None, {"link": 4}),
         "takes a byte for each request": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1"}),
-        "takes a byte for each request, behind the link": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1", "link": True}),
+        "takes a byte for each request, behind the link": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1", "link": 4}),
         "puts each byte out twice": (0, r"\[79, 79", TWICE),
     },
     "usb_receiver": {
@@ -340,10 +345,11 @@ def wrapper(name, change, parameters):
     if change.get("link"):
         given = "".join(f", .{n}({n})" for n in names)[2:]
         lines[0] = lines[0].replace(f"module {name}", f"module {name}_linked", 1)
-        lines += [LINK, f"module {name}" + (" #(parameter " + ", ".join(f"{n} = 0" for n in names) + ")" if names else "") + f" (\n    {PORTS}\n);",
+        lines += [LINK.replace("DEPTH", str(change["link"])),
+                  f"module {name}" + (" #(parameter " + ", ".join(f"{n} = 0" for n in names) + ")" if names else "") + f" (\n    {PORTS}\n);",
                   "wire [7:0] to_data, from_data;", "wire to_valid, to_ready, from_valid, from_ready;",
-                  "link4 to_core (clk, rst, in_data, in_valid, in_ready, to_data, to_valid, to_ready);",
-                  "link4 from_core (clk, rst, from_data, from_valid, from_ready, out_data, out_valid, out_ready);",
+                  "link_buffer to_core (clk, rst, in_data, in_valid, in_ready, to_data, to_valid, to_ready);",
+                  "link_buffer from_core (clk, rst, from_data, from_valid, from_ready, out_data, out_valid, out_ready);",
                   f"{name}_linked{' #(' + given + ')' if given else ''} linked (clk, rst, uio_in, uio_out, uio_oe, ui_in, uo_out,",
                   "    to_data, to_valid, to_ready, from_data, from_valid, from_ready);", "endmodule", ""]
     return "\n".join(lines)

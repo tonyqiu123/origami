@@ -443,22 +443,29 @@ async def test_i2c_commands(dut):
     assert periods[len(periods) // 2] <= 1.01e9 / limits.f_scl, "slower than the speed that the core promises"
     await play(0x81, apart=7)
 
-    # A host that does not take the reply: it waits with the same value, and the next byte does not begin.
-    bench.accept, first = False, len(bench.got)
-    bench.to_send = [value for command in i2c_write(0x50, [0x28, 0x77]) for value in command]
+    # A host that takes no reply. The link holds LINK of them, the one after that waits in the core with the same value, and the next byte
+    # does not begin: LINK + 1 bytes go over the wire, and then SCL stands still. The host reads again, and every reply is there in order.
+    rom.memory[0x28:0x30] = data = bytes([0x77, 0x01, 0xFE, 0x80, 0x3C, 0xC3, 0x0F, 0xF0])
+    first, count = len(bench.got), LINK + 2
+    bench.to_send = [value for command in i2c_write(0x50, [0x28]) for value in command]
+    await bench.until(lambda: len(bench.got) >= first + 2, 5000)
+    await bench.clock(20)
+    bench.accept = False
+    bench.to_send = [value for command in i2c_read(0x50, count) for value in command if value is not None]
     rises = len(list(bench.trace.wave("scl").edges(value=1)))
     offered = []
-    for _ in range(300):
+    for _ in range(300 * (LINK + 1)):
         await bench.clock()
         if str(dut.out_valid.value) == "1" or offered:
             offered.append((str(dut.out_valid.value), str(dut.out_data.value)))
     assert offered and set(offered) == {("1", "00000000")}, f"the reply does not wait: {sorted(set(offered))}"
-    assert len(list(bench.trace.wave("scl").edges(value=1))) == rises + 9, "the next command did not wait for the reply"
+    clocks = len(list(bench.trace.wave("scl").edges(value=1))) - rises
+    assert clocks == 9 * (LINK + 1), f"the host takes no reply, and {clocks} clocks of SCL came, need {9 * (LINK + 1)}: 9 for each reply that has a place"
     bench.accept = True
-    await bench.until(lambda: len(bench.got) >= first + 3, 5000)
+    await bench.until(lambda: len(bench.got) >= first + 3 + count, 5000)
     await bench.clock(20)
-    assert bench.got[first:] == [0, 0, 0] and rom.memory[0x28] == 0x77
-    expected.append((0x50, False, True, [0x28, 0x77], True))
+    assert bench.got[first:] == [0, 0, 0, *data[:count]], f"after a wait the replies are {bench.got[first:]}, need {[0, 0, 0, *data[:count]]}"
+    expected += [(0x50, False, True, [0x28], True), (0x50, True, True, list(data[:count]), True)]
 
     # Another device holds SCL low after every fall: from one clock less than the core's own LOW to three clocks more, in steps of an
     # eighth, so that it lets go at every point between two clocks of the core. Then much longer, then now and then for 1 ms.
