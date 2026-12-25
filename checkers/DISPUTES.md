@@ -194,3 +194,17 @@ polarity change at the start of the bit time." 6.1 and figure 9 say the same. It
 
 Result: the checker is right. The cores stay as they are, and their two shells invert the bit. The two cores understood each other before, so a
 bench that only joins them does not show this.
+
+## 16. Who keeps the pause between two refreshes on WS2812 (2026-12-25, settled)
+Design says: ws2812_sequence_splinedrive, given two words at once, sends the second right after the first. Its one LED never takes over a
+second colour.
+
+Bench says: not done after 10000 clocks. For one round it offered both words at once and waited for two refreshes.
+
+Standard says: WS2812B data sheet, page 5, "Data transmission method": in a refresh cycle the first, second and third 24 bits follow each other,
+one for each LED of the chain, and a reset code of 50 us or more comes before the next cycle. Page 4: RES, low voltage time, above 50 us. So two
+words without a pause are the data of two LEDs. The sheet does not say which part of a controller makes the pause.
+
+Result: the bench asked for something that neither the data sheet nor the shell promises, and it is corrected. The core sends one word. It works
+out the length of a reset code but uses it nowhere, and its own project joins the words of a chain with it and leaves the pause to the SPI host.
+The bench keeps the pause, as it did before. So it does not show that this core needs a host that waits, and the pool entry says so.

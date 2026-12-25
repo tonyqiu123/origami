@@ -21,6 +21,19 @@ What the planted faults showed about the benches themselves, all corrected since
   MDIO  A preamble with 31 ones and a bit that changes as MDC rises were rejected because the transceiver read nonsense, not because of the rule.
         Now the rules of the wire are judged before the data.
   JTAG  The bench of jtaglet wrote the one byte 0x5A, which is the same backwards, so a core that puts out the highest bit first got through. Now 0x35.
+  SPI, CAN  The same with 0x5A and 0xC3 for spireg, and with 0xA5, 0x00 and 0xFF for can_top. Now 0x35 and 0xC8 are among the bytes.
+  SPI   Controllers that take the lowest bit first, or read 0xFF whatever comes, got through: the flash of the bench answered nothing while they listened.
+        Now the other side sends a byte in each select.
+  UART  Receivers that look at a bit just after its beginning or just before its end got through, and in one of three benches one that is 6 % too fast.
+        The other side had the exact rate. Now it also sends 2.5 % too slowly and 2.3 % too fast, the ends of the extended range in V.14, section 3.
+  I2S   A receiver that takes left for right got through. The bench now looks at the place of the first word.
+  1-Wire  A controller that tells of a presence pulse although nobody is there got through. Now one reset is without a device.
+  1-Wire  "Reads just after the 15 us" got through, but it was no fault: it made the core read after 8 us, which is allowed. It is a control now, and another
+        one reads after 18 us. The other side held a 0 for 20 us before, now for the 15 us that a controller can count on.
+  CAN   "Does not acknowledge" and "acknowledges one bit late" got through because they never changed a bit. Corrected, they are found.
+  WS2812  For one round the bench asked the core for the pause between two refreshes, which is not its task. checkers/DISPUTES.md, 16
+A core that fails its bench as it is (spi_slave_nandland, uart8_hell03end, usb_hid_host_min_nand2mario) hides a fault that is added to it. Its list says how
+it fails, and the faults of the first two are in a reference core.
 """
 import os
 import re
@@ -585,12 +598,13 @@ def slower(clocks):
             "c_clk": "clk && run", "out_valid": "o_out_valid && run", "in_ready": "o_in_ready && run", "c_in_valid": "in_valid && run"}
 
 
-def uart(hz, baud, sends, receives):
-    """What can be wrong with 8N1. X3.16 for the elements, X3.15 for the order of the bits, TL16C550C for a usual receiver."""
+def uart(hz, baud, sends, receives, broken=None):
+    """What can be wrong with 8N1. X3.16 for the elements, X3.15 for the order of the bits, TL16C550C for a usual receiver.
+    `broken`: the bench rejects the core as it is, with this in the message. The faults are not in the core, so they count all the same."""
     def fault(n):
         return {"core": "uart_reference.v", "parameters": f"FAULT = {n}, HZ = {hz}, BAUD = {baud}"}
     late = r"not done after \d+ clocks"
-    out = {"none": (0, None, {}), "none, another UART": (0, None, fault(0))}
+    out = {"the core as it is: it fails" if broken else "none": (0, broken, {}), "none, another UART": (0, None, fault(0))}
     if sends:
         out |= {
             "sends the highest bit first": (0, r"assert \[242, 0, 255, 170", fault(1)),
@@ -734,7 +748,8 @@ FAULTS |= {
     "uart_tx_ben_marshall": uart(1_000_000, 9_600, True, False),
     "uart_rx_wangxuan": uart(1_000_000, 9_600, False, True),
     "uart_tx_wangxuan": uart(1_000_000, 9_600, True, False),
-    "uart8_hell03end": uart(1_111_111, 1_200, True, True),
+    # Its receiver looks at the end of a bit and takes 0x4F for 0xA7, see its notes in pool.json.
+    "uart8_hell03end": uart(1_111_111, 1_200, True, True, broken=r"got \[167, 0, 255, 85, 170, 129"),
     "spi_master_nandland": spi_controller(late_select=True),
     "spi_master_cs_nandland": spi_controller(),
     "spi_module_janschiefer": spi_controller(),
@@ -760,19 +775,16 @@ FAULTS |= {
     # WS2812B data sheet, pages 4 and 5. A clock is 167 ns: a 0 is high for 500 ns, a 1 for longer.
     "ws2812_sequence_splinedrive": {
         "none": (0, None, {}),
-        "none, another sender": (0, None, reference(0, "ws2812_reference.v")),
-        "no pause between two words": (0, r"not done after", reference(1, "ws2812_reference.v")),
-        "a pause of 30 us between two words": (0, r"not done after", reference(2, "ws2812_reference.v")),
-        "sends the lowest bit first": (0, r"assert|not done after", {"c_in_data": TURNED.replace("%s", "in_data")}),
-        "sends red before green": (0, r"assert", {
+        "sends the lowest bit first": (0, r"assert \[\[\(72, 255, 0\)\]", {"c_in_data": TURNED.replace("%s", "in_data")}),
+        "sends red before green": (0, r"assert \[\[\(255, 18, 0\)\]", {
             "extra": """reg [7:0] held = 0; reg [1:0] at = 0;
 always @(posedge clk) if (rst) at <= 0; else if (at == 0 ? in_valid : at == 2 ? o_in_ready : in_valid && o_in_ready) begin at <= at + 1; if (at == 0) held <= in_data; end""",
             "in_ready": "at == 0 || at != 2 && o_in_ready", "c_in_valid": "at == 2 || at != 0 && in_valid", "c_in_data": "at == 2 ? held : in_data"}),
-        "a 0 is high for 667 ns": (0, r"ws\.high|assert", {"extra": "reg was = 0; always @(posedge clk) was <= o_uo_out[0];", "uo_out": "{5'd0, o_uo_out[0] || was}"}),
-        "a 1 is high for 600 ns": (0, r"ws\.high|assert", {"extra": "wire late; assign #600 late = o_uo_out[0];", "uo_out": "{5'd0, o_uo_out[0] && !late}"}),
+        "a 0 is high for 667 ns": (0, r"ws\.high", {"extra": "reg was = 0; always @(posedge clk) was <= o_uo_out[0];", "uo_out": "{5'd0, o_uo_out[0] || was}"}),
+        "a 1 is high for 600 ns": (0, r"ws\.high", {"extra": "wire late; assign #600 late = o_uo_out[0];", "uo_out": "{5'd0, o_uo_out[0] && !late}"}),
         "the line rests at 1": (0, r"not done after|ws\.\w+", {"extra": "reg [5:0] low = 63; always @(posedge clk) low <= o_uo_out[0] ? 0 : low == 63 ? 63 : low + 1;",
                                                               "uo_out": "{5'd0, o_uo_out[0] || low == 63}"}),
-        "sends 23 bits": (0, r"ws\.pixel|assert", {
+        "sends 23 bits": (0, r"ws\.pixel", {
             "extra": """reg was = 0; reg [4:0] n = 0; reg [5:0] low = 0;
 always @(posedge clk) begin was <= o_uo_out[0]; low <= o_uo_out[0] ? 0 : low == 63 ? 63 : low + 1; n <= low == 63 ? 0 : n + (was && !o_uo_out[0]); end""",
             "uo_out": "{5'd0, o_uo_out[0] && n != 23}"}),
@@ -798,7 +810,7 @@ always @(posedge clk) begin was <= o_uo_out[0]; low <= o_uo_out[0] ? 0 : low == 
     # Bosch CAN 2.0 and ISO 11898-1, ten clocks to a bit
     "can_top_wangxuan": {
         "none": (0, None, {}),
-        "puts out the lowest bit first": (0, r"assert \[", {"out_data": TURNED.replace("%s", "o_out_data")}),
+        "puts out the lowest bit first": (0, r"AssertionError: \(\[172, 0, 19\]", {"out_data": TURNED.replace("%s", "o_out_data")}),
         "sends the lowest bit first": (0, r"assert \[", {"c_in_data": TURNED.replace("%s", "in_data")}),
         "does not acknowledge": (0, r"not done after|can\.(ack|node_ack)", {"extra": CAN_SENT, "uo_out": "{5'd0, o_uo_out[0] || sent}"}),
         "acknowledges one bit late": (0, r"not done after|can\.\w+", {
@@ -854,9 +866,16 @@ end""", "uio_oe": "blocked || begins ? 8'h00 : o_uio_oe"}),
         "a reset pulse of 400 us": (0, r"ow\.low|no presence|not done after", {"extra": OWM_PULSE, "uio_oe": "{7'd0, o_uio_oe[0] && !(pulse && was && age >= 400)}"}),
         "a 0 is low for 30 us": (0, r"ow\.(write|start)|assert", {"extra": OWM_PULSE, "uio_oe": "{7'd0, o_uio_oe[0] && !(!pulse && !one && was && age >= 30)}"}),
         "a 1 is low for 25 us": (0, r"ow\.(write|start)|assert", {"extra": OWM_PULSE, "uio_oe": "{7'd0, o_uio_oe[0] || !pulse && one && age < 25}"}),
-        "reads 30 us later": (0, r"ow\.\w+|assert", {"extra": "reg [29:0] way = -1; always @(posedge clk) way <= {way[28:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[29]}"}),
-        # The data is there for 15 us from the start of the slot. How long the core waits is not known here, so this one may need another number.
-        "reads 10 us later": (0, r"ow\.\w+|assert", {"extra": "reg [9:0] way = -1; always @(posedge clk) way <= {way[8:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[9]}"}),
+        # A bit is there from the moment the controller lets go of the line until 15 us after the start of the slot. By its source the core lets go after
+        # 5 us and reads after 15. A wire that comes to it later shows it an older level, so it reads too early then, or, with 7 us, in good time.
+        "none, takes the level 8 us after the start of a slot": (0, None, {
+            "extra": "reg [6:0] way = -1; always @(posedge clk) way <= {way[5:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[6]}"}),
+        "takes the level 15 us before the start of a slot": (0, r"assert b'\\xff\\xff", {
+            "extra": "reg [29:0] way = -1; always @(posedge clk) way <= {way[28:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[29]}"}),
+        "takes the level while it still pulls the line low": (0, r"assert b'\\x00\\x00", {
+            "extra": "reg [9:0] way = -1; always @(posedge clk) way <= {way[8:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[9]}"}),
+        "takes the level 18 us after the start of a slot": (0, r"assert b'\\xff\\xff", {
+            "extra": OWM_PULSE + "\nreg late = 1; always @(posedge clk) if (age == 17) late <= uio_in[0];", "out_data": "{o_out_data[7:1], pulse ? o_out_data[0] : late}"}),
         "tells of a presence pulse although nobody is there": (0, r"although nobody is there", {"extra": OWM_PULSE, "out_data": "{o_out_data[7:1], o_out_data[0] && !pulse}"}),
         "drives the wire to 1": (0, r"two drivers on dq", {"uio_oe": "8'h01", "uio_out": "{7'd0, ~o_uio_oe[0]}"}),
         "tells every bit the other way round": (0, r"no presence|assert", {"out_data": "o_out_data ^ 8'd1"}),

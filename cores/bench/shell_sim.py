@@ -665,10 +665,12 @@ async def test_ws2812(dut):
     bench = Bench(dut, [led])
     await bench.reset()
     await bench.clock(20)
-    # Both colours are offered at once, so the core itself has to keep the pause that makes the LED take the first one over.
+    # Two words without a pause between them are the data of two LEDs, and the core does not know where a refresh ends. So the pause, 50 us or more, is
+    # kept here: the second colour is offered when the LED has taken the first one over. checkers/DISPUTES.md, 16
     colours = [(0x12, 0xFF, 0x00), (0x80, 0x01, 0xA5)]
-    bench.to_send = [byte for red, green, blue in colours for byte in (green, red, blue)]
-    await bench.until(lambda: len(led.frames) == len(colours), 10_000)
+    for n, (red, green, blue) in enumerate(colours, 1):
+        bench.to_send += [green, red, blue]
+        await bench.until(lambda: len(led.frames) == n, 5000)
     report = ws2812.check(bench.trace, "dout")
     report_ok(report)
     assert led.frames == report.frames == [[c] for c in colours], (led.frames, report.frames)

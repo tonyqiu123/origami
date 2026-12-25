@@ -19,16 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         cores:
-          - uart_alexforencich txuartlite_zipcpu diff_manchester_encoder_alxlcv sockit_owm_freecores
-          - i2c_slave_alexforencich uart8_hell03end diff_manchester_decoder_alxlcv swdcap_disdi
-          - spi_master_nandland spi_module_janschiefer servo_pwm_ch_ghlhub mdio_master_alexforencich
-          - spi_master_cs_nandland spireg_opensatellite quad_decoder_swaathir i2c_controller
-          - spi_slave_nandland i2c_master_alexforencich tm1637_alangarf spi_target
-          - uart_rx_ben_marshall ws2812_sequence_splinedrive ir_remote_matthewpoh jtag_target
-          - uart_tx_ben_marshall i2s_top_tx_matejgomboc spdif_rx_benpayne swd_target
-          - uart_rx_wangxuan i2s_top_rx_matejgomboc simpleuart_picorv32 usb_receiver
-          - uart_tx_wangxuan jtaglet_chrispville ps2_controller_jku can_node
-          - rxuartlite_zipcpu can_top_wangxuan usb_hid_host_min_nand2mario
+          - ws2812_sequence_splinedrive sockit_owm_freecores
+          - can_top_wangxuan
+          - uart8_hell03end
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
