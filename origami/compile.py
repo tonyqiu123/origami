@@ -587,11 +587,12 @@ class Layout:
         self.inv = {}           # q bit -> 1 if stored inverted
         self.free = []          # bit addresses for temporaries
         self.flags = []         # flag bits for temporaries
+        self.far = False        # for two sheets
 
 
 def layout(p, units, in_flags, skip=(), far=False):
     """Give every live flip-flop a place. Flip-flops that drive a port directly live in the port's register."""
-    L = Layout()
+    L = Layout(); L.far = far
     where = {}
     for a, l in p.out.items():
         if l > 1 and p.g.is_pi(l) and a not in (isa.POP, isa.PUSH): where.setdefault(l >> 1, []).append((a, l & 1))
@@ -824,7 +825,21 @@ class Program:
                     if v[0] == 's' and v[1] != getattr(o, 'cur', None): o.reads.add(v[1])
             for x in (o.guard, o.data):
                 if x and x[0][0] == 's' and x[0][1]: o.reads.add(x[0][1])
-        # A bit of link in that matters without a byte there may be read only once: it can be another one in every word.
+        # A bit of link in that matters without a byte there may be read only once: it can be another one in every word. If a byte operation is among
+        # its readers, the whole byte is copied to a free one, if there is one. Two sheets have none to spare that both could see.
+        loads, spare = [o for o in self.ops if o.kind == 'byte' and 8 * isa.IN_DATA in o.reads], None
+        if p.loose and not L.far and loads and (len(loads) > 1 or any(v[0] == 's' and v[1] in p.loose for o in self.ops for v, _ in o.ins)):
+            spare = next((b for b in STATE_BYTES if all(8 * b + i in L.free for i in range(8))), None)
+        if spare is not None:
+            link = {8 * isa.IN_DATA + i: 8 * spare + i for i in range(8)}
+            c = Op('byte', ('byte', spare), note='link in', reads=set(link), writes=set(link.values()))
+            c.fields.update(op='mov', B=isa.IN_DATA)
+            for o in self.ops:
+                if not link.keys() & o.reads: continue
+                o.reads -= link.keys(); o.deps.append((c, 1))
+                o.ins = [(('s', link[v[1]]), i) if v[0] == 's' and v[1] in link else (v, i) for v, i in o.ins]
+                if o.kind == 'byte': o.fields['B' if o.fields['op'] == 'mov' else 'A'] = spare
+            self.ops.append(c)
         for a in p.loose:
             who = [o for o in self.ops if any(v == ('s', a) for v, _ in o.ins)]
             if len(who) < 2: continue
@@ -862,7 +877,7 @@ class Program:
         # pins held in flip-flops must be shown before they change
         self.after_commit = [] if p.after else [o for o in self.ops if any(is_pin(a) and a in homes and a in p.out for a in o.writes)]
         self.commit_needed = any(map(is_pin, p.out))
-        self.pools = [(L.flags, L.free, [])]    # for each sheet: flags, temporaries, bits that the neighbour can see
+        self.pools = [(L.flags, [a for a in L.free if spare is None or a >> 3 != spare], [])]    # for each sheet: flags, temporaries, bits that the neighbour can see
 
     def counts(self):
         return sum(o.kind == 'lut' for o in self.ops), sum(o.kind == 'byte' for o in self.ops)

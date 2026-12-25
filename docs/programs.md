@@ -54,10 +54,17 @@ I2C, 1-Wire, PS/2 and SWDIO need pull-up resistors. So do `cs_n` of an SPI contr
 
 ## Your own protocol
 
-Write a module with the ports of the shell in [SPEC.md, section 5](../SPEC.md), and compile it:
+An example that is on no list above: the pulse dialling of rotary telephones. The Verilog is [docs/example/dial.v](example/dial.v), 20 lines of ordinary code with a clock of 1 kHz.
+Its ports have the names of the shell in [SPEC.md, section 5](../SPEC.md), and that is all it knows about the chip. These commands compile it, prove it, and count its pulses on the chip's RTL:
 
-    python -m origami build --top my_design my_design.v --clock 1000000 --prove -o my_design.json
+    python -m origami build --top dial docs/example/dial.v --clock 1000 --search -o build/dial.json
+    (cd test && make COCOTB_TEST_MODULES=test_example PROGRAM=../build/dial.json)
 
-`--clock` is the clock that the design needs, in Hz. The compiler says how many clocks a second the chip can give it, and the exit code is 1 if that is not enough. For a target on somebody else's bus
-use `--ticks` with the pins of the bus: the design then runs once at every edge of them, and answers in the same pass. If a design is too slow, try `--page` with the name of its state register, or
-`--sheets 2`.
+To run it on a board, pack `build/dial.json` as above. The `quick_start` job of the `prove` workflow runs these commands on every push.
+
+- **`--clock`** is the clock that the design needs, in Hz. The compiler says how many clocks a second the chip can give it. The exit code is 1 if that is not enough.
+- **`--search`** goes through five fixed steps until the program is fast enough: more seeds, pages, the CRC operation, two sheets, two sheets with pages. Then it proves the program. A small design
+  takes minutes, a large one can take hours. Without `--search` you choose yourself: `--prove`, `--seed N`, `--page` with the name of a state register, `--sheets 2`.
+- **`--ticks`** is for a target on somebody else's bus, with the pins of the bus: `--ticks 'ui_in[0],ui_in[2]'`. The design then runs once at every edge of them, and answers in the same pass.
+
+An open core goes unchanged into such a module, with its settings tied to constants. The files in [cores/shells](../cores/shells) are examples of that.
