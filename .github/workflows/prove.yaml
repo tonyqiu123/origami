@@ -38,13 +38,13 @@ jobs:
       - run: $(cat python_path) cores/fetch.py
       - run: $(cat python_path) test/compiler/empty_link.py
         if: always()
-      - run: $(cat python_path) test/rename_kept.py spi_master_nandland uart_rx_wangxuan uart_tx_wangxuan i2s_top_tx_matejgomboc sockit_owm_freecores spi_master_cs_nandland spi_module_janschiefer jtaglet_chrispville diff_manchester_decoder_alxlcv can_top_wangxuan spi_slave_nandland uart_alexforencich
+      - run: $(cat python_path) test/why.py uart_rx_wangxuan
         if: always()
-      - run: $(cat python_path) programs/build.py --published
+      - run: $(cat python_path) test/why.py simpleuart_picorv32
         if: always()
-      - run: $(cat python_path) programs/build.py diff_manchester_decoder_alxlcv i2s_top_tx_matejgomboc spi_module_janschiefer
+      - run: $(cat python_path) test/why.py tm1637_alangarf
         if: always()
-      - run: $(cat python_path) test/compiler/reader.py spi_master_nandland uart_rx_wangxuan i2s_top_rx_matejgomboc
+      - run: $(cat python_path) test/why.py mdio_master_alexforencich
         if: always()
-      - run: $(cat python_path) test/compiler/source.py spi_module_janschiefer i2s_top_rx_matejgomboc spi_master_nandland
+      - run: $(cat python_path) test/why.py ws2812_sequence_splinedrive
         if: always()
