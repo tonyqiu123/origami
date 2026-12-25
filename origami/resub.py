@@ -21,8 +21,8 @@ def lut_sim(tt, xs, ones):
 
 
 class Net:
-    def __init__(self, p, targets, luts, outs, seed=1, width=1024, extras=(), sizes=(), nbytes=0):
-        self.p, self.g, self.targets = p, p.g, targets
+    def __init__(self, p, targets, luts, outs, seed=1, width=1024, extras=(), sizes=(), nbytes=0, frozen=()):
+        self.p, self.g, self.targets, self.frozen = p, p.g, targets, set(frozen)
         self.node = {i: (tuple(ins), tt) for i, ins, tt in luts}
         self.outs = [o if o[0] == 'const' else (o[:2], o[2]) for o in outs]
         self.rng = random.Random(seed)
@@ -235,7 +235,7 @@ class Net:
             start = len(self.node)
             todo = list(self.order); self.rng.shuffle(todo)
             for i in todo:
-                if i in self.node: self.improve(i)
+                if i in self.node and i not in self.frozen: self.improve(i)
             if best is None or len(self.node) < best[0]: best = (len(self.node), dict(self.node), list(self.outs), list(self.order))
             quiet = quiet + 1 if len(self.node) >= start else 0
             if quiet >= idle: break
@@ -246,6 +246,7 @@ class Net:
         return luts, [o if o[0] == 'const' else (*ref(o[0]), o[1]) for o in outs]
 
 
-def shrink(p, targets, luts, outs, seed=1, rounds=6, extras=(), sizes=(), nbytes=0):
+def shrink(p, targets, luts, outs, seed=1, rounds=6, extras=(), sizes=(), nbytes=0, frozen=()):
+    """frozen: tables that stay as they are. Others may use them."""
     if not luts: return luts, outs
-    return Net(p, targets, luts, outs, seed, extras=extras, sizes=sizes, nbytes=nbytes).run(rounds)
+    return Net(p, targets, luts, outs, seed, extras=extras, sizes=sizes, nbytes=nbytes, frozen=frozen).run(rounds)
