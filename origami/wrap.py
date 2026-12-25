@@ -80,19 +80,24 @@ def wrapper(r, name, ports, inputs, outputs, clock_ps, params=None, fixed=None, 
     return '\n'.join(v)
 
 
-def shell_wrapper(j, clock_hz, virtual_hz):
+def shell_wrapper(j, clock_hz, virtual_hz, lock_on=None):
     """A module with the name and ports of a shell, with one sheet of the chip inside, or two for a program that is spread over two.
     j: a program made by `origami build`.
 
     The sheet runs at clock_hz with its own free-running virtual clock, as on the chip. The byte ports go through the sheet's
     links, used the way the host uses them. The bench's `clk` only times those transfers.
+    lock_on: a pin, 'ui_in[k]' or 'uio[k]'. The virtual clock then follows its edges, as host.recovered() sets it.
 
     One difference from the chip: here the pins have the program's starting levels from time 0. On the chip the uo pins are 0 from
     chip reset until the program's first commit (SPEC.md section 5), so a bench on this wrapper says nothing about that time.
     """
-    from .host import FOLLOW, divider
+    from .host import divider, lock_settings
     period, frac = divider(clock_hz, virtual_hz)
     half = round(5e11 / clock_hz)
+    mode = "slot0.mode = 6'b000011;"
+    if lock_on:
+        watch, at = lock_settings(clock_hz, virtual_hz, lock_on)
+        mode = f"slot0.lock_at = 8'd{at}; slot0.lock_win = 8'hff; slot0.watch = 13'h{watch:x}; slot0.mode = 6'b111011;"
     sheets = j.get('sheets', [j]); ns = len(sheets); link_in, link_out = j.get('links', [0, 0])
     out_of = lambda img: (img[30] & 63) << 16 | img[29] << 8 | img[28]
     own = [x['own']['uio'] | x['own']['uo'] << 8 for x in sheets]
@@ -157,7 +162,7 @@ module {j['name']} (
         @(negedge fclk) rst_n = 1;
         #1;
 {nl.join(start)}
-        slot0.period = 16'd{period}; slot0.frac = 8'd{frac}; slot0.mode = 6'b000011;
+        slot0.period = 16'd{period}; slot0.frac = 8'd{frac}; {mode}
     end
     always @(posedge fclk) if (rst_n && |late) begin $display("a pass was still running at a tick"); $fatal(1); end
 endmodule

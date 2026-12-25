@@ -5,7 +5,7 @@ import pytest
 
 from .. import i2c, spi, uart
 from ..bench import Bench, Contention
-from ..models import Eeprom, I2cController, Model, SpiController, SpiFlash, UartPeer
+from ..models import ClockStretcher, Eeprom, I2cController, Model, SpiController, SpiFlash, UartPeer
 
 MS = 1e6
 
@@ -124,6 +124,21 @@ def test_flash_is_deaf_while_busy():
 
 
 @pytest.mark.parametrize("mode", range(4))
+def test_controller_with_an_empty_a_cut_and_a_missing_select(mode):
+    host = SpiController(mode, 1e6)
+    host.transfer([])
+    host.transfer([0xA5, 0x3C], bits=11)
+    host.transfer([0x5A], select=False)
+    host.transfer([0x81])
+    trace = Bench(host).run(MS)
+    assert [len(r.received) for r in host.results] == [0, 1, 1, 1]
+    report = spi.check(trace, mode, miso=None, shared_bus=True)
+    assert [t.mosi for t in report.transfers] == [[], [0xA5], [0x81]]
+    assert [v.rule for v in report.violations] == ["spi.word"] and "11 bits" in report.violations[0].text
+    assert "spi.unselected" in spi.check(trace, mode, miso=None).rules
+
+
+@pytest.mark.parametrize("mode", range(4))
 def test_controller_modes_with_a_wire_loop(mode):
     class Loop(Model):
         """A target that shows every bit it gets, with no delay of its own."""
@@ -207,6 +222,19 @@ def test_stretching(speed):
     # Every byte of the first message is followed by a stretch, so the message takes at least that much longer.
     first = report.messages[0]
     assert first.end - first.start > 4 * 30_000
+
+
+def test_a_device_that_stretches_every_bit():
+    controller, rom, holder = I2cController("fast"), Eeprom(write_ns=0), ClockStretcher([1000, 9000, 2000])
+    controller.write(0x50, [0, 0xAA])
+    controller.write_read(0x50, [0], 1)
+    trace = Bench(controller, rom, holder).run(5 * MS)
+    report = i2c.check(trace, "fast")
+    assert report.ok, report.violations
+    assert controller.results[1].data == [0xAA]
+    wave = trace.wave("scl")
+    lows = [wave.next_edge(t, 1) - t for t, _ in wave.edges(value=0)]
+    assert [round(t) for t in lows[1:4]] == [9000, 2000, round(controller.low)]     # 1000 ns is less than the controller's own LOW
 
 
 def test_clock_that_never_comes_back():

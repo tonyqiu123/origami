@@ -240,3 +240,13 @@ def test_a_host_that_stops_too_early():
     host.connect()
     host.read(False, 0x0)
     assert check(Bench(host, SwdTarget()).run(100_000)).rules == {"swd.clock_stop"}
+
+
+@pytest.mark.parametrize("ack, name", [("100", OK), ("001", FAULT)])
+def test_a_write_to_register_c_in_protocol_version_1(ack, name):
+    """Table B4-3: version 1 has no TARGETSEL, so the target answers, and FAULT has no data phase."""
+    trace = draw(START, write("10011001", 5, ack=ack), read(READ_CTRL, 0x80), IDLE)
+    report = check(trace, protocol=1)
+    assert report.ok, report.violations
+    assert [(t.read, t.address, t.ack) for t in report.transfers[1:]] == [(False, 0xC, name), (True, 4, OK)]
+    assert_rejected(check(draw(RESET + write("10011001", 5), IDLE), protocol=1), "swd.first")

@@ -154,6 +154,22 @@ def test_set_up_time_from_both_sides(speed, limit):
     assert_rejected(check(bus(BYTE_WRITE, speed, at={2: dict(move=low - limit + 5)}), speed), "i2c.tSU_DAT")
 
 
+@pytest.mark.parametrize("speed", LIMITS)
+def test_a_clock_cycle_goes_from_fall_to_fall(speed):
+    """Figure 38. A LOW that a device made longer brings the next rising edge closer, and that is no faster clock."""
+    shape, cycle = SHAPES[speed], 1e9 / LIMITS[speed].f_scl
+    exact = dict(high=cycle - shape["low"])
+    spare = exact["high"] - LIMITS[speed].high
+    late = bus(BYTE_WRITE, speed, at={4: dict(low=shape["low"] + spare, high=exact["high"] - spare)}, **exact)
+    rises = [t for t, _ in late.wave("scl").edges(value=1)]
+    assert min(b - a for a, b in zip(rises, rises[1:])) < cycle - 100
+    assert check(late, speed).ok
+    # One short cycle is one too many, and the first one after a START counts too.
+    for symbol in (1, 5):
+        report = check(bus(BYTE_WRITE, speed, at={symbol: dict(high=exact["high"] - 5)}, **exact), speed)
+        assert [v.rule for v in report.violations if v.rule != "i2c.tHIGH"] == ["i2c.fSCL"]
+
+
 def test_same_instant():
     # SDA moving with a falling SCL is data with no hold time, and with a rising SCL data with no set-up time. Never START or STOP.
     falling = check(bus(BYTE_WRITE, move=0))

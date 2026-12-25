@@ -18,7 +18,7 @@
     "scl": "uio[0]",
     "sda": "uio[1]"
    },
-   "status": "no simulation yet",
+   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults",
    "variants": [
     {
      "FAST": 1
@@ -51,7 +51,7 @@
     "cs_n": "ui_in[2]",
     "miso": "uio[0]"
    },
-   "status": "no simulation yet",
+   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults",
    "variants": [
     {
      "MODE": 0
@@ -89,7 +89,7 @@
    "variants": [
     {}
    ],
-   "status": "no simulation yet"
+   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults"
   },
   {
    "name": "swd_target",
@@ -111,7 +111,7 @@
    "variants": [
     {}
    ],
-   "status": "no simulation yet"
+   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults"
   },
   {
    "name": "usb_receiver",
@@ -134,7 +134,8 @@
    "variants": [
     {}
    ],
-   "status": "no simulation yet"
+   "status": "no simulation yet",
+   "lock_on": "ui_in[0]"
   }
  ]
 }

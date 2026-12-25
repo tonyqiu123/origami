@@ -321,10 +321,26 @@ START, READ, STOP, LAST = 1, 2, 4, 8
 NOBODY, REFUSED = 0x42, 0xEE
 
 
-class RefusingEeprom(Eeprom):
-    """Does not acknowledge the data byte REFUSED. A target may do that, UM10204 3.1.6."""
+class AwkwardEeprom(Eeprom):
+    """Does not acknowledge the data byte REFUSED. A target may do that, UM10204 3.1.6.
+
+    With `holds` it also stretches every LOW of SCL, for those times in turn, and moves SDA only early_ns before it lets go of SCL.
+    Table 10, note 4, allows that, down to the set-up time. The signal `hold` in the trace is 0 while it holds SCL."""
+    holds, early_ns, trace, turn = (), 0.0, None, 0
+
     def _accept(self, value):
         return (self._state == "address" or value != REFUSED) and super()._accept(value)
+
+    def on_change(self, old, new):
+        if old["scl"] and not new["scl"] and self.holds:
+            hold = self.holds[self.turn % len(self.holds)]
+            self.turn += 1
+            self.data_ns = hold - self.early_ns
+            self.drive("scl", 0)
+            self.drive("scl", None, hold)
+            self.trace.add(self.now, "hold", 0)
+            self.at(self.now + hold, lambda: self.trace.add(self.now, "hold", 1))
+        super().on_change(old, new)
 
 
 def i2c_write(address, data, end=STOP):
@@ -362,10 +378,12 @@ async def test_i2c_commands(dut):
     speed = "fast" if PARAMETERS["FAST"] else "standard"
     limits, clock_ns = i2c.LIMITS[speed], 1e9 / CORE["virtual_clock_hz"]
     # The slowest data that the mode allows. The model sees SCL and acts on whole steps of the bench, so up to two of them later.
-    rom = RefusingEeprom(write_ns=0, data_ns=limits.vd_dat - 2 * clock_ns / STEPS)
+    rom = AwkwardEeprom(write_ns=0, data_ns=limits.vd_dat - 2 * clock_ns / STEPS)
     rom.memory[0x24:0x27] = b"\xa5\x01\x80"
     holder = ClockStretcher()
     bench = Bench(dut, [rom, holder])
+    rom.trace = bench.trace
+    bench.trace.add(0.0, "hold", 1)
     await bench.reset()
     await bench.clock(20)
     expected = []
@@ -388,7 +406,8 @@ async def test_i2c_commands(dut):
             await bench.until(lambda: len(bench.got) >= start + len(commands), 5000 * len(commands))
         await bench.clock(20)
         dut._log.info(f"result: {bench.got[start:]}, holds {holder.holds[:3]}, {bench.time / 1e6:.0f} us")
-        assert bench.got[start:] == replies, (bench.got[start:], replies)
+        for n, (reply, need) in enumerate(zip(bench.got[start:], replies, strict=True)):
+            assert reply == need, f"reply {n} is {reply:#x}, need {need:#x}"
         assert list(rom.memory[0x20:0x24]) == [first, 0x00, 0xFF, 0x55]
 
     await play(0x5A)
@@ -415,17 +434,28 @@ async def test_i2c_commands(dut):
     assert bench.got[first:] == [0, 0, 0] and rom.memory[0x28] == 0x77
     expected.append((0x50, False, True, [0x28, 0x77], True))
 
-    # Other devices hold SCL low after every fall, from less than the core's own time to two clocks more, then for very long.
+    # Another device holds SCL low after every fall: from one clock less than the core's own LOW to three clocks more, in steps of an
+    # eighth, so that it lets go at every point between two clocks of the core. Then much longer, then now and then for 1 ms.
     stretched = bench.time / 1000
-    holder.holds = [(1 + n / STEPS) * clock_ns for n in range(3 * STEPS + 1)]
+    wave = bench.trace.wave("scl")
+    low = sorted(wave.next_edge(t, 1) - t for t, _ in list(wave.edges(value=0))[:20])[10]
+    holder.holds = [low + (n / STEPS - 1) * clock_ns for n in range(4 * STEPS + 1)]
     await play(0x3C)
-    holder.holds = [25 * clock_ns]
+    holder.holds = [low + 20 * clock_ns]
     await play(0xC3)
+    holder.holds = [0] * 60 + [1e6]
+    await play(0x18)
     holder.holds = []
+
+    # The target itself stretches, over the same range, and its data come as late as they may.
+    usual, rom.early_ns = rom.data_ns, limits.su_dat + clock_ns / STEPS
+    rom.holds = [low + n / STEPS * clock_ns for n in range(3 * STEPS + 1)]
+    await play(0x24)
+    rom.holds, rom.data_ns = [], usual
     await play(0x01)
 
     assert not any(value == 1 for _, _, value in bench.outputs), "a line of the bus is driven to 1"
-    report = i2c.check(bench.trace, speed)
+    report = i2c.check(bench.trace, speed, stretch="hold")
     explain(bench, report, 4 * clock_ns, clock_ns)
     dut._log.info(f"result: {len(report.violations)} violations of {sorted(report.rules)}, "
                   f"{sum(v.time < stretched for v in report.violations)} of them before a device held SCL")
@@ -482,7 +512,7 @@ async def test_spi_four_modes(dut):
     bench.to_send = back.copy()
     await bench.clock(2)
     got = await run(BYTES[:3], BYTES[3:4], BYTES[4:9])
-    assert got == [back[:3], back[3:4], back[4:9]], got
+    assert got == [back[:3], back[3:4], back[4:9]], f"went back: {got}"
     assert bench.to_send == back[9:], "a byte whose first bit was not clocked is used up"
     queue([])                               # a select without a clock edge
     queue([0x12, 0x34], select=False)       # a clock for another target
@@ -521,7 +551,7 @@ async def test_spi_four_modes(dut):
         assert await run(BYTES[:4], BYTES[4:10]) == [back[:4], back[4:]]
     host.half = 500.0
 
-    assert bench.got == sent, (bench.got, sent)
+    assert bench.got == sent, f"came out: {bench.got[:4]}, need {sent[:4]}"
     # A host that does not take its bytes: each is offered for one clock and is lost.
     bench.accept, valid = False, 0
     queue([0x01, 0x02, 0x03], taken=False)
@@ -932,7 +962,7 @@ async def test_swd_target(dut):
               (ok, write, dp, select, 0xF0, True), (ok, write, dp, ident, 0x08), (ok, write, ap, 0x0, 0x45))
     assert bench.got[4:] == [0x44, 0x45], bench.got
 
-    report = swd.check(bench.trace)
+    report = swd.check(bench.trace, protocol=1)
     # What this host did wrong on purpose, and the request without an answer that B2.2.8 allows.
     wanted = Counter({"swd.parity": 1, "swd.stop_bit": 1, "swd.park": 1, "swd.write_parity": 4, "swd.recover": 1, "swd.silent": 2})
     rules = Counter(v.rule for v in report.violations)
@@ -940,6 +970,17 @@ async def test_swd_target(dut):
     explain(bench, report, 4000, 4000)
     assert rules == wanted, (rules - wanted, wanted - rules)
     assert not bench.both, f"two drivers on SWDIO at {bench.both[0][0]:.0f} ns, {len(bench.both)} times"
+    # The target drives the answer and the data of a read, and lets go before the next rising edge: nobody drives a turnaround. B4.1.3
+    rises = [t for t, _ in bench.trace.wave("swclk").edges(value=1)]
+    own = set()
+    for transfer in report.transfers:
+        first = rises.index(transfer.time) + 9                  # 8 bits of request and the turnaround come before
+        if transfer.ack is not None:
+            own.update(range(first, first + 3 + (33 if transfer.read and transfer.ack == swd.OK else 0)))
+    states = [(time, value is not None) for time, pin, value in bench.outputs if pin == "swdio"]
+    for n, rise in enumerate(rises):
+        driven = [on for at, on in states if at < rise][-1:] == [True]
+        assert driven == (n in own), f"SWDIO is {'driven' if driven else 'not driven'} by the target at clock {n}, {rise:.0f} ns"
 
     # A line reset inside a request. The checker above has no part in this: these bits are no request.
     host.raw([1, 0, 1, 1])

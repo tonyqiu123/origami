@@ -46,10 +46,13 @@ RULES = {
 }
 
 
+UNKNOWN = -1
+
+
 class Scan(NamedTuple):
     time: float             # the first bit
     kind: str               # "ir" or "dr"
-    instruction: int        # the instruction in force during the scan, None after a reset
+    instruction: int        # the instruction in force during the scan, None after a reset, UNKNOWN after a scan that was too short
     tdi: tuple              # bits, first one first
     tdo: tuple
 
@@ -76,7 +79,7 @@ def check(trace, ir_length, tck="tck", tms="tms", tdi="tdi", tdo="tdo", trst=Non
 
     ones = 0
     state = None                    # unknown until the first reset
-    ir = None                       # None: as after a reset
+    ir = None                       # None: as after a reset, UNKNOWN: after a scan that did not fill the register
     scan = None
     resets = [] if trst is None else [t for t, _ in trace.wave(trst).edges(value=0)]
     if trst is not None and trace.wave(trst).values[0] == 0:
@@ -114,13 +117,15 @@ def check(trace, ir_length, tck="tck", tms="tms", tdi="tdi", tdo="tdo", trst=Non
             scan[2].append(din)
             scan[3].append(dout)
         following = STATES[state][mode]
+        if following == "Update-IR" and scan is None:
+            ir = UNKNOWN                    # what Capture-IR loaded, and only its two lowest bits are fixed
         if following.startswith("Update") and scan is not None:
             time, kind, bits_in, bits_out = scan
             done = Scan(time, kind, ir, tuple(bits_in), tuple(bits_out))
             out.scans.append(done)
             if kind == "ir":
                 _instruction(out, done, ir_length)
-                ir = from_lsb(done.tdi[-ir_length:])
+                ir = from_lsb(done.tdi[-ir_length:]) if len(done.tdi) >= ir_length else UNKNOWN
             else:
                 _data(out, done, ir_length, idcode, idcode_instruction)
             scan = None

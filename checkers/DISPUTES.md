@@ -102,3 +102,37 @@ Result: the checker stays, and the core fails its bench. The late ACK is the cor
 the core (nrztxct) that has no reset value: it is unknown at the first transmission. Measured with the counter set by hand: from 0 the
 keep-alive is right, from 6 it is 2000 ns. A register without a start value begins at 0 on our chip (SPEC.md section 5), so only the
 late ACK is left there. The device model accepts both, and the bench gets its two keys.
+
+## 8. Where a clock cycle of I2C begins (2026-12-24, settled)
+Design says: i2c_controller (ours) lets SCL fall every 2500 ns in Fast-mode at the fastest. When another device lets go of SCL late, the
+rising edge comes late and the next one on time.
+
+Checker says: `i2c.fSCL`, 2455 ns between two rising edges, need 2500.
+
+Standard says: UM10204, figure 38, the same in revisions 6 and 7: 1/fSCL goes from the falling edge after the START to the next falling
+edge and is called the first clock cycle. Table 10 gives the highest frequency and no average, so it holds for each cycle.
+
+Result: the checker was wrong and is corrected. It measures from falling edge to falling edge, each cycle, and the one right after a START
+too. tLOW and tHIGH are as before.
+
+## 9. An instruction scan that is too short (2026-12-24, settled)
+Design says: jtag_target (ours), led through all states at random, gives a data scan that does not start with a 1.
+
+Checker says: `jtag.idcode`, because it took IDCODE for the instruction in force.
+
+Standard says: TI SSYA002C, Instruction Register: Capture-IR loads status bits into the shift part, and only the two lowest are fixed, to
+01. Update-IR takes what is there. After a scan with fewer bits than the register, or none, a part of the instruction is what was captured.
+
+Result: the checker was wrong and is corrected. After such a scan it does not know the instruction, and it does not judge the data scans up
+to the next whole instruction or reset. The model of a port, which runs beside the core and does know, found no wrong bit.
+
+## 10. A write to DP register Ch in SWD protocol version 1 (2026-12-24, settled)
+Design says: swd_target (ours, version 1) answers a write to DP Ch with OK, and with FAULT while WDATAERR is 1.
+
+Checker says: seven violations behind such a FAULT, because it took the write for TARGETSEL, waited for 33 bits of data that nobody sent
+and read the next requests from the wrong bit on.
+
+Standard says: IHI 0031G, table B4-3: in version 1 the register is reserved, the write is ignored and gets OK, or FAULT if a sticky flag
+is set. Only version 2 has TARGETSEL there, which nobody answers.
+
+Result: the checker was wrong and is corrected. It has an argument for the protocol version. Version 2 is judged as before.

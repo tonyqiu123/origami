@@ -4,7 +4,7 @@ import random
 import pytest
 
 from ..bench import Bench
-from ..jtag import RULES, STATES, check
+from ..jtag import RULES, STATES, UNKNOWN, check
 from ..models.jtag import JtagHost, JtagTap
 from ..trace import Trace
 from .common import assert_all_rules_have_a_bad_trace, assert_rejected, drawing
@@ -175,3 +175,25 @@ def test_a_slow_device():
     host.reset()
     host.dr(0, 32)
     assert check(Bench(host, JtagTap(tdo_ns=48)).run(10_000), 4, setup_ns=5).rules == {"jtag.setup"}
+
+
+@pytest.mark.parametrize("ones", ["", "1"])
+def test_an_instruction_scan_that_does_not_fill_the_register(ones):
+    """The rest of the instruction is what Capture-IR loaded, and the device chooses all of that but the two lowest bits."""
+    port = start().tms("1101") if not ones else start().scan(TO_IR, "1", "1")
+    port = port.tms("10") if not ones else port
+    report = check(port.scan(TO_DR, "1011", "0110").scan(TO_DR, "0" * 32, bits(ID, 32)).draw(), 4, idcode_instruction=15)
+    assert report.rules == ({"jtag.ir_length"} if ones else set()), report.violations
+    assert [s.instruction for s in report.scans if s.kind == "dr"] == [UNKNOWN, UNKNOWN]
+
+
+def test_a_free_sequence_of_clocks():
+    """raw() through the pause of a data scan, by figure 3-3: three bits, a pause, one bit more."""
+    tap, host = JtagTap(4, registers={2: (4, 0b1001)}), JtagHost()
+    host.reset()
+    host.ir(2, 4)
+    host.raw([(1, 0), (0, 0), (0, 0), (0, 1), (0, 0), (1, 1), (0, 0), (0, 0), (1, 0), (0, 0), (1, 0), (1, 0), (0, 0)])
+    host.dr(0, 4)
+    report = check(Bench(host, tap).run(100_000), 4)
+    assert report.ok, report.violations
+    assert tap.writes == [(2, 0b0101), (2, 0)] and host.results == [1, 0b0101] and tap.state == "Run-Test/Idle"

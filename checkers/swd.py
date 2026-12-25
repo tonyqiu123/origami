@@ -64,8 +64,9 @@ class SwdReport(Report):
         return [(t.ap, t.read, t.address, t.data) for t in self.transfers if t.ack == OK and t.good]
 
 
-def check(trace, clk="swclk", dio="swdio", turnaround=1, overrun=False, setup_ns=1.0, hold_ns=1.0):
-    """turnaround is the number of clocks set in DLCR, overrun=True means that ORUNDETECT is 1 and every answer has a data phase."""
+def check(trace, clk="swclk", dio="swdio", turnaround=1, overrun=False, protocol=2, setup_ns=1.0, hold_ns=1.0):
+    """turnaround is the number of clocks set in DLCR, overrun=True means that ORUNDETECT is 1 and every answer has a data phase.
+    protocol is the version of the target. Version 1 has no TARGETSEL: a write to DP register Ch gets an answer. Table B4-3."""
     out = SwdReport()
     clock, line = trace.wave(clk), trace.wave(dio)
     rises = [t for t, _ in clock.edges(value=1)]
@@ -74,7 +75,7 @@ def check(trace, clk="swclk", dio="swdio", turnaround=1, overrun=False, setup_ns
         last = line.last_edge(rise)
         if last is not None and rise - last < setup_ns:
             out.flag(rise, "swd.setup", f"SWDIO changes {rise - last:.1f} ns before the rising edge, need {setup_ns}")
-    parser = _Parser(out, rises, bits, turnaround, overrun)
+    parser = _Parser(out, rises, bits, turnaround, overrun, protocol)
     parser.run()
     for n, rise in enumerate(rises):
         moves = line.next_edge(rise)
@@ -89,9 +90,9 @@ class _End(Exception):
 
 
 class _Parser:
-    def __init__(self, out, rises, bits, turnaround, overrun):
+    def __init__(self, out, rises, bits, turnaround, overrun, protocol):
         self.out, self.rises, self.bits = out, rises, bits
-        self.turnaround, self.overrun = turnaround, overrun
+        self.turnaround, self.overrun, self.protocol = turnaround, overrun, protocol
         self.host = [True] * len(bits)      # the host drives this bit
         self.spans = []                     # (first bit, bit after the last) of each transfer
         self.at = 0
@@ -165,9 +166,8 @@ class _Parser:
             fresh = fresh and self.targetsel(transfer)
             lost = transfer.ack is None and not self.targetsel(transfer)
 
-    @staticmethod
-    def targetsel(transfer):
-        return not transfer.ap and not transfer.read and transfer.address == TARGETSEL
+    def targetsel(self, transfer):
+        return self.protocol == 2 and not transfer.ap and not transfer.read and transfer.address == TARGETSEL
 
     def transfer(self):
         out, time = self.out, self.rises[self.at]
@@ -183,7 +183,7 @@ class _Parser:
         answer = self.take(3, False)
         ack = from_lsb(answer)
         dp = not ap
-        if dp and not read and address == TARGETSEL and good:       # nobody answers, the data follows all the same. B4.3.4
+        if self.protocol == 2 and dp and not read and address == TARGETSEL and good:       # nobody answers, the data follows all the same. B4.3.4
             self.take(self.turnaround, False)
             return Transfer(time, False, False, address, None, self.data("swd.write_parity", True)[0], good)
         if answer == [1, 1, 1]:

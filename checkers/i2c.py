@@ -39,7 +39,7 @@ LIMITS = {
 HOLD_NS = 300       # UM Table 10, note 3
 
 RULES = {
-    "i2c.fSCL": "SCL is not faster than the mode allows. UM Table 10",
+    "i2c.fSCL": "No clock cycle, falling edge to falling edge of SCL, is shorter than the mode allows. UM Table 10, figure 38",
     "i2c.tHD_STA": "Hold time of a START before the first falling SCL. UM Table 10",
     "i2c.tLOW": "LOW time of SCL. UM Table 10",
     "i2c.tHIGH": "HIGH time of SCL. UM Table 10",
@@ -113,7 +113,7 @@ def check(trace, speed="standard", scl="scl", sda="sda", hold_ns=HOLD_NS, valid=
     bits = []                   # bits of the current byte
     dead = False                # bits after a not-acknowledge have been reported
     marked = False              # this HIGH period of SCL had a START or STOP in it, so it carries no bit
-    fall = rise = stop = last_rise = None
+    fall = rise = stop = cycle = None      # cycle is the falling edge that began this clock cycle
     first_move = last_move = None       # SDA changes in this LOW period
 
     def target_drives():
@@ -164,6 +164,9 @@ def check(trace, speed="standard", scl="scl", sda="sda", hold_ns=HOLD_NS, valid=
                 need(t, "i2c.tHIGH", t - rise, lim.high, "SCL HIGH for")
             if message is not None and marked:
                 need(t, "i2c.tHD_STA", t - message.start, lim.hd_sta, "START held for")
+            if cycle is not None:
+                need(t, "i2c.fSCL", t - cycle, 1e9 / lim.f_scl, "SCL cycle")
+            cycle = t
             fall, first_move, last_move, marked = t, None, None, False
             c = 0
 
@@ -183,7 +186,7 @@ def check(trace, speed="standard", scl="scl", sda="sda", hold_ns=HOLD_NS, valid=
                     need(t, "i2c.tBUF", t - stop, lim.buf, "bus free for")
                 message = Message(t, message is not None)
                 out.messages.append(message)
-                last_rise = None
+                cycle = None                    # the first cycle begins at the falling edge after the START. UM figure 38
             else:                                   # STOP
                 if message is None:
                     out.flag(t, "i2c.no_start", "STOP while the bus is free")
@@ -199,8 +202,6 @@ def check(trace, speed="standard", scl="scl", sda="sda", hold_ns=HOLD_NS, valid=
         if new_c and not c:                         # SCL rises
             if fall is not None:
                 need(t, "i2c.tLOW", t - fall, lim.low, "SCL LOW for")
-                if last_rise is not None:
-                    need(t, "i2c.fSCL", t - last_rise, 1e9 / lim.f_scl, "SCL period")
             if last_move is not None:
                 need(t, "i2c.tSU_DAT", t - last_move, lim.su_dat, "SDA steady before SCL rose for")
             if message is not None and last_move is not None and fall is not None and valid:
@@ -219,7 +220,7 @@ def check(trace, speed="standard", scl="scl", sda="sda", hold_ns=HOLD_NS, valid=
                 if judge and not held and last_move - fall > most + tolerance_ns:
                     out.flag(last_move, "i2c.tVD_ACK" if is_ack else "i2c.tVD_DAT",
                              f"SDA valid {last_move - fall:.0f} ns after SCL fell, at most {most:.0f}")
-            rise = last_rise = t
+            rise = t
             c = 1
 
     if message is not None:

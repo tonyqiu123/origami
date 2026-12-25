@@ -77,6 +77,10 @@ class JtagHost(Model):
     def dr(self, value, length):
         self._queue.append(("dr", value, length))
 
+    def raw(self, bits):
+        """Clocks with these (TMS, TDI). The other calls start and end in Run-Test/Idle, so the last of these has to lead there."""
+        self._queue.append(("raw", bits, 0))
+
     def _clock(self, tms, tdi=1):
         self.drives.update(tck=0, tms=tms, tdi=tdi)
         yield Wait(until=self.now + self.half)
@@ -94,6 +98,9 @@ class JtagHost(Model):
                     yield from self._clock(int(kind == "reset"))
                 if kind == "reset":
                     yield from self._clock(0)
+            elif kind == "raw":
+                for tms, tdi in value:
+                    yield from self._clock(tms, tdi)
             else:
                 for tms in (1, 1, 0, 0) if kind == "ir" else (1, 0, 0):
                     yield from self._clock(tms)

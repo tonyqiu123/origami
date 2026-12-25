@@ -60,3 +60,17 @@ def load_program(j, sheets):
 def free_run(sheet, clock_hz, virtual_hz):
     p, f = divider(clock_hz, virtual_hz)
     return [config(sheet, PERIOD, p & 255, p >> 8, f), config(sheet, MODE, RUNNING | TIMER)]
+
+
+def lock_settings(clock_hz, virtual_hz, pin):
+    """(watch, lock_at) for a virtual clock that follows the edges of a pin, 'ui_in[k]' or 'uio[k]', and ticks in the middle between them.
+    The edge comes through two flip-flops, and so does the level that the tick samples. Setting the counter and starting the pass take 3 clocks."""
+    group, bit = pin.rstrip(']').split('[')
+    return 1 << int(bit) + {'uio': 0, 'ui_in': 8}[group], round(clock_hz / virtual_hz / 2) - 3
+
+
+def recovered(sheet, clock_hz, virtual_hz, pin):
+    """Run on a clock that is recovered from a line: free running at virtual_hz, and pulled into step by every edge of the pin."""
+    p, f = divider(clock_hz, virtual_hz)
+    watch, at = lock_settings(clock_hz, virtual_hz, pin)
+    return [config(sheet, PERIOD, p & 255, p >> 8, f, at, 0xFF, watch & 255, watch >> 8), config(sheet, MODE, RUNNING | TIMER | LOCK | RISE | FALL)]

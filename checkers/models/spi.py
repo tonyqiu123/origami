@@ -122,8 +122,10 @@ class SpiController(Model):
         self._queue = []
         self.spawn(self._run())
 
-    def transfer(self, words):
-        self._queue.append(list(words))
+    def transfer(self, words, bits=None, select=True):
+        """One select. Without words it has no clock edge. `bits` ends it after that many bits, also inside a word. select=False
+        leaves cs_n high while the clock runs, as for another target on the same wires."""
+        self._queue.append((list(words), bits, select))
 
     @property
     def idle(self):
@@ -135,11 +137,11 @@ class SpiController(Model):
         while True:
             yield Wait(when=lambda pins: self._queue)
             t = begin = self.now
-            words = self._queue.pop(0)
-            out = [b for w in words for b in split(w, size)]
+            words, bits, select = self._queue.pop(0)
+            out = [b for w in words for b in split(w, size)][:bits]
             got = []
-            self.drives["cs_n"] = 0
-            if not self.cpha:
+            self.drives["cs_n"] = int(not select)
+            if out and not self.cpha:
                 self.drives["mosi"] = out[0]
             t += self.lead * self.half
             for n in range(len(out)):
@@ -160,6 +162,6 @@ class SpiController(Model):
             t += (self.trail - 1) * self.half
             yield Wait(until=t)
             self.drives["cs_n"] = 1
-            self.results.append(SpiResult(begin, words, [join(got[i:i + size]) for i in range(0, len(got), size)]))
+            self.results.append(SpiResult(begin, words, [join(got[i:i + size]) for i in range(0, len(got) - size + 1, size)]))
             t += self.gap * self.half
             yield Wait(until=t)

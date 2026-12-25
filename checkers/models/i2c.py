@@ -1,4 +1,4 @@
-"""An I2C EEPROM target and an I2C controller.
+"""An I2C EEPROM target, a device that stretches the clock, and an I2C controller.
 
 EEPROM behaviour: Microchip 24AA02/24LC02B data sheet (DS21709C). Bus rules and times: NXP UM10204 revision 6.
 """
@@ -115,6 +115,24 @@ class Eeprom(Model):
 
     def _send(self, bit):
         self.drive("sda", 0 if bit == 0 else None, self.data_ns)
+
+
+class ClockStretcher(Model):
+    """Holds SCL LOW after every falling edge, for the times in `holds` (ns) in turn. A time that is shorter than the LOW of the
+    controller changes nothing. A target may do this for every bit. UM10204 3.1.9"""
+    inputs = ("scl",)
+    outputs = {"scl": None}
+
+    def __init__(self, holds=(), pins=None):
+        super().__init__(pins)
+        self.holds = list(holds)
+        self._count = 0
+
+    def on_change(self, old, new):
+        if old["scl"] and not new["scl"] and self.holds:
+            self.drive("scl", 0)
+            self.drive("scl", None, self.holds[self._count % len(self.holds)])
+            self._count += 1
 
 
 @dataclass

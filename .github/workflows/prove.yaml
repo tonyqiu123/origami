@@ -87,6 +87,16 @@ jobs:
         if: ${{ hashFiles(format('programs/{0}.json', matrix.core)) != '' }}
         run: PROGRAMS=$PWD/programs python test/pool/run.py ${{ matrix.core }}
 
+  checkers:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install pytest -r test/requirements.txt
+      - name: The protocol checkers and device models against each other and against known waveforms
+        run: python -m pytest -q checkers/tests
+
   own_cores:
     runs-on: ubuntu-26.04
     strategy:

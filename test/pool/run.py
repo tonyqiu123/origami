@@ -32,7 +32,7 @@ def run(program, core, extra):
         raise TooSlow(f"{j['longest_pass']} words a pass allow {j['most_hz']} Hz, the core needs {core['virtual_clock_hz']} Hz")
     build = os.path.join(HERE, 'build', program); os.makedirs(build, exist_ok=True)
     w = os.path.join(build, name + '_on_chip.v')
-    with open(w, 'w') as f: f.write(shell_wrapper(j, CLOCK_HZ, core['virtual_clock_hz']))
+    with open(w, 'w') as f: f.write(shell_wrapper(j, CLOCK_HZ, core['virtual_clock_hz'], core.get('lock_on')))
     r = get_runner('icarus')
     r.build(sources=[w] + CHIP, hdl_toplevel=name, build_dir=build, build_args=['-g2012'], defines={'SIM': 1, 'FUNCTIONAL': 1}, timescale=('1ps', '1ps'), always=True,
             log_file=build + '/build.log')
