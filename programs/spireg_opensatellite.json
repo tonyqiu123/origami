@@ -1,0 +1,458 @@
+{
+ "made_from": "https://github.com/opensatellite/spireg at commit 09fb5874f60c206df6ca7b093db1e804fcf159c4, unchanged",
+ "licence": "MIT",
+ "licence_text": [
+  "MIT License",
+  "",
+  "Copyright (c) 2022 warmonkey",
+  "",
+  "Permission is hereby granted, free of charge, to any person obtaining a copy",
+  "of this software and associated documentation files (the \"Software\"), to deal",
+  "in the Software without restriction, including without limitation the rights",
+  "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+  "copies of the Software, and to permit persons to whom the Software is",
+  "furnished to do so, subject to the following conditions:",
+  "",
+  "The above copyright notice and this permission notice shall be included in all",
+  "copies or substantial portions of the Software.",
+  "",
+  "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR",
+  "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
+  "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+  "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+  "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+  "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+  "SOFTWARE."
+ ],
+ "name": "spireg_opensatellite",
+ "pages": null,
+ "sheets": [
+  {
+   "words": [
+    "5508800010681067",
+    "550200005c840000",
+    "446c020010840000",
+    "446ceb8011040000",
+    "2291020b5d040000",
+    "446cec0000840000",
+    "f710ed0001040000",
+    "5509000011890c00",
+    "22026c0002840000",
+    "5509800012328c61",
+    "550a000012840000",
+    "550a800013040000",
+    "6c028808888a8800",
+    "6c02918989840000",
+    "6c02920a0a040000",
+    "6c00e80808588840",
+    "6c00eb0b0b040000",
+    "1101008003840000",
+    "075c10ed5c0b8800",
+    "6c00e98989840000",
+    "6c00ea8a8a840000",
+    "6c00e88888840000",
+    "6c00ea0a0a040000",
+    "6c02900909040000",
+    "6c02928a8a840000",
+    "6c02930b0b040000",
+    "6c00e909097c0000"
+   ],
+   "image": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "own": {
+    "uio": 0,
+    "uo": 0
+   }
+  },
+  {
+   "words": [
+    "0816951597f01083",
+    "220217805c681881",
+    "080f8f6cdce81c82",
+    "221683005d040000",
+    "08dc5d0001840000",
+    "4401f80018040000",
+    "8d186d5c78040000",
+    "0816959518840000",
+    "20106c98990d9002",
+    "226c190019840000",
+    "40198b8b01040000",
+    "200f0fec1a091000",
+    "0403988100840000",
+    "1116830002889003",
+    "40191a03820a9001",
+    "4419838001040000",
+    "5dec808003010c02",
+    "5515000015840000",
+    "551700007b840000",
+    "1001970217027c02",
+    "5514800015030802",
+    "72031408085f0841",
+    "6c03140808040000",
+    "5564000014840000",
+    "5516000016840000",
+    "5564800014040000",
+    "55650000167c0000"
+   ],
+   "image": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "own": {
+    "uio": 0,
+    "uo": 1
+   }
+  }
+ ],
+ "owner": {
+  "224": 0,
+  "225": 0,
+  "226": 1,
+  "227": 0,
+  "228": 1,
+  "229": 1,
+  "230": 1,
+  "231": 0,
+  "232": 0,
+  "233": 0,
+  "234": 1,
+  "235": 0,
+  "236": 1,
+  "237": 1,
+  "238": 1,
+  "239": 0,
+  "240": 1,
+  "241": 1,
+  "242": 0,
+  "243": 0,
+  "244": 0,
+  "245": 1,
+  "246": 0,
+  "247": 1,
+  "248": 1,
+  "249": 1,
+  "250": 1,
+  "251": 1,
+  "252": 1,
+  "253": 1,
+  "254": 1,
+  "255": 1
+ },
+ "links": [
+  0,
+  1
+ ],
+ "commit": "after",
+ "longest_pass": 27,
+ "slots": {
+  "table": 54,
+  "byte": 17
+ },
+ "held": [
+  23,
+  27,
+  28,
+  29,
+  30,
+  31,
+  224,
+  225,
+  227,
+  231,
+  232,
+  233,
+  235,
+  239,
+  242,
+  243,
+  244,
+  290,
+  291,
+  292,
+  293,
+  294,
+  295,
+  482,
+  484,
+  485,
+  486,
+  490,
+  492,
+  493,
+  494,
+  497,
+  501
+ ],
+ "registers": {
+  "core.mosi1": [
+   [
+    296,
+    0
+   ]
+  ],
+  "core.isr": [
+   [
+    272,
+    0
+   ],
+   [
+    273,
+    0
+   ],
+   [
+    274,
+    0
+   ],
+   [
+    275,
+    0
+   ],
+   [
+    276,
+    0
+   ],
+   [
+    277,
+    0
+   ],
+   [
+    278,
+    0
+   ],
+   [
+    279,
+    0
+   ]
+  ],
+  "core.sclk1": [
+   [
+    297,
+    0
+   ]
+  ],
+  "core.sclk2": [
+   [
+    298,
+    0
+   ]
+  ],
+  "core.sclk3": [
+   [
+    299,
+    0
+   ]
+  ],
+  "core.nss1": [
+   [
+    300,
+    0
+   ]
+  ],
+  "core.nss2": [
+   [
+    301,
+    0
+   ]
+  ],
+  "out_valid": [
+   [
+    302,
+    0
+   ]
+  ],
+  "core.osr": [
+   [
+    16,
+    0
+   ],
+   [
+    17,
+    0
+   ],
+   [
+    18,
+    0
+   ],
+   [
+    19,
+    0
+   ],
+   [
+    20,
+    0
+   ],
+   [
+    21,
+    0
+   ],
+   [
+    22,
+    0
+   ]
+  ],
+  "miso": [
+   [
+    496,
+    0
+   ]
+  ],
+  "core.cmd": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   [
+    286,
+    0
+   ],
+   [
+    287,
+    0
+   ]
+  ],
+  "core.cmd_vld": [
+   [
+    184,
+    0
+   ]
+  ],
+  "out_data": [
+   [
+    504,
+    0
+   ],
+   [
+    505,
+    0
+   ],
+   [
+    506,
+    0
+   ],
+   [
+    507,
+    0
+   ],
+   [
+    508,
+    0
+   ],
+   [
+    509,
+    0
+   ],
+   [
+    510,
+    0
+   ],
+   [
+    511,
+    0
+   ]
+  ],
+  "core.cnt": [
+   [
+    24,
+    0
+   ],
+   [
+    25,
+    0
+   ],
+   [
+    26,
+    0
+   ]
+  ],
+  "core.state": [
+   [
+    288,
+    0
+   ],
+   [
+    289,
+    0
+   ]
+  ]
+ },
+ "source": {
+  "spireg_opensatellite.v": "7977b8ae6b0022e79d11a9809e4a9911cb8d1b426b36b1c8bf1fcf3faf6385e4",
+  "spireg.v": "f1d82a0b3f3d8e8518b4d806b8ec5f53bdfc3e91aa41510378646751a49e2052"
+ },
+ "parameters": {},
+ "fixed_inputs": {},
+ "proof": {
+  "proved": true,
+  "seconds": 2.0,
+  "pages": 1,
+  "state_bits": 39,
+  "constant_bits": 0,
+  "ranges": 0
+ },
+ "virtual_clock_hz": 2000000,
+ "most_hz": 2222222
+}

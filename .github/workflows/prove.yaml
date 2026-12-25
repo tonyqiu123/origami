@@ -113,6 +113,25 @@ jobs:
         if: ${{ hashFiles(format('programs/{0}.json', matrix.core)) != '' }}
         run: PROGRAMS=$PWD/programs python test/pool/run.py ${{ matrix.core }}
 
+  kept_on_chip:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cores:                          # kept files of open cores that no other job compiles
+          - uart_rx_ben_marshall uart_tx_ben_marshall simpleuart_picorv32
+          - spi_master_cs_nandland spireg_opensatellite i2c_master_alexforencich
+          - mdio_master_alexforencich tm1637_alangarf
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: pip install -r test/requirements.txt
+      - run: python cores/fetch.py ${{ matrix.cores }}
+      - name: The kept program files on the chip's RTL, against the protocol checkers
+        run: PROGRAMS=$PWD/programs python test/pool/run.py ${{ matrix.cores }}
+
   checkers:
     runs-on: ubuntu-26.04
     steps:
@@ -149,7 +168,7 @@ jobs:
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py uart_alexforencich i2c_slave_alexforencich spi_master_nandland ps2_controller_jku
+      - run: $(cat python_path) cores/fetch.py
       - name: Prove the kept program files as they are, without compiling
         run: $(cat python_path) programs/build.py --published
       - name: A file with one wrong bit must be rejected

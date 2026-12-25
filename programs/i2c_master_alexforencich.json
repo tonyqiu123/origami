@@ -1,0 +1,536 @@
+{
+ "made_from": "https://github.com/alexforencich/verilog-i2c at commit a65be4045e898a52e791c6ee71f8f79a7cd2e129, unchanged",
+ "licence": "MIT",
+ "licence_text": [
+  "Copyright (c) 2015-2017 Alex Forencich",
+  "",
+  "Permission is hereby granted, free of charge, to any person obtaining a copy",
+  "of this software and associated documentation files (the \"Software\"), to deal",
+  "in the Software without restriction, including without limitation the rights",
+  "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+  "copies of the Software, and to permit persons to whom the Software is",
+  "furnished to do so, subject to the following conditions:",
+  "",
+  "The above copyright notice and this permission notice shall be included in",
+  "all copies or substantial portions of the Software.",
+  "",
+  "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR",
+  "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY",
+  "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+  "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+  "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+  "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN",
+  "THE SOFTWARE.",
+  "",
+  ""
+ ],
+ "name": "i2c_master_alexforencich",
+ "words": [
+  "2af0800074f01882",
+  "2af0000074680c63",
+  "4022668325f00464",
+  "0425808182700862",
+  "0a81a5812668146a",
+  "4403028003e80462",
+  "220c0d8026e80c40",
+  "220c8d0027040000",
+  "4d8c270227840000",
+  "c0270c0328040000",
+  "62030c0128840000",
+  "010c2828a9040000",
+  "206422e6a9840000",
+  "00989821aa040000",
+  "402a03102a840000",
+  "04268302ab040000",
+  "112b01802b840000",
+  "40220300ac040000",
+  "440997002c840000",
+  "112801802d040000",
+  "440183802d840000",
+  "0aac2da12e040000",
+  "04290d29ae840000",
+  "082d2bae2f040000",
+  "3866a2032f840000",
+  "70262527b0040000",
+  "651d9e88b0840000",
+  "44302a8031040000",
+  "2066a20331840000",
+  "552300007b840000",
+  "657f9f2dff840000",
+  "657d9d2dfd840000",
+  "657f1eadff040000",
+  "657d1cadfd040000",
+  "657e1dadfe040000",
+  "657e9e2dfe840000",
+  "5e909011b2040000",
+  "651e1f08b2840000",
+  "2232890033040000",
+  "651f9c88b3840000",
+  "01af8933b4040000",
+  "44312f0034840000",
+  "28a8020135040000",
+  "2380b1a8b5840000",
+  "4428018036040000",
+  "0890910036840000",
+  "2230890037040000",
+  "22302a8037840000",
+  "0937083438040000",
+  "606535a638840000",
+  "2201838039680c80",
+  "112a018039840000",
+  "442a01803a680c46",
+  "2c01962cbae80c66",
+  "02bafc883b0a1450",
+  "657c9c2dfc840000",
+  "20208301bb840000",
+  "22303a003c040000",
+  "3823a4253c840000",
+  "657c202dfc040000",
+  "2023a1f03d040000",
+  "188dab033d840000",
+  "06a3a4253e040000",
+  "5560000023840000",
+  "222300803ee80485",
+  "4c9000803f70048a",
+  "3034bf39bf840000",
+  "0480913fc0700484",
+  "11f0403240840000",
+  "7a67232da3040000",
+  "073ca4be25040000",
+  "5524000024840000",
+  "5560800041040000",
+  "6520e40241840000",
+  "142fbe8142040000",
+  "7f8000000068088e",
+  "08f0810042e80869",
+  "2a3780c2c3040000",
+  "2939b23d43840000",
+  "332ebb8044040000",
+  "0435304444840000",
+  "058c274445040000",
+  "7a2a103fc5840000",
+  "7702210046040000",
+  "7f80000000681041",
+  "4420820046840000",
+  "561c1d0247681084",
+  "08c7090047db9ce1",
+  "0390910248040000",
+  "2447883348840000",
+  "093fb6c849040000",
+  "68408239c9840000",
+  "2a49f02a70040000",
+  "6c03a01c1c701c6b",
+  "150381214a700849",
+  "41010846cae81c61",
+  "2048ab814b68088a",
+  "4e3f90b990840000",
+  "0990c011cb840000",
+  "083b354acc040000",
+  "15ca03b8cc840000",
+  "4029298d03840000",
+  "170d03448d039c1a",
+  "6522a2647b040000",
+  "5544000022840000",
+  "334caf004d040000",
+  "180d4c2e4d840000",
+  "684b384dce040000",
+  "25cd0d82ce840000",
+  "7626a80302840000",
+  "69bfad82cf32884f",
+  "7e8c8d0c4f840000",
+  "014fc43650040000",
+  "334e4f0050840000",
+  "014b808251040000",
+  "0139d10351840000",
+  "1439cd4952040000",
+  "4020830180840000",
+  "444f4c8052889c00",
+  "3852af3153040000",
+  "00d351b7d3840000",
+  "4652cb9054040000",
+  "4550263054840000",
+  "44013f8055040000",
+  "4410d10002040000",
+  "1d0cd4830c840000",
+  "068caf3955840000",
+  "104ead4556040000",
+  "31d638830c040000",
+  "22d22a1156840000",
+  "4250aa4357040000",
+  "4cd6bc0011040000",
+  "0883808057840000",
+  "5624205520040000",
+  "2e5411aa11840000",
+  "4cd3bc0001840000",
+  "071818a181099801",
+  "39b05783038a1802",
+  "55458000103118df",
+  "22d75270d80b8808",
+  "5542000022040000",
+  "22028a000a040000",
+  "343dd5d78d840000",
+  "5546000021040000",
+  "5541000024040000",
+  "5541800020840000",
+  "2991583a70840000",
+  "5543800021fc0000"
+ ],
+ "image": [
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  128,
+  3,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  3,
+  0,
+  0,
+  0
+ ],
+ "commit": 9,
+ "longest_pass": 148,
+ "pages": null,
+ "own": {
+  "uio": 3,
+  "uo": 0
+ },
+ "slots": {
+  "table": 139,
+  "byte": 30
+ },
+ "held": [
+  20,
+  21,
+  22,
+  23,
+  28,
+  29,
+  30,
+  31,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  45,
+  47,
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  226,
+  227,
+  228,
+  229,
+  230,
+  231,
+  234,
+  235,
+  236,
+  237,
+  238,
+  239,
+  240,
+  241,
+  242,
+  243,
+  244,
+  245
+ ],
+ "registers": {
+  "core.state_reg": [
+   [
+    24,
+    0
+   ],
+   [
+    25,
+    0
+   ],
+   [
+    26,
+    0
+   ],
+   [
+    27,
+    0
+   ],
+   0
+  ],
+  "core.phy_state_reg": [
+   [
+    32,
+    0
+   ],
+   [
+    33,
+    0
+   ],
+   [
+    34,
+    0
+   ],
+   [
+    35,
+    0
+   ],
+   0
+  ],
+  "core.phy_rx_data_reg": [
+   [
+    64,
+    0
+   ]
+  ],
+  "core.addr_reg": [
+   0,
+   0,
+   0,
+   0,
+   [
+    44,
+    0
+   ],
+   0,
+   [
+    46,
+    0
+   ]
+  ],
+  "core.data_reg": [
+   [
+    56,
+    0
+   ],
+   [
+    57,
+    0
+   ],
+   [
+    58,
+    0
+   ],
+   [
+    59,
+    0
+   ],
+   [
+    60,
+    0
+   ],
+   [
+    61,
+    0
+   ],
+   [
+    62,
+    0
+   ],
+   [
+    63,
+    0
+   ]
+  ],
+  "core.last_reg": [
+   null
+  ],
+  "core.mode_read_reg": [
+   [
+    65,
+    0
+   ]
+  ],
+  "core.mode_write_multiple_reg": [
+   0
+  ],
+  "core.mode_stop_reg": [
+   [
+    66,
+    0
+   ]
+  ],
+  "core.delay_reg": [
+   [
+    48,
+    0
+   ],
+   [
+    49,
+    0
+   ],
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "core.delay_scl_reg": [
+   [
+    67,
+    0
+   ]
+  ],
+  "core.delay_sda_reg": [
+   0
+  ],
+  "core.bit_count_reg": [
+   [
+    16,
+    0
+   ],
+   [
+    17,
+    0
+   ],
+   [
+    18,
+    0
+   ],
+   [
+    19,
+    0
+   ]
+  ],
+  "cmd_ready": [
+   [
+    68,
+    0
+   ]
+  ],
+  "data_ready": [
+   [
+    69,
+    0
+   ]
+  ],
+  "out_data": [
+   [
+    248,
+    0
+   ],
+   [
+    249,
+    0
+   ],
+   [
+    250,
+    0
+   ],
+   [
+    251,
+    0
+   ],
+   [
+    252,
+    0
+   ],
+   [
+    253,
+    0
+   ],
+   [
+    254,
+    0
+   ],
+   [
+    255,
+    0
+   ]
+  ],
+  "out_valid": [
+   [
+    70,
+    0
+   ]
+  ],
+  "core.scl_i_reg": [
+   [
+    71,
+    0
+   ]
+  ],
+  "core.sda_i_reg": [
+   [
+    72,
+    0
+   ]
+  ],
+  "scl_o": [
+   [
+    224,
+    0
+   ]
+  ],
+  "sda_o": [
+   [
+    225,
+    0
+   ]
+  ],
+  "core.last_sda_i_reg": [
+   [
+    73,
+    0
+   ]
+  ],
+  "core.bus_active": [
+   [
+    74,
+    0
+   ]
+  ]
+ },
+ "source": {
+  "i2c_master_alexforencich.v": "d67d48c778ea0f77c368aec28afaeb0f8a9e9ad3aafb0142d421bf581ffe8324",
+  "i2c_master.v": "9c4e05759f356e9ddd91af6981a1fcc10466cad0af6e5afb6553787fe9ea0328"
+ },
+ "parameters": {},
+ "fixed_inputs": {},
+ "proof": {
+  "proved": true,
+  "seconds": 5.8,
+  "pages": 1,
+  "state_bits": 45,
+  "constant_bits": 24,
+  "ranges": 1
+ },
+ "virtual_clock_hz": 400000,
+ "most_hz": 405405
+}

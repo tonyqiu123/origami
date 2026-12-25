@@ -37,20 +37,33 @@ Pins are chip pins, before any move. Inputs are `ui[3]` to `ui[7]`, outputs `uo[
 | `swd_target`, up to 1 MHz | ours | swclk `ui[3]`, swdio `uio[0]` | see [cores/own](../cores/own) | see there |
 | `usb_receiver`, low speed, listens only | ours | D- `ui[3]`, D+ `ui[4]` | none | the bits of every packet. `cores/bench/usb_packets.py` turns them into packets |
 | `can_node`, CAN 2.0, 500 kbit/s | ours | rxd `ui[3]`, txd `uio[0]`, both to a CAN transceiver | frames to send. `frame_bytes` in `cores/bench/can_frames.py` makes them | every frame on the bus. `CanHost` in the same file reads them |
+| `uart_rx_ben_marshall` and `uart_tx_ben_marshall`, 9,600 baud, 8N1 | ben-marshall | rxd `ui[3]`; txd `uo[2]` | none; sent | received; none |
+| `simpleuart_picorv32`, 115,200 baud, 8N1 | YosysHQ | rxd `ui[3]`, txd `uo[2]` | sent on txd | received on rxd |
+| `i2c_master_alexforencich`, I2C controller, 40 kHz, for a target at 0x50 | alexforencich | scl `uio[0]`, sda `uio[1]`, read `ui[3]` | one message each: with read at 0 the byte is written, with read at 1 a byte is read | the bytes read |
+| `spi_master_cs_nandland`, SPI controller, mode 0, 500 kHz | nandland | as `spi_master_nandland` | the same | the same |
+| `spireg_opensatellite`, SPI target with registers, mode 0, 250 kHz, uses both sheets | opensatellite | sck `ui[3]`, mosi `ui[4]`, cs_n `ui[5]`, miso `uo[2]` | the byte for the next read. A read does not consume it | bytes written |
+| `jtaglet_chrispville`, JTAG target with IDCODE, TCK up to 125 kHz | ChrisPVille | tck `ui[5]`, tms `ui[3]`, tdi `ui[4]`, tdo `uo[2]` | the byte for the next read of the data register. A read does not consume it | bytes written to the operation register |
+| `mdio_master_alexforencich`, controller for Ethernet transceivers, MDC 250 kHz | alexforencich | mdc `uo[2]`, mdio `uio[0]` | four for each command: operation and address, register, data high, data low. [The shell](../cores/shells/mdio_master_alexforencich.v) has the bits | two for each read, high byte first |
+| `tm1637_alangarf`, controller for TM1637 displays | alangarf | clk `uio[0]`, dio `uio[1]`, stop `ui[3]` | sent. With stop at 1 a STOP follows | none |
+| `servo_pwm_ch_ghlhub`, one hobby servo, 0 to 2,040 us every 20 ms | GhlHub | pwm `uo[2]` | the length of the pulse in steps of 8 us | none |
+| `quad_decoder_swaathir`, quadrature encoder | swaathir0105 | a `ui[3]`, b `ui[4]` | any byte clears the fault flag | one for each step: bit 0 direction, bit 1 fault |
 | `ps2_controller_jku`, keyboard or mouse, receive only | jku | clk `ui[3]`, data `ui[4]` | none | the bytes of the device |
 
 **CAN needs a careful host.** The chip does not count errors, the host has to, and must stop the sheet at 128. `CanHost.stop` says when. Without that a node with a broken wire can block the whole bus.
 
-Three more programs are proved and pass, but their cores have copyleft licences (GPL, LGPL), so the compiled files are not in this repository. Make them with `python cores/fetch.py NAME` and
+More programs are proved and pass, but their cores have copyleft licences (GPL, LGPL), so the compiled files are not in this repository. Make them with `python cores/fetch.py NAME` and
 `python programs/build.py NAME`; the result is `programs/build/NAME.json`.
 
 | Program | Pins | Bytes |
 |---|---|---|
-| `spi_module_janschiefer`, SPI controller, 500 kHz, LGPL-2.1 | as `spi_master_nandland` | as `spi_master_nandland` |
+| `rxuartlite_zipcpu` and `txuartlite_zipcpu`, UART, 115,200 baud, GPL-3.0 | rxd `ui[3]`; txd `uo[2]` | received; sent |
+| `uart_rx_wangxuan` and `uart_tx_wangxuan`, UART, 9,600 baud, GPL-3.0 | rxd `ui[3]`; txd `uo[2]` | received; sent |
+| `diff_manchester_encoder_alxlcv` and `diff_manchester_decoder_alxlcv`, 62.5 kbit/s, GPL-3.0 | see [their shells](../cores/shells) | see there |
+| `spi_module_janschiefer`, SPI controller, 500 kHz, LGPL-2.1. **Only for bytes without a pause between them**: after a pause its select can fall together with the first clock edge, in every simulator too | as `spi_master_nandland` | as `spi_master_nandland` |
 | `sockit_owm_freecores`, 1-Wire controller, LGPL-3.0, uses both sheets | dq `uio[0]` | to the chip: 0x0A reset pulse, 0x08 write 0, 0x09 write 1 or read. Back: bit 0 is the level that was sampled |
 | `i2s_top_tx_matejgomboc` and `i2s_top_rx_matejgomboc`, 8 bit stereo, GPL-3.0 | transmit: sck `ui[3]`, ws `ui[4]`, sd `uo[2]`. Receive: sck `uo[2]`, ws `uo[3]`, sd `ui[3]` | samples, left and right in turn |
 
-I2C, 1-Wire, PS/2 and SWDIO need pull-up resistors. So do `cs_n` of an SPI controller and `txd` of the CAN node, because a `uio` pin is not driven until its program runs.
+I2C, 1-Wire, PS/2, MDIO, TM1637 and SWDIO need pull-up resistors. So do `cs_n` of an SPI controller and `txd` of the CAN node, because a `uio` pin is not driven until its program runs.
 
 ## Your own protocol
 
