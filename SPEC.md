@@ -383,8 +383,8 @@ few bit times, and that has not been built.
 own in `cores/own/`. They are ordinary Verilog and pass the same bench in a normal simulator. Every table in this project says which are ours.
 
 **The hold-out test.** Every core so far was known while the chip was designed, so none of them shows that it can do what it was not designed for. After the RTL and the
-compiler are frozen, five open cores of five protocols that we have neither tried nor read are drawn with a public random number. The rules are in `cores/draw.py`, and they are
-committed before anybody searches for a core. Each core is compiled, proved and run once, with the same steps for all. All five results go into the README, the failures with their reason.
+compiler are frozen, five open cores of five protocols that we have not tried are drawn with a public random number, from cores that we have not opened. The rules are in
+`cores/draw.py`. They were committed before anybody opened a core of these protocols, and they say what we had seen of them by then. Each core is compiled, proved and run once, with the same steps for all. All five results go into the README, the failures with their reason.
 The RTL does not change afterwards.
 
 ### What it cannot do

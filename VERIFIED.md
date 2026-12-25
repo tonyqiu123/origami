@@ -127,6 +127,20 @@ The proof also rejects programs whose shell uses a link byte while the chip does
 | Whole chip, the proved UART loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | the same command |
 | Lint, one to four sheets | no warnings | `verilator --lint-only -Wall`, full line in `.github/workflows/prove.yaml` |
 
+### The gates of the finished layout
+
+`python formal/netlist.py NETLIST CELLS.lib --planted 40`, a job after each layout. It proves that each register, output pin and memory pin of the netlist has the same value as in
+the RTL, for every state and input, from reset on. The memories are the same box in both. The functions of the cells are those of the PDK's library file.
+
+| Layout | Registers in the RTL and in the netlist | Result | Planted faults |
+|---|---|---|---|
+| 509ce24, two sheets with links of 16 bytes, 35,018 two-input gates and multiplexers | 1,619 and 1,606 | proved | 40 of 40 changed gates rejected. Another value in reset, no reset, a reset the wrong way round and another clock: rejected |
+
+[Run](https://github.com/tonyqiu123/origami/actions/runs/51767705780). 13 registers of the RTL are copies: each sheet keeps the last value of the pins, and synthesis makes one of the two. The proof found that pairing by
+itself. Four bits of the interrupt mask belong to sheets that this chip does not have, and nothing depends on them.
+
+What it does not cover: time, which the timing report covers, and the wires, which LVS compares with this netlist.
+
 ### Four protocols at the same time
 
 `test/test_together.py`, on the four-sheet chip: the host loads the four kept programs, starts them, and serves all four byte links over its one SPI port.
@@ -244,6 +258,8 @@ All runs use LibreLane 3.1.0 through the Tiny Tapeout action. "Wiring used" is t
 | 2, lock delay of 16 bits | d8645c4 | 30.61%, no place over capacity | 1.17 m | routed, 0 violations, no net breaks the antenna rule. Setup slack 2.43 ns, hold slack 0.015 ns, which is too thin: the next run asks for more | [gds](https://github.com/tonyqiu123/origami/actions/runs/51756757476) |
 | 2, more hold margin | 07de3af | 30.99%, no place over capacity | 1.18 m | **all four jobs pass**. Setup slack 1.36 ns, hold slack 0.176 ns, 6.8 mW, supply drop 0.17 mV, no net breaks the antenna rule | [gds](https://github.com/tonyqiu123/origami/actions/runs/51760486488) |
 | 2, links of 16 bytes instead of 4 | 85b5031 | 34.67%, no place over capacity | 1.33 m | **all four jobs pass**, no net breaks the antenna rule. Setup slack 0.41 ns, hold slack 0.209 ns, 8.7 mW. The longer links cost 52,305 um2 of cells | [gds](https://github.com/tonyqiu123/origami/actions/runs/51761686056) |
+| 2, the same with `phase` kept as written for the proof of the gates | 509ce24 | 35.00%, no place over capacity | 1.34 m | layout, viewer and the proof of the gates pass. Setup slack 1.20 ns, hold slack 0.021 ns, 8.7 mW | [gds](https://github.com/tonyqiu123/origami/actions/runs/51767705780) |
+| 2, the same with 1 ns of setup margin asked for | branch x2-timing | 34.23%, no place over capacity | 1.31 m | layout passes. Setup slack 1.39 ns, hold slack 0.171 ns, 8.7 mW, 44 slow edges instead of 75 | [gds](https://github.com/tonyqiu123/origami/actions/runs/51767862910) |
 | 3 | d4ab411 | 52.47%, 753 over capacity | 1.80 m | routed, 0 violations, 0 shorts, setup slack 0.87 ns. Failed: 2 hold violations of 0.030 and 0.014 ns in the fast corner | [gds](https://github.com/tonyqiu123/origami/actions/runs/51721218253) |
 | 3, more hold margin | branch x3-hold | 53.16%, 1,010 over capacity | | failed: 7 wiring violations left after 2.3 hours | [gds](https://github.com/tonyqiu123/origami/actions/runs/51729198184) |
 | 3, four variants of margin, density and antenna repair | branches x3-mid, x3-a, x3-b, x3-d | 54.80 to 54.95%, 2,238 to 2,331 over capacity | | failed before the wires were drawn: the router found the guide of one net in two parts (DRT-0218) | [1](https://github.com/tonyqiu123/origami/actions/runs/51742175401) [2](https://github.com/tonyqiu123/origami/actions/runs/51743618494) [3](https://github.com/tonyqiu123/origami/actions/runs/51743640085) [4](https://github.com/tonyqiu123/origami/actions/runs/51745353580) |

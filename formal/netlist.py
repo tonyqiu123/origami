@@ -295,7 +295,8 @@ def prove(rtl, net, folder):
     aig, left, right, what, lost, paired, loose = r
     a, b = os.path.join(folder, "a.aig"), os.path.join(folder, "b.aig")
     open_ = [i for i in range(len(what)) if left[i] != right[i]]
-    text = (f"{paired} registers of the RTL paired with {len(net.registers)} of the netlist, {len(lost)} only in the RTL, {len(what) - loose} values to compare. "
+    text = (f"a netlist of {len(net.driver)} gates. {paired} registers of the RTL paired with {len(net.registers)} of the netlist, {len(lost)} only in the RTL, "
+            f"{len(what) - loose} values to compare, {len(open_)} by the solver. "
             f"For {loose} of them it is also proved that they are never undefined")
     if not open_:
         return True, text

@@ -31,6 +31,12 @@ turns one clock of the design into a list of up to 256 small operations, and the
 All of these are proved, and pass on the chip's RTL against checkers and device models that a second agent wrote from the protocol standards. The open cores are unchanged.
 Two designs run at the same time, one on each sheet. The slots each one needs, what is tight and what does not work are in [SPEC.md, section 12](SPEC.md).
 
+## The hold-out test
+
+Not run yet. We knew all the protocols above while we designed the chip, so they do not show that it can run one that it was not designed for. After the RTL and the compiler are
+frozen, a public random number draws five open cores of five other protocols, from a list of 37. Each gets one attempt with the same steps, and all five results will stand here, with the
+reasons for the failures. The rules are in [cores/draw.py](cores/draw.py) and do not change any more. They also name what is close to a protocol above: 15 of the 37 are.
+
 ## Where to look
 
 | | |
