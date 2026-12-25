@@ -48,7 +48,7 @@ module swd_target #(parameter [31:0] DPIDR = 32'h0BC1_1001) (
     wire take  = last && rd && ap;
 
     // one bit of the register that is read
-    wire [4:0] k = n[4:0];
+    wire [4:0] k = {!n[4], n[3:0]};         // n - 16, for n from 16 to 47
     wire ctrl  = k[4:1] == 4'd3 ? (k[0] ? wdataerr : readok) : k[4:2] == 3'd7 && (k[1] ? p30 : p28);
     wire res   = k == 5'd31 ? result_valid : k[4:3] == 2'd0 && result[k[2:0]];
     wire bit_  = ap || a3 ? res : a2 ? ctrl : DPIDR[k];

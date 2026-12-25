@@ -112,6 +112,29 @@
     {}
    ],
    "status": "no simulation yet"
+  },
+  {
+   "name": "usb_receiver",
+   "protocol": "USB low speed",
+   "role": "receiver, listens only",
+   "ours": true,
+   "licence": "Apache-2.0",
+   "sources": [],
+   "top": "usb_receiver",
+   "shell": "own/usb_receiver.v",
+   "virtual_clock_hz": 1500000,
+   "clock_from": "the edges of dm, one clock in the middle of each bit",
+   "speed": "1.5 Mbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "pins": {
+    "dm": "ui_in[0]",
+    "dp": "ui_in[1]"
+   },
+   "variants": [
+    {}
+   ],
+   "status": "no simulation yet"
   }
  ]
 }

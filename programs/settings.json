@@ -5,5 +5,11 @@
  "ps2_controller_jku": {},
  "spi_module_janschiefer": {},
  "jtaglet_chrispville": {"clock_pin": "ui_in[2]", "virtual_clock_hz": 1500000},
- "spi_slave_nandland": {"sheets": 2}
+ "spi_slave_nandland": {"sheets": 2},
+ "spi_target": {},
+ "spi_target_MODE1": {},
+ "spi_target_MODE2": {},
+ "spi_target_MODE3": {},
+ "jtag_target": {},
+ "usb_receiver": {}
 }
