@@ -73,6 +73,9 @@ class Split:
                 its |= {item(8 * f[k]) for k in ('A', 'index') if k in f} | ({item(8 * f['B'])} if f['op'] == 'mov' else set())
             its -= {None}
             if its: join(*its); self.fixed_to[o.id] = next(iter(its))
+        for o in self.ops:                      # the carry and the flag of a wide test stay on their sheet
+            for x in (o.then, o.onto):
+                if x: join(self.fixed_to[o.id], self.fixed_to[x.id])
         # a table that makes a flag belongs to the byte operations that the flag guards
         self.users, self.guards = {}, {}        # value -> operations that read it as a table input, as a guard
         for o in self.ops:
@@ -229,6 +232,7 @@ class Split:
             """Copies o's connections into n, which runs on sheet `me`."""
             n.ins = [(cross_value(v, me), i) for v, i in o.ins]
             n.guard, n.data = [x and (guard_value(x[0], me), x[1]) for x in (o.guard, o.data)]
+            n.then, n.onto = [x and made[x.id] for x in (o.then, o.onto)]
             n.writes = {at(a, me) for a in o.writes}
             n.reads = set()
             if o.kind == 'byte': n.reads = {at(a, me) for a in o.reads}
@@ -293,7 +297,7 @@ class Split:
         r.addr = {q: at(a, None) for q, a in prog.L.addr.items()}
         r.owner = {a: side_item(a, None) for a in prog.p.out}
         r.image = {at(a, None): v for a, v in prog.image.items()}
-        r.unit_bits = [at(8 * u.home + i, None) for u in self.units for i in range(8)]
+        r.unit_bits = [at(8 * u.home + i, None) for u in self.units for i in range(8) if i not in u.free]
         # the sheet that has each link, whichever part of the link the design uses: some read in_data and never look at in_valid
         r.links = [next((side_item(a, 0) for a, x in self.item.items() if x == end), None) for end in (IN, OUT)]
         return r
@@ -303,8 +307,8 @@ def variants(p, seed, tries, say, best, shrinks):
     """Several ways to express the pass as operations: the best registers-as-bytes choice, mapped to tables differently."""
     out = [best.prog]
     for k in range(shrinks):
-        for e in (1, 2):
-            try: out.append(Program(p, layout(p, best.units, best.in_flags, (), True), best.sel, e, best.units, seed + k))
+        for e, t in ((1, False), (2, False), (1, True), (2, True)):
+            try: out.append(Program(p, layout(p, best.units, best.in_flags, (), True), best.sel, e, best.units, seed + k, t))
             except CompileError: pass
     out.sort(key=lambda g: max(g.counts()))
     say('  operations of the variants', [g.counts() for g in out])

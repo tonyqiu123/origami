@@ -11,7 +11,7 @@ The same steps for every core, with nothing chosen for the core at hand. This is
   3. the best page register of step 2, and the CRC operation for each register of 5 to 16 bits
   4. two sheets, 4 seeds, both table mappers
   5. two sheets, split into pages by each register of 2 to 5 bits
-It stops at the first step with a program that is fast enough, and proves that one. Each step has --minutes of time. settings.json is not read.
+It stops at the first step with a program that is fast enough, and proves that one, or if that fails the next best, up to four. Each step has --minutes of time. settings.json is not read.
 
 Writes programs/build/sweep_NAME.json and prints one table row. A program that is fast enough and proved goes to programs/build/NAME.json, so that
 test/pool/run.py NAME can run it on the chip. It ends with an error only if the tool itself breaks: a core that does not fit is a result.
@@ -85,13 +85,16 @@ def main():
             run([{**known, 'page': n, 'seed': 1, 'abc': False} for n, b in regs.items() if 2 <= len(b) <= 5])
     if regs is not None:
         if good():
-            config, n, words, _ = best()
-            out['best'] = {'config': config, 'words_a_pass': n, 'words': words, 'fits': fits()}
-            try:
-                r, d, proof = build(files, top, do_prove=True, log=lambda *_: None, **config)
-                out['proved'] = bool(proof) and r.n == n
-                if out['proved'] and fits(): save(name, {**core, 'virtual_clock_hz': need}, r, d, files, config, proof)
-            except Exception as e: out['why'] = f'proof: {type(e).__name__}: {str(e).strip()[-200:]}'
+            quick = fits()
+            for config, n, words, _ in sorted(good(), key=lambda t: (t[1], t[2]))[:4]:
+                if out['best'] and quick and n > allowed: break
+                out['best'] = {'config': config, 'words_a_pass': n, 'words': words, 'fits': quick}
+                try:
+                    r, d, proof = build(files, top, do_prove=True, log=lambda *_: None, **config)
+                    out['proved'] = bool(proof) and r.n == n
+                    if out['proved'] and quick: save(name, {**core, 'virtual_clock_hz': need}, r, d, files, config, proof)
+                    if out['proved']: out['why'] = ''; break
+                except Exception as e: out['why'] = f'proof: {type(e).__name__}: {str(e).strip()[-200:]}'; out.setdefault('not_proved', []).append([config, out['why']])
         elif not out['why']: out['why'] = collections.Counter(t[3] for t in out['tries']).most_common(1)[0][0]
     flat = sorted(t[1] for t in good() if 'page' not in t[0] or t[0]['page'] == known.get('page'))
     b = out['best']

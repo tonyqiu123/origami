@@ -282,7 +282,8 @@ class Design:
                 v = val(k); s = int(p.get(k + '_SIGNED', '0'), 2) and v
                 return (v + [v[-1] if s else 0] * w)[:w]
             w = len(con['Y'])
-            red = {'$reduce_and': lambda a: g.all_(a), '$reduce_or': lambda a: g.any_(a), '$reduce_bool': lambda a: g.any_(a)}
+            some = lambda a: g.every([x ^ 1 for x in a]) ^ 1
+            red = {'$reduce_and': g.every, '$reduce_or': some, '$reduce_bool': some}
             if t in ('$_AND_', '$_OR_', '$_XOR_', '$_XNOR_', '$_NAND_', '$_NOR_', '$_ANDNOT_', '$_ORNOT_'):
                 a, b = val('A')[0], val('B')[0]
                 y = [{'$_AND_': lambda: g.and_(a, b), '$_OR_': lambda: g.or_(a, b), '$_XOR_': lambda: g.xor(a, b),
@@ -302,9 +303,9 @@ class Design:
                 x = 0
                 for a in val('A'): x = g.xor(x, a)
                 y = [x ^ (t == '$reduce_xnor')]
-            elif t == '$logic_not': y = [g.any_(val('A')) ^ 1]
-            elif t == '$logic_and': y = [g.and_(g.any_(val('A')), g.any_(val('B')))]
-            elif t == '$logic_or': y = [g.or_(g.any_(val('A')), g.any_(val('B')))]
+            elif t == '$logic_not': y = [some(val('A')) ^ 1]
+            elif t == '$logic_and': y = [g.and_(some(val('A')), some(val('B')))]
+            elif t == '$logic_or': y = [g.or_(some(val('A')), some(val('B')))]
             elif t in ('$add', '$sub'):
                 a, b = ext('A', w), ext('B', w)
                 y = g.add(a, [x ^ (t == '$sub') for x in b], int(t == '$sub'))[0]
