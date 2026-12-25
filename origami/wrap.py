@@ -100,7 +100,7 @@ def shell_wrapper(j, clock_hz, virtual_hz):
         mode, bit = f"slot0.watch = 13'h{watch(j['ticks']):x}; slot0.mode = 6'b010101;", int(j['ticks'][0][6])
         levels = '{' + ', '.join('clk' if i == bit else f'ui_in[{i}]' for i in reversed(range(5))) + '}'
     elif j.get('lock_on'):
-        pins, edges, at = lock_settings(clock_hz, virtual_hz, j['lock_on'])
+        pins, edges, at = lock_settings(clock_hz, virtual_hz, j)
         mode = f"slot0.lock_at = 8'd{at}; slot0.lock_win = 8'hff; slot0.watch = 13'h{pins:x}; slot0.mode = 6'd{edges | 11};"
     sheets = j.get('sheets', [j]); ns = len(sheets); link_in, link_out = j.get('links', [0, 0])
     out_of = lambda img: (img[30] & 63) << 16 | img[29] << 8 | img[28]

@@ -1,5 +1,5 @@
 {
- "about": "Our own cores, written for this chip in ordinary Verilog. They are not part of the pool of open cores (pool.json) and never count in a result about it. The module has the ports of a shell, so there is no separate shell. variants: the parameter sets that are simulated and compiled, the first is the default. ticks: on the chip the sheet makes one pass for every edge of these pins, or with tick_edges = rise for every rising edge: then the port clk of the core is that pin. lock_on: its clock restarts at edges of this pin, and the next tick comes `after` clocks later. same_pass: the pass shows the pins as they are after its clock edge.",
+ "about": "Our own cores, written for this chip in ordinary Verilog. They are not part of the pool of open cores (pool.json) and never count in a result about it. The module has the ports of a shell, so there is no separate shell. variants: the parameter sets that are simulated and compiled, the first is the default. ticks: on the chip the sheet makes one pass for every edge of these pins, or with tick_edges = rise for every rising edge: then the port clk of the core is that pin. lock_on: its clock restarts at edges of this pin, and the next tick comes `after` clocks later. With to = output the time counts to the change that this tick makes at the pins. same_pass: the pass shows the pins as they are after its clock edge.",
  "cores": [
   {
    "name": "i2c_controller",
@@ -35,7 +35,8 @@
    "lock_on": {
     "pin": "uio[0]",
     "edges": "rise",
-    "after": 1
+    "after": 1,
+    "to": "output"
    },
    "clock_from": "free running, and restarted by every rising edge of scl: the next clock edge comes one clock later"
   },
@@ -156,11 +157,41 @@
    "variants": [
     {}
    ],
-   "status": "rewritten on Dec 25, its bench has to be run again",
+   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults",
    "lock_on": {
     "pin": "ui_in[0]",
     "edges": "both",
     "after": 0.5
+   }
+  },
+  {
+   "name": "can_node",
+   "protocol": "CAN",
+   "role": "node: receives, acknowledges, sends",
+   "ours": true,
+   "licence": "Apache-2.0",
+   "sources": [],
+   "top": "can_node",
+   "shell": "own/can_node.v",
+   "virtual_clock_hz": 500000,
+   "clock_from": "one clock a bit, restarted by the falling edges of rxd",
+   "speed": "500 kbit/s",
+   "clocks": 1,
+   "edges": "posedge",
+   "same_pass": true,
+   "pins": {
+    "rxd": "ui_in[0]",
+    "txd": "uio[0]"
+   },
+   "variants": [
+    {}
+   ],
+   "status": "no bench yet",
+   "lock_on": {
+    "pin": "ui_in[0]",
+    "edges": "fall",
+    "after": 1,
+    "to": "output"
    }
   }
  ]

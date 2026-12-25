@@ -20,7 +20,7 @@ import math
 import random
 
 from . import isa
-from .compile import COMMITS, CompileError, Op, Program, Result, compile_flat, compile_paged, emit, layout, schedule
+from .compile import COMMITS, CompileError, Op, Program, Result, compile_flat, compile_paged, emit, layout, level, schedule
 
 SHARE = 8 * isa.SHARE
 IN, OUT = ('link in',), ('link out',)
@@ -356,8 +356,10 @@ def compile_split(p, seed=1, tries=60, verbose=False, abc=True, shrinks=2, page=
 def finish_split(r):
     """The words of both sheets, and what each starts with. r.parts: {page value or None: (address, [words of sheet 0, of sheet 1], logic)}."""
     g = next(iter(r.done.values()))[0]
+    level(r.p, [t for _, t in r.done.values()])
     at, where = 0, {}
     for v, (_, t) in r.done.items(): where[v] = at; at += len(t.words)
+    r.n = max(len(t.words) for _, t in r.done.values())
     r.parts = {v: (where[v], [emit(h, t, where, s) for s in (0, 1)], r.views[v]) for v, (h, t) in r.done.items()}
     r.sheets = [[w for _, ws, _ in r.parts.values() for w in ws[s]] for s in (0, 1)]
     r.addr, r.inv, r.owner, r.links = g.addr, g.L.inv, g.owner, [x or 0 for x in g.links]

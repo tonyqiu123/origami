@@ -72,17 +72,19 @@ def is_pin(a): return 224 <= a < 246          # an output that a commit shows
 # ---------------------------------------------------------------- the design as logic
 
 class Problem:
-    def __init__(self, design, fixed=None, keep_rst=False, outputs=None, inputs=None, whole=None, page=None, after=False):
+    def __init__(self, design, fixed=None, keep_rst=False, outputs=None, inputs=None, whole=None, page=None, after=False, level=False):
         """fixed: {input port: constant}. inputs and outputs rename ports of designs that do not use the shell.
         whole, page: a view of the Problem `whole` in which the register page[0] has the value page[1].
-        after: a pass shows the pins as they are after its clock edge, as soon as they are ready. Otherwise as they are before it."""
+        after: a pass shows the pins as they are after its clock edge, as soon as they are ready. Otherwise as they are before it.
+        level: with `after`, every page shows them in the same word, so that the time from the clock to the pins doesn't depend on the state."""
         self.d = design
         self.fixed = dict(fixed or {})
         if not keep_rst: self.fixed.setdefault('rst', 0)
         self.inputs = inputs or {p: [a + i for i in range(8)] for p, a in IN_PORTS.items()}
         self.outputs = outputs or {p: [a + i for i in range(8)] for p, a in OUT_PORTS.items()}
         self.whole, self.page = whole, page
-        self.args, self.after = dict(fixed=fixed, keep_rst=keep_rst, outputs=outputs, inputs=inputs, after=after), after
+        self.args, self.after = dict(fixed=fixed, keep_rst=keep_rst, outputs=outputs, inputs=inputs, after=after, level=level), after
+        self.level = level
         self.facts, self.init, self.unset = (whole.facts, whole.init, whole.unset) if whole else find(design, self.fix)
         held = {b: page[1] >> i & 1 for i, b in enumerate(design.regs[page[0]])} if page else {}
         g = self.g = Aig()
@@ -457,7 +459,7 @@ class Program:
                 o = table_to(ref, inv, ('bit', a)); o.writes = {a}; o.note = 'port'
                 if a == isa.POP: pop = o
                 elif a == isa.PUSH: push = o
-                else: self.port_ops.append(o)
+                elif is_pin(a): self.port_ops.append(o)      # a byte for the link does not wait for the commit
         guards = {}                             # literal -> (value, inversion)
 
         def guard_value(u, k, what='guard'):
@@ -961,13 +963,24 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
     return best
 
 
+def level(p, schedules):
+    """All pages of a program show the pins in the same word, the one of the page that needs the longest."""
+    if not p.level: return
+    k = max(s.commit for s in schedules)
+    for s in schedules:
+        while len(s.words) < k + 1: s.words.append({})
+        s.commit = k
+
+
 def finish(r):
     """Addresses, program words and the starting image. r.parts: {state value or None: (address, words, page result)}."""
     p = r.p
     m = [0] * 256
     if hasattr(r, 'pages'):
+        level(p, [q.s for q in r.pages.values()])
         at, where = 0, {}
-        for v, q in r.pages.items(): where[v] = at; at += q.n
+        for v, q in r.pages.items(): q.n = len(q.s.words); where[v] = at; at += q.n
+        r.n = max(q.n for q in r.pages.values())
         if at > 256: raise CompileError(f'{at} words do not fit the program memory')
         r.parts = {v: (where[v], emit(q.prog, q.s, where), q) for v, q in r.pages.items()}
         fixed = [set(q.prog.image.items()) for q in r.pages.values()]

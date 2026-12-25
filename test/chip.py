@@ -61,13 +61,13 @@ class Chip:
 class Wires:
     """Joins device models (checkers/models) to the chip's pins and records every wire.
 
-    pins: {wire: 'ui3', 'uio0', 'uo2', ...}. A wire that nobody drives is pulled to 1.
+    pins: {wire: 'ui3', 'uio0', 'uo2', ...}. A wire that nobody drives is pulled to 1, or to 0 if it is in `low`.
     """
 
-    def __init__(self, chip, pins, *models):
+    def __init__(self, chip, pins, *models, low=()):
         from checkers.trace import Trace
         self.chip, self.pins, self.models, self.trace = chip, pins, models, Trace()
-        self.level = {}
+        self.level, self.low = {}, low
         self.fights = []
 
     def _chip_drives(self, wire):
@@ -84,7 +84,7 @@ class Wires:
             for w in self.pins:
                 v = {x for x in [self._chip_drives(w)] + [d.get(w) for d in drives] if x is not None}
                 if len(v) > 1: self.fights.append((now, w, self._chip_drives(w)))
-                new[w] = min(v) if v else 1
+                new[w] = min(v) if v else int(w not in self.low)
             for w, x in new.items():
                 if self.level.get(w) != x: self.trace.add(now, w, x)
             same, self.level = new == self.level, new

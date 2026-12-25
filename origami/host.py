@@ -29,6 +29,17 @@ def peek(sheet, byte):
     return [run_words(sheet, [Word(op=OP['mov'], A=byte)]), cmd(PEEK, sheet, 0, b'\0')]
 
 
+def registers(j, state):
+    """The registers of the Verilog by name, from the bytes 0 to 31 of a stopped sheet. For a design on two sheets the bytes of both, 64 in all."""
+    out = {}
+    for name, bits in j['registers'].items():
+        if None in bits:                        # the register that chooses the page: its value is the address of the page
+            out[name] = {at: int(v) for v, at in j['pages']['address_of_value'].items()}[state[1]]
+        else:
+            out[name] = sum((state[b[0] >> 3] >> (b[0] & 7) & 1 ^ b[1] if isinstance(b, list) else b) << n for n, b in enumerate(bits))
+    return out
+
+
 def load(sheet, words, image, own_uio=0, own_uo=0, at=0):
     """Stop the sheet, write the program and the starting state, then show the starting pin values."""
     out = [config(sheet, MODE, 0), config(sheet, STROBE, CLEAR_LATE | CLEAR_LINKS)]
@@ -75,21 +86,39 @@ def on_edges(sheet, pins, edges='both'):
     return [config(sheet, WATCH, w & 255, w >> 8), config(sheet, MODE, RUNNING | EVENT | RISE | FALL), config(sheet, STROBE, STEP)]
 
 
-def lock_settings(clock_hz, virtual_hz, lock):
-    """(watched pins, mode bits, lock_at) for a virtual clock that restarts at edges of a pin. lock: {'pin': 'ui_in[0]', 'edges': 'rise' or 'both',
-    'after': the part of a virtual clock from an edge to the next tick}. A tick samples the pins lock_at + 1 clocks after the edge."""
-    return watch([lock['pin']]), RISE | FALL * (lock['edges'] == 'both'), round(clock_hz / virtual_hz * lock['after']) - 1
+def commit_words(j):
+    """The number of the first word that shows the pins, for each page of a program file."""
+    out = []
+    for part in j.get('sheets', [j]):
+        words = [Word.decode(int(w, 16)) for w in part['words']]
+        for at in (j['pages']['address_of_value'].values() if j['pages'] else [0]):
+            while not (words[at].commit or words[at].is_end): at += 1
+            if words[at].commit: out.append(at)
+    starts = sorted(j['pages']['address_of_value'].values()) if j['pages'] else [0]
+    return [at - max(s for s in starts if s <= at) for at in out]
 
 
-def locked(sheet, clock_hz, virtual_hz, lock):
-    """Run on a clock that is free running at virtual_hz and restarts at every such edge of a pin."""
-    p, f = divider(clock_hz, virtual_hz)
-    w, edges, at = lock_settings(clock_hz, virtual_hz, lock)
+def lock_settings(clock_hz, virtual_hz, j):
+    """(watched pins, mode bits, lock_at) for a virtual clock that restarts at edges of a pin. j['lock_on']: {'pin': 'ui_in[0]', 'edges': 'rise', 'fall'
+    or 'both', 'after': the part of a virtual clock from an edge to the next tick}. A tick samples the pins lock_at + 1 clocks after the edge.
+    With 'to': 'output' the time counts from the edge at the pin to the change that the tick makes at the pins. The way in takes 2 or 3 clocks, and
+    word k of a pass shows its pins 3 + k clocks after the tick. That is taken off."""
+    lock = j['lock_on']
+    way = 5 + max(commit_words(j)) if lock.get('to') == 'output' else 0
+    at = round(clock_hz / virtual_hz * lock['after']) - 1 - way
+    if not 0 <= at < 256: raise ValueError(f'{at + 1} clocks from an edge to the next pass, and the chip can count 1 to 256')
+    return watch([lock['pin']]), {'rise': RISE, 'fall': FALL, 'both': RISE | FALL}[lock['edges']], at
+
+
+def locked(sheet, clock_hz, j):
+    """Run on a clock that is free running and restarts at every such edge of a pin."""
+    p, f = divider(clock_hz, j['virtual_clock_hz'])
+    w, edges, at = lock_settings(clock_hz, j['virtual_clock_hz'], j)
     return [config(sheet, PERIOD, p & 255, p >> 8, f, at, 0xFF, w & 255, w >> 8), config(sheet, MODE, RUNNING | TIMER | LOCK | edges)]
 
 
 def start(j, sheet, clock_hz):
     """Give a loaded program the clock that its file asks for: the edges of `ticks`, a clock that restarts at edges of a pin (`lock_on`), or a free one."""
     if j.get('ticks'): return on_edges(sheet, j['ticks'], j.get('tick_edges', 'both'))
-    if j.get('lock_on'): return locked(sheet, clock_hz, j['virtual_clock_hz'], j['lock_on'])
+    if j.get('lock_on'): return locked(sheet, clock_hz, j)
     return free_run(sheet, clock_hz, j['virtual_clock_hz'])

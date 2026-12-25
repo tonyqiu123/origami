@@ -513,7 +513,8 @@
  "lock_on": {
   "pin": "uio[0]",
   "edges": "rise",
-  "after": 1
+  "after": 1,
+  "to": "output"
  },
  "virtual_clock_hz": 400000,
  "most_hz": 800000

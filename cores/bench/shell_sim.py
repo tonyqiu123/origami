@@ -3,6 +3,7 @@
 This tests the open core and its shell, not the chip. The same bench can be used on the chip later: only `Pins` knows how the
 pins are reached.
 """
+import heapq
 import os
 import random
 import sys
@@ -16,6 +17,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import fetch                                                        # noqa: E402
 import usb_traffic                                                  # noqa: E402
+from usb_packets import UsbPackets                                  # noqa: E402
 from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2812       # noqa: E402
 from checkers.models import (CanNode, ClockStretcher, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter,      # noqa: E402
                              JtagHost, JtagTap, OneWireThermometer, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice,
@@ -441,22 +443,29 @@ async def test_i2c_commands(dut):
     assert periods[len(periods) // 2] <= 1.01e9 / limits.f_scl, "slower than the speed that the core promises"
     await play(0x81, apart=7)
 
-    # A host that does not take the reply: it waits with the same value, and the next byte does not begin.
-    bench.accept, first = False, len(bench.got)
-    bench.to_send = [value for command in i2c_write(0x50, [0x28, 0x77]) for value in command]
+    # A host that takes no reply. The link holds LINK of them, the one after that waits in the core with the same value, and the next byte
+    # does not begin: LINK + 1 bytes go over the wire, and then SCL stands still. The host reads again, and every reply is there in order.
+    rom.memory[0x28:0x30] = data = bytes([0x77, 0x01, 0xFE, 0x80, 0x3C, 0xC3, 0x0F, 0xF0])
+    first, count = len(bench.got), LINK + 2
+    bench.to_send = [value for command in i2c_write(0x50, [0x28]) for value in command]
+    await bench.until(lambda: len(bench.got) >= first + 2, 5000)
+    await bench.clock(20)
+    bench.accept = False
+    bench.to_send = [value for command in i2c_read(0x50, count) for value in command if value is not None]
     rises = len(list(bench.trace.wave("scl").edges(value=1)))
     offered = []
-    for _ in range(300):
+    for _ in range(300 * (LINK + 1)):
         await bench.clock()
         if str(dut.out_valid.value) == "1" or offered:
             offered.append((str(dut.out_valid.value), str(dut.out_data.value)))
     assert offered and set(offered) == {("1", "00000000")}, f"the reply does not wait: {sorted(set(offered))}"
-    assert len(list(bench.trace.wave("scl").edges(value=1))) == rises + 9, "the next command did not wait for the reply"
+    clocks = len(list(bench.trace.wave("scl").edges(value=1))) - rises
+    assert clocks == 9 * (LINK + 1), f"the host takes no reply, and {clocks} clocks of SCL came, need {9 * (LINK + 1)}: 9 for each reply that has a place"
     bench.accept = True
-    await bench.until(lambda: len(bench.got) >= first + 3, 5000)
+    await bench.until(lambda: len(bench.got) >= first + 3 + count, 5000)
     await bench.clock(20)
-    assert bench.got[first:] == [0, 0, 0] and rom.memory[0x28] == 0x77
-    expected.append((0x50, False, True, [0x28, 0x77], True))
+    assert bench.got[first:] == [0, 0, 0, *data[:count]], f"after a wait the replies are {bench.got[first:]}, need {[0, 0, 0, *data[:count]]}"
+    expected += [(0x50, False, True, [0x28], True), (0x50, True, True, list(data[:count]), True)]
 
     # Another device holds SCL low after every fall: from one clock less than the core's own LOW to three clocks more, in steps of an
     # eighth, so that it lets go at every point between two clocks of the core. Then much longer, then now and then for 1 ms.
@@ -908,10 +917,15 @@ async def test_swd_gateway(dut, dpidr, ap_idr, magic):
 
 
 async def test_swd_target(dut):
+    counts = [await swd_session(dut, rate) for rate in (500e3, 1e6)]
+    dut._log.info("measured " + ", then ".join(counts))
+
+
+async def swd_session(dut, rate):
     """The interface is that of own/README.md, the rules are those of IHI 0031G: tables B4-2 to B4-5 for the answers, B2.2.2 for
-    CTRL/STAT, B2.2.8 for RESEND."""
+    CTRL/STAT, B2.2.8 for RESEND. `rate` is that of SWCLK in Hz. It begins with a reset of the core."""
     dpidr = PARAMETERS.get("DPIDR", 0x0BC1_1001)
-    host = SwdHost(5e5)
+    host = SwdHost(rate)
     bench = Bench(dut, [host])
     await bench.reset()
     await bench.clock(20)
@@ -1017,7 +1031,7 @@ async def test_swd_target(dut):
     # A line reset inside a request. The checker above has no part in this: these bits are no request.
     host.raw([1, 0, 1, 1])
     await connect()
-    dut._log.info(f"measured {len(report.transfers)} transfers, {len(report.resets)} line resets")
+    return f"{len(report.transfers)} transfers and {len(report.resets)} line resets at {rate / 1e3:.0f} kHz"
 
 
 # USB 1.1 table 9-8, and the boot keyboard of appendix E in the HID class definition 1.11
@@ -1051,116 +1065,174 @@ async def test_usb_host(dut):
     report_ok(report)
 
 
-async def listen(dut, trace, start=0.0, ready=lambda: 1):
-    """Play the levels of `trace` on the pins from `start` on, with the recovered clock as clk. The levels change when they change on
-    the bus, whatever the clock does. `ready` gives out_ready for each clock.
-    Returns ([(clock number, byte)] of each clock with out_valid, [uo_out[0] just before each clock], times of the clocks)."""
-    clocks = usb_traffic.recovered_clock(trace, start)
+FREE_NS = 97.3      # the clk of a USB receiver on the chip: about 10 MHz, and in no step with the bus
+
+
+async def listen(dut, trace, start=0.0, ready=lambda now: 1):
+    """Play the levels of `trace` on the pins from `start` on. The levels change when they change on the bus, whatever the clock does.
+    In the ordinary simulator clk is the recovered clock. On the chip (LINK) the sheet recovers its clock by itself, and clk only moves the
+    bytes of the link: there it is a free clock. `ready` gives out_ready for each clock from the time in ns.
+    Returns ([(clock number, byte)], times of the clocks). The bytes are those of each clock with out_valid, on the chip those that the
+    host took. A receiver only listens, so all its other outputs are 0 at each clock."""
+    if LINK:
+        clocks, high = [start + (n + 0.4) * FREE_NS for n in range(int((trace.end - start) / FREE_NS))], FREE_NS / 2
+    else:
+        clocks, high = usb_traffic.recovered_clock(trace, start), usb.BIT / 4
     place = {name: Bench._place(where)[1] for name, where in CORE["pins"].items()}
     level = {name: trace.wave(name).at(start) for name in place}
-    events = [(t, 0, 1) for t in clocks] + [(t + usb.BIT / 4, 1, 0) for t in clocks]
-    events += [(c.time, 2, c) for c in trace.changes if c.time > start]
-    events.sort(key=lambda e: e[:2])
-    got, busy, count, now, ends = [], [], -2, 0, round((trace.end - start) * 1000)     # ps
+    events = heapq.merge(((t, 0, 1) for t in clocks), ((t + high, 1, 0) for t in clocks),
+                         ((c.time, 2, c) for c in trace.changes if c.time > start), [(trace.end, 3, None)], key=lambda e: e[:2])
+    got, count, now = [], 0, 0          # now in ps from `start`
 
     def pins():
         dut.ui_in.value = sum(level[name] << bit for name, bit in place.items())
 
     dut.clk.value = dut.in_valid.value = dut.in_data.value = 0
     dut.uio_in.value = 0xFF
-    dut.rst.value = 1                       # for two clocks before the first one, as in section 5 of SPEC.md
-    dut.out_ready.value = ready()
+    # Reset takes two clocks, as in section 5 of SPEC.md. On the chip these are clocks of the sheet, so there it lasts 5 us.
+    dut.rst.value = 1
+    accept = ready(start)
+    dut.out_ready.value = accept
     pins()
-    for value in (0, 1, 0, 1, 0):
+    for value in (0, 1) * (25 if LINK else 2) + (0,):
         dut.clk.value = value
         await Timer(100, "ns")
     dut.rst.value = 0
     await Timer(1, "ns")
-    count = 0
-    for when, what, value in [*events, (trace.end, 3, None)]:
+    for when, what, value in events:
         due = round((when - start) * 1000)
         if due > now:
             await Timer(due - now, "ps")
             now = due
         if what == 0:
-            valid, active = str(dut.out_valid.value), str(dut.uo_out.value[0])
-            assert valid in "01" and active in "01", f"no known value at clock {count}: out_valid {valid}, uo_out[0] {active}"
-            busy.append(int(active))
-            if valid == "1":
+            valid, pins_out, enables = str(dut.out_valid.value), str(dut.uo_out.value), str(dut.uio_oe.value)
+            assert valid in "01", f"no known value at clock {count}: out_valid {valid}"
+            assert set(pins_out + enables) == {"0"}, f"a receiver drives a pin at {when:.0f} ns: uo_out {pins_out}, uio_oe {enables}"
+            if valid == "1" and (accept or not LINK):
                 got.append((count, int(dut.out_data.value)))
             dut.clk.value = 1
             await Timer(1, "ps")
             now += 1
             count += 1
-            dut.out_ready.value = ready()
+            accept = ready(when)
+            dut.out_ready.value = accept
         elif what == 1:
             dut.clk.value = 0
         elif what == 2:
             level[value.signal] = value.value
             pins()
-    assert now <= ends + 1
-    return got, busy, clocks
+    return got, clocks
 
 
-def judge_packets(name, bus, got, busy, clocks):
-    """Compare what the shell gave with what was on the bus. A failure names the packet, its time and its levels."""
+def words(bits):
+    return "broken" if bits is None else "".join(map(str, bits)) or "none"
+
+
+def judge_packets(name, bus, got, clocks):
+    """Compare what the shell gave with what was on the bus. A failure names the packet, its time and its levels. On the chip only the order
+    and the content count."""
     found, rest = usb_traffic.unpack(got)
+    host = UsbPackets()
+    packets = [packet for packet in map(host.take, (byte for _, byte in got)) if packet]
     for n, sent in enumerate(bus.sent):
         def fail(text):
             return f"{name}: packet {n}, {sent.what}, {text}. Levels: {bus.show(sent)}"
 
         assert n < len(found), fail("nothing came out")
-        clock, bits, free, ok = found[n]
+        clock, bits = found[n]
         at = clocks[clock]
         after = bus.sent[n + 1].start if n + 1 < len(bus.sent) else bus.trace.end
-        assert at > sent.se0, fail(f"an end came at {at:.0f} ns, too early")
-        assert at < after + 8 * usb.BIT, fail(f"its end came only at {at:.0f} ns")
-        assert ok == sent.ok, fail(f"ok is {int(ok)}, need {int(sent.ok)}, bits {''.join(map(str, bits))}")
-        if sent.bits is not None:
-            assert bits == sent.bits, fail(f"bits {''.join(map(str, bits))}, need {''.join(map(str, sent.bits))}")
-            assert sent.extra or not any(free), fail(f"unused places are {free}")
+        assert at > (sent.pid if bits is None else sent.se0), fail(f"an end came at {at:.0f} ns, too early")
+        assert LINK or at < after + 8 * usb.BIT, fail(f"its end came only at {at:.0f} ns")
+        assert bits in sent.fine if LINK else bits == sent.bits, fail(f"bits {words(bits)}, need {words(sent.bits)}")
+        packet = packets[n]
+        assert packet.good == sent.ok, fail(f"for the host it is {packet}")
+        assert not sent.ok or packet[:4] == usb_traffic.fields(sent.bits)[:4], fail(f"for the host it is {packet}")
     assert len(found) == len(bus.sent), f"{name}: {len(found) - len(bus.sent)} packets that nobody sent, the first ends at {clocks[found[len(bus.sent)][0]]:.0f} ns"
     assert not rest, f"{name}: {rest} bytes without an end"
-    # uo_out[0]: 1 from two bits behind SYNC to SE0, 0 from one bit behind SE0 to the next packet. In between it may take its time.
-    spans = iter([(s.pid + 2 * usb.BIT, s.se0, s.end + usb.BIT, s) for s in bus.sent])
-    span, idle = next(spans), 0.0
-    for at, active in zip(clocks, busy):
-        while span and at > span[2]:
-            idle, span = span[2], next(spans, None)
-        if span and span[0] < at <= span[1]:
-            assert active, f"{name}: uo_out[0] is 0 at {at:.0f} ns, in {span[3].what}"
-        if at > idle and (not span or at < span[3].start):
-            assert not active, f"{name}: uo_out[0] is 1 at {at:.0f} ns, between packets"
+
+
+def at_times(times):
+    """A host that is ready for one clock at each of these times."""
+    left = iter(sorted(times))
+    due = [next(left)]
+
+    def ready(now):
+        if now < due[0]:
+            return 0
+        due[0] = next(left, float("inf"))
+        return 1
+    return ready
+
+
+async def host_deadline(dut):
+    """On the chip: how late may a host take its bytes? Returns (us that a byte may wait, us between two bytes of a host that takes one
+    byte at a time from a long transfer)."""
+    bus = usb_traffic.fast_bytes()
+    got, clocks = await listen(dut, bus.trace)
+    judge_packets("five bytes in a short time", bus, got, clocks)
+    came, data = [clocks[n] for n, _ in got], [byte for _, byte in got]
+    wait = min(later - time for time, later in zip(came, came[LINK:]))          # then the link is full and one more byte comes
+    for late, good in ((wait - 300, True), (wait + 300, False)):
+        slow, _ = await listen(dut, bus.trace, ready=at_times(time + late for time in came))
+        assert ([byte for _, byte in slow] == data) == good, \
+            f"a host that takes each byte {late / 1000:.2f} us after it came {'loses some' if good else 'loses none, so the link is longer than it should be'}"
+
+    bus = usb_traffic.long_transfer()
+    got, clocks = await listen(dut, bus.trace)
+    judge_packets("long transfer", bus, got, clocks)
+    fine, lost = 2.0, 20.0
+    while lost - fine > 0.1:
+        every = (fine + lost) / 2
+        slow, _ = await listen(dut, bus.trace, ready=at_times(n * every * 1000 for n in range(int(bus.trace.end / every / 1000))))
+        whole = [byte for _, byte in slow] == [byte for _, byte in got]
+        fine, lost = (every, lost) if whole else (fine, every)
+    return wait / 1000, fine
+
+
+def fourth_after(got):
+    """The fewest clocks between a byte and the fourth one after it. A link of four bytes gives the host that time."""
+    return min((later - clock for (clock, _), (later, _) in zip(got, got[4:])), default=1000)
 
 
 async def test_usb_receiver(dut):
     """The interface is that of own/usb_receiver.v, the rules are those of USB 2.0. usb_traffic.py makes the signals and names the
-    clauses."""
+    clauses, usb_packets.py is the host."""
     count, clocks_run, shortest, chance = 0, 0, 1000, random.Random(1)
     for name, make in {**usb_traffic.GOOD, **usb_traffic.BAD}.items():
         bus = make()
         bus.hold("J", 20 * usb.BIT)
-        got, busy, clocks = await listen(dut, bus.trace)
-        dut._log.info(f"result: {name}, {len(bus.sent)} packets, {len(got)} bytes, {len(clocks)} clocks")
-        judge_packets(name, bus, got, busy, clocks)
-        if name in usb_traffic.GOOD:            # the core never waits: one clock with out_valid for each byte, whatever out_ready is
-            for text, ready in (("at 0", lambda: 0), ("at random", lambda: chance.randrange(2))):
-                offered, _, _ = await listen(dut, bus.trace, ready=ready)
+        got, clocks = await listen(dut, bus.trace)
+        dut._log.info(f"result: {name}, {len(bus.sent)} packets, {len(got)} bytes, {len(clocks)} clocks, {fourth_after(got)} between a byte and the fourth one after it")
+        judge_packets(name, bus, got, clocks)
+        if name in usb_traffic.GOOD and not LINK:       # the core never waits: one clock with out_valid for each byte, whatever out_ready is
+            for text, ready in (("at 0", lambda now: 0), ("at random", lambda now: chance.randrange(2))):
+                offered, _ = await listen(dut, bus.trace, ready=ready)
                 n = next((n for n, (a, b) in enumerate(zip(got, offered)) if a != b), min(len(got), len(offered)))
                 assert offered == got, f"{name}: with out_ready {text} the bytes from number {n} on, as (clock, byte), are not the same: " \
                     f"it gave {offered[n:n + 4]}, need {got[n:n + 4]}"
-        shortest = min([shortest, *(later - clock for (clock, _), (later, _) in zip(got, got[4:]))])
+        shortest = min(shortest, fourth_after(got))
         count, clocks_run = count + len(bus.sent), clocks_run + len(clocks)
+        if LINK:
+            dut._log.info(f"progress: {name} is right")
 
     bus = usb_traffic.two_packets()
     bus.hold("J", 20 * usb.BIT)
     first, second = bus.sent
     for n in range(int((first.end - first.start) / usb.BIT)):       # switched on in each bit of a packet: the next one is right
-        got, _, _ = await listen(dut, bus.trace, first.start + (n + 0.3) * usb.BIT)
+        got, _ = await listen(dut, bus.trace, first.start + (n + 0.3) * usb.BIT)
         found, rest = usb_traffic.unpack(got)
-        assert found and found[-1][1:] == (second.bits, [0, 0, 0], True) and not rest, \
-            f"switched on {n} bits behind the start of a packet: the next one gave {found[-1:]}"
-    dut._log.info(f"measured {count} packets right in {clocks_run} clocks, a byte and the fourth one after it are {shortest} clocks apart or more")
+        assert found and found[-1][1] == second.bits and not rest, \
+            f"switched on {n} bits behind the start of a packet: the next one gave {words(found[-1][1]) if found else 'nothing'}"
+    if LINK:
+        wait, every = await host_deadline(dut)
+        dut._log.info(f"measured {count} packets right, a byte may wait {wait:.1f} us for the host, one byte every {every:.1f} us is enough")
+        return
+    bus = usb_traffic.fast_bytes()
+    got, clocks = await listen(dut, bus.trace)
+    judge_packets("five bytes in a short time", bus, got, clocks)
+    dut._log.info(f"measured {count} packets right in {clocks_run} clocks, a byte and the fourth one after it are {shortest} clocks apart or more, "
+                  f"{fourth_after(got)} in the trace for the deadline of the host")
 
 
 TESTS = {

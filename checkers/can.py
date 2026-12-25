@@ -284,8 +284,9 @@ def _frame(out, reader, sent, passive):
         out.errors.append((time, error.rule))
         if known:
             out.frames.append(Frame(end=reader.start, good=False, acked=error.rule not in ("can.ack", "can.crc_delimiter"), **known))
-        # Only the sender can tell that the acknowledge is missing.
-        node.judge(crc_good, len(reader.bits), sender_only=error.rule == "can.ack")
+        # Only the sender can tell that the acknowledge is missing, and only for the sender a dominant last bit is an error. 7.1
+        last_bit = error.rule == "can.end" and not known
+        node.judge(crc_good, len(reader.bits), sender_only=error.rule == "can.ack" or last_bit)
         reader.late = True
         return _after_error(out, reader, len(reader.bits), error.rule == "can.stuff" and level == 0, passive)
 
