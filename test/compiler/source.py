@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'programs')]
 from build import cores, sources                                                      # noqa: E402  programs/build.py
 from origami.aig import tool                                                          # noqa: E402
-from origami.front import YOSYS, Design, yosys_json                                   # noqa: E402
+from origami.front import YOSYS, Design, tables, yosys_json                              # noqa: E402
 
 BUILD = os.path.join(ROOT, 'build', 'source')
 INPUTS = {'uio_in': 8, 'ui_in': 5, 'in_data': 8, 'in_valid': 1, 'out_ready': 1}
@@ -102,7 +102,7 @@ def check(name, core, clocks):
         with open(tb, 'w') as f: f.write(bench(top, core['parameters'], clocks, seed))
         dirs = sorted({os.path.dirname(f) for f in files})
         subprocess.run(['iverilog', '-g2012', '-o', f'{folder}/sim', '-s', 'bench', *[f'-I{x}' for x in dirs], tb, f'{folder}/gate.v', *files], check=True, capture_output=True, text=True)
-        out = subprocess.run(['vvp', '-n', f'{folder}/sim'], check=True, capture_output=True, text=True).stdout
+        out = subprocess.run(['vvp', '-n', f'{folder}/sim'], cwd=tables(files)[1], check=True, capture_output=True, text=True).stdout
         m = re.search(r'result bad (\d+) compared (\d+) unknown (\d+)', out)
         total = [a + int(b) for a, b in zip(total, m.groups())]
         if int(m[1]) and not first: first = '; ' + '; '.join(re.findall(r'^clock .*', out, re.M))
