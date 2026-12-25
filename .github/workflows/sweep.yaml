@@ -1,34 +1,30 @@
 name: sweep
-# Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
-on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
 env:
   OSS_CAD: '2026-12-24'
 jobs:
-  list:
+  kept_on_chip:
     runs-on: ubuntu-26.04
-    outputs: { cores: '${{ steps.list.outputs.cores }}' }
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env: { CORES: '${{ inputs.cores }}' }
-        run: |
-          python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
-  sweep:
-    needs: list
-    runs-on: ubuntu-26.04
-    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+        cores:                          # kept files of open cores that no other job compiles
+          - uart_rx_ben_marshall uart_tx_ben_marshall simpleuart_picorv32
+          - spi_master_cs_nandland spireg_opensatellite i2c_master_alexforencich
+          - mdio_master_alexforencich tm1637_alangarf
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: pip install -r test/requirements.txt
+      - run: python cores/fetch.py ${{ matrix.cores }}
+      - name: The kept program files on the chip's RTL, against the protocol checkers
+        run: PROGRAMS=$PWD/programs python test/pool/run.py ${{ matrix.cores }}
+
+  published:
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -36,20 +32,9 @@ jobs:
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
-      - name: The best program on the chip's RTL, with the bench of the core
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          if [ -f programs/build/$NAME.json ]; then
-            $(cat python_path) -m pip install -q -r test/requirements.txt
-            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
-          path: |
-            programs/build/*.json
-            programs/build/chip_*.txt
-            build/proof
+      - run: $(cat python_path) cores/fetch.py
+      - name: Prove the kept program files as they are, without compiling
+        run: $(cat python_path) programs/build.py --published
+      - name: A file with one wrong bit must be rejected
+        run: $(cat python_path) test/compiler/planted_file.py
+
