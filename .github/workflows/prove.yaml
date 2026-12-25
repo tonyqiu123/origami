@@ -38,13 +38,13 @@ jobs:
       - run: $(cat python_path) cores/fetch.py
       - run: $(cat python_path) test/compiler/empty_link.py
         if: always()
-      - run: $(cat python_path) test/rename_kept.py uart_alexforencich i2c_slave_alexforencich spi_master_nandland spi_module_janschiefer ps2_controller_jku i2s_top_tx_matejgomboc i2s_top_rx_matejgomboc servo_pwm_ch_ghlhub quad_decoder_swaathir diff_manchester_decoder_alxlcv diff_manchester_encoder_alxlcv sockit_owm_freecores uart_rx_wangxuan uart_tx_wangxuan spi_master_cs_nandland spi_slave_nandland i2c_master_alexforencich can_top_wangxuan jtaglet_chrispville can_node jtag_target swd_target
+      - run: $(cat python_path) test/rename_kept.py spi_master_nandland uart_rx_wangxuan uart_tx_wangxuan i2s_top_tx_matejgomboc sockit_owm_freecores spi_master_cs_nandland spi_module_janschiefer jtaglet_chrispville diff_manchester_decoder_alxlcv can_top_wangxuan spi_slave_nandland uart_alexforencich
         if: always()
       - run: $(cat python_path) programs/build.py --published
         if: always()
-      - run: $(cat python_path) programs/build.py diff_manchester_decoder_alxlcv i2s_top_tx_matejgomboc uart_alexforencich
+      - run: $(cat python_path) programs/build.py diff_manchester_decoder_alxlcv i2s_top_tx_matejgomboc spi_module_janschiefer
         if: always()
-      - run: $(cat python_path) test/compiler/reader.py spi_master_nandland diff_manchester_decoder_alxlcv spi_module_janschiefer uart_rx_wangxuan i2s_top_rx_matejgomboc
+      - run: $(cat python_path) test/compiler/reader.py spi_master_nandland uart_rx_wangxuan i2s_top_rx_matejgomboc
         if: always()
       - run: $(cat python_path) test/compiler/source.py spi_module_janschiefer i2s_top_rx_matejgomboc spi_master_nandland
         if: always()

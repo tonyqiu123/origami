@@ -212,20 +212,26 @@ class Design:
             nm, i = self.name.get(b, (f'n{b}', 0))
             self.regs.setdefault(nm, []).append((i, b))
         self.regs = {n: [b for _, b in sorted(v)] for n, v in self.regs.items()}
-        # an asynchronous reset hides the register's own name behind a multiplexer: use that name for people, and in the program file
+        # an asynchronous reset hides the register's own name behind a multiplexer: use that name for people
         self.pretty = dict(self.name)
         pub = {b: (nm, i) for nm, n in mod['netnames'].items() if not n.get('hide_name') for i, b in enumerate(n['bits'])}
+        behind = {}
         for c in self.cells.values():
             if c['type'] in ('$mux', '$_MUX_'):
                 con = c['connections']
                 for a, b, y in zip(con['A'], con['B'], con['Y']):
                     for q, k in ((a, b), (b, a)):
-                        if q in self.qset and k in ('0', '1') and self.pretty.get(q, ('$',))[0].startswith('$') and y in pub: self.pretty[q] = pub[y]
+                        if q in self.qset and k in ('0', '1') and self.pretty.get(q, ('$',))[0].startswith('$') and y in pub: self.pretty[q] = pub[y]; behind[q] = y
+        # and in the program file, if one name holds the whole register. The best one is as wide as the register
+        at = {}
+        for nm, v in mod['netnames'].items():
+            if not v.get('hide_name'):
+                for i, b in enumerate(v['bits']): at.setdefault(b, {})[nm] = i
         named = {}
         for n, bits in self.regs.items():
-            seen = [self.pretty[b] for b in bits if not self.pretty.get(b, ('$',))[0].startswith('$')]
-            ours = seen and len({m for m, _ in seen}) == 1 and all(a[1] < b[1] for a, b in zip(seen, seen[1:])) and seen[0][0]
-            named[ours if ours and n.startswith('$') and not n.endswith('.was') and ours not in self.regs and ours not in named else n] = bits
+            places = [at[behind[b]] for b in bits if b in behind] if n.startswith('$') else []
+            good = [m for m in (set.intersection(*map(set, places)) if places else ()) if all(a[m] < b[m] for a, b in zip(places, places[1:])) and m not in self.regs and m not in named]
+            named[min(good, key=lambda m: (len(mod['netnames'][m]['bits']) != len(bits), m.count('.'), len(m), m)) if good else n] = bits
         self.regs = named
 
     def d_of(self):
