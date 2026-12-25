@@ -88,8 +88,7 @@ endmodule
 def check(name, core, clocks):
     """(right, one line about it)"""
     top, files = sources(core)
-    settings = json.load(open(os.path.join(ROOT, 'programs', 'settings.json'))).get(name, {})
-    if settings.get('clock_pin'): return None, 'skipped, its clock is a pin'
+    if 'clock_pin' in core: return None, 'skipped, its clock is a pin'
     d = Design(files, top, core['parameters'])
     folder = os.path.join(BUILD, name); os.makedirs(folder, exist_ok=True)
     clock = {b for p, (way, bits) in d.ports.items() if way == 'input' and p not in ('clk', 'rst') for b in bits}

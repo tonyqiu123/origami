@@ -163,6 +163,13 @@ class Design:
             self.script = prep_script(files, top, params, True, clock_pin)
             mod = json.loads(yosys_json(self.script, files))['modules'][top]
         lower_pmux(mod)
+        driven = {b: n for n, p in mod['ports'].items() if p['direction'] == 'input' for b in p['bits']}
+        for n, c in mod['cells'].items():
+            for b in c['connections'].get('Y', c['connections'].get('Q', [])):
+                if b in driven:         # Yosys takes it without a word, and two readers of Verilog make two different circuits of it
+                    name = next((f'{m}[{v["bits"].index(b)}]' for m, v in mod['netnames'].items() if b in v['bits'] and not v.get('hide_name')), b)
+                    raise SourceError(f'{name} has two drivers, {driven[b]} and {n}')
+                driven[b] = n
         self.top = top
         self.ports = {n: (p['direction'], p['bits']) for n, p in mod['ports'].items()}
         self.cells = mod['cells']

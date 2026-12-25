@@ -15,7 +15,7 @@ is only a guess, and the proof shows if it is right. If there are still some lef
 on them.
 
 Slang does not take a non-blocking assignment in an initial block. Such a core is read without its initial blocks, and its starting values are not
-compared. The line about it says so.
+compared. The line about it says so. A core that slang refuses for another reason is left out, and that is an error if we publish its program.
 
 --planted COUNT changes one cell of the second circuit at a time. The proof must reject it, or no difference may show up in 4,096 random states.
 """
@@ -165,18 +165,20 @@ def main():
     settings = json.load(open(os.path.join(ROOT, 'programs', 'settings.json')))
     pool, wrong = cores(), 0
     for n in args or settings:
-        top, files = sources(pool[n]); pin = bool(settings.get(n, {}).get('clock_pin'))
+        top, files = sources(pool[n]); pin = 'clock_pin' in pool[n]
         starts = True
         try:
             a = read(files, top, pool[n]['parameters'], pin, False)
             try: b = read(files, top, pool[n]['parameters'], pin, True)
             except SourceError as e:
-                if 'non-blocking assignments unsupported in design initialization' not in str(e): raise
-                b = read(files, top, pool[n]['parameters'], pin, True, '--ignore-initial '); starts = False
+                starts = 'non-blocking assignments unsupported in design initialization' not in str(e)
+                early = 'used before its declaration' in str(e)
+                if starts and not early: raise
+                b = read(files, top, pool[n]['parameters'], pin, True, '--ignore-initial ' * (not starts) + '--allow-use-before-declare ' * early)
             ok, text, _ = prove(a, b, starts)
-        except SourceError as e: ok, text = False, re.sub(r'\s+', ' ', str(e))[-400:]
-        print(f'{"ok   " if ok else "WRONG"} {n}: {text}', flush=True)
-        wrong += not ok
+        except SourceError as e: ok, text = False if n in settings else None, 'not compared. ' + re.sub(r'\s+', ' ', str(e))[-300:]
+        print(f'{"ok   " if ok else "WRONG" if ok is False else "-    "} {n}: {text}', flush=True)
+        wrong += ok is False
         if ok and count: wrong += bool(planted(n, a, b, count, starts))
     sys.exit(bool(wrong))
 
