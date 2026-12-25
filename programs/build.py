@@ -26,10 +26,11 @@ PERMISSIVE = {'MIT', 'MIT-0', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Ap
 
 
 def cores():
-    """{name of a program: its core, with the parameters, the clock and the number of its variant}, from both lists."""
+    """{name of a program: its core, with the parameters, the clock and the number of its variant}, from the lists: open cores, ours, and those of the hold-out test."""
     out = {}
-    for f in ('pool', 'own'):
-        for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores']:
+    for f in ('pool', 'own', 'holdout'):
+        path = os.path.join(ROOT, 'cores', f + '.json')
+        for c in json.load(open(path))['cores'] if os.path.exists(path) else []:
             for k, params in enumerate(c.get('variants', [{}])):
                 name = '_'.join([c['name'], *(f'{a}{v}' for a, v in params.items())]) if k else c['name']
                 out[name] = {**c, 'parameters': params, 'variant': k, 'virtual_clock_hz': c.get('variant_hz', {k: c.get('virtual_clock_hz')})[k]}
