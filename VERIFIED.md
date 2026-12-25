@@ -125,7 +125,7 @@ Slang does not take the non-blocking assignments in the `initial` block of `sock
 rejected: 298 of 300 were, and the other two made no difference in 4,096 random states.
 
 The simulation was then run over the rest of the pool too ([17](https://github.com/tonyqiu123/origami/actions/runs/51780277001), [5 of them again](https://github.com/tonyqiu123/origami/actions/runs/51781298120), [1 more](https://github.com/tonyqiu123/origami/actions/runs/51781507536)), 5,000 clocks three times each: 0 bits differ in 18 cores, among them the two that slang refuses.
-Icarus Verilog refuses two, the `ben_marshall` UARTs, which use a parameter before its declaration. The first run showed differences in three cores, and the fault was in our bench: it left inputs at 0 from the start, so an
+Icarus Verilog 13 refuses two, the `ben_marshall` UARTs, which use a parameter before its declaration. Version 12 takes them. The first run showed differences in three cores, and the fault was in our bench: it left inputs at 0 from the start, so an
 `always @(*)` that copies them never ran and its output stayed unknown, and it did not start registers without a starting value at 0, as the chip does.
 
 The second reader found one thing. In `opendap_sw_dp_wren6991` an `always` block and the output of a submodule drive the same register, which Verilog does not allow. The two readers made two different circuits of it,
@@ -254,10 +254,10 @@ Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A
 | Core | In an ordinary simulator | Planted faults rejected | Harmless changes accepted | On the chip's RTL |
 |---|---|---|---|---|
 | i2c_controller | passes at both speeds, with SCL held by the target and by another device at every step of a clock | 14 of 14 | 4 of 4 | passes, 400.0 and 100.0 kHz measured, no violation of the I2C specification (UM10204) |
-| spi_target, modes 0 to 3 | passes | 10 of 10 | | passes in all four modes, 138 selects at 1.01 MHz |
-| jtag_target | passes | 8 of 8 | | passes, 402 scans |
+| spi_target, modes 0 to 3 | passes | 12 of 12 | 6 of 6 | passes in all four modes, 138 selects at 1.01 MHz |
+| jtag_target | passes | 9 of 9 | 2 of 2 | passes, 402 scans |
 | swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
-| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 24 of 24 | 3 of 3 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) |
+| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 29 of 29 | 6 of 6 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) |
 | usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
 
 **What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.6 us for the host, and a host that takes a byte every 5.9 us loses nothing. Both are
@@ -268,8 +268,45 @@ the comment at the top of the core alone, passes the same bench.
 **What the host must do for CAN.** At 500 kbit/s the host can read "sent" from bit 166.8 of a frame on at the earliest, and must give the first byte of the next one by about bit 167.6. The other nodes
 on the bus may be 1.8 % slow to 1.8 % fast. The chip arbitrates at every fifth bit of a frame in the bench for the chip, and at every bit in the ordinary simulator.
 
-**What planted faults showed about the benches.** The second agent plants faults in 16 cores: 137 of 137 wrong versions are rejected, each for the reason written beside it, and 45 of 45 right ones pass
-(`python cores/bench/planted.py`, ordinary simulator). It was not like that at first. These got through or were rejected for a wrong reason, and the benches were corrected:
+### Can the benches fail?
+
+A bench that accepts everything proves nothing. So each of the 39 cores with a bench, 33 open ones and our six, has a list of planted faults: wrong versions that its bench must reject, for the reason written beside each.
+`python cores/bench/planted.py NAME`, in Icarus Verilog 12. This is about the benches in an ordinary simulator, not about the chip.
+
+For 22 open cores the second agent wrote the lists from the protocols and ran them before any bench was repaired ([first run](https://github.com/tonyqiu123/origami/actions/runs/51794512088)). 28 of 284 faults got through. The benches were then repaired
+([all lists](https://github.com/tonyqiu123/origami/actions/runs/51796452497), [four of them again](https://github.com/tonyqiu123/origami/actions/runs/51801751882)):
+
+| Benches for | Cores | First run: got through | Repaired: got through |
+|---|---|---|---|
+| UART | 9 | 13 of 144 | 0 of 144 |
+| SPI controllers | 3 | 6 of 50 | 0 of 50 |
+| SPI targets | 2 | 1 of 23 | 0 of 23 |
+| I2C target | 1 | 2 of 11 | 0 of 11 |
+| SWD gateway | 1 | 3 of 8 | 0 of 8 |
+| CAN controller | 1 | 1 of 8 | 0 of 10 |
+| 1-Wire controller | 1 | 1 of 9 | 0 of 11 |
+| I2S receiver | 1 | 1 of 9 | 0 of 9 |
+| PS/2, WS2812, USB host | 3 | 0 of 22 | 0 of 22 |
+| **These 22** | 22 | **28 of 284** | **0 of 288** |
+| The other 17, with lists from earlier rounds | 17 | | 0 of 145 |
+
+Controls are counted apart. 103 right versions must pass, and all do. Three open cores fail their bench unchanged (`spi_slave_nandland`, `uart8_hell03end`, `usb_hid_host_min_nand2mario`), and the lists expect exactly that.
+
+What the 28 had in common:
+
+- 13, UART: the sender in the bench had the exact rate. Now it is also 2.5 % slow and 2.3 % fast (ITU-T V.14).
+- 6, SPI controllers: the bench looked only at what they sent. Now the other side answers in every byte.
+- 4, order of bits: the bytes in the bench, such as 0x5A and 0x3C, are the same backwards.
+- 5, scenes that were missing: a wrong parity on SWD in both directions, a repeated START on I2C, left and right on I2S, a 1-Wire reset with no device.
+
+What to keep in mind:
+
+- The first run had 287 planted cases. Three that passed were not faults, so they are left out: two never changed a bit, and one was allowed by the data sheet.
+- 28 is a lower bound. Two faults in `spi_slave_nandland` were rejected only because that core fails anyway. By reading, the first bench could not have seen them.
+- 10 more were rejected for another reason than the one written. In 7 only the text was wrong.
+- One agent wrote both the benches and the faults. A mistake that it did not think of is not in the lists.
+
+Earlier rounds, for the other 17 cores, had found these. They got through or were rejected for a wrong reason, and the benches were corrected:
 
 - An SWD target that drives the wire into the turnaround got through.
 - An SWD target that answers a request with a wrong parity was rejected, but only because the planted fault broke the line reset. Since then each fault has its reason beside it.

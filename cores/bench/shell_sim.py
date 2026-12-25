@@ -1318,7 +1318,7 @@ TESTS = {
     "uart_rx_wangxuan": lambda dut: test_uart(dut, 9600),
     "uart_tx_wangxuan": lambda dut: test_uart(dut, 9600),
     "uart8_hell03end": lambda dut: test_uart(dut, 1200),
-    # The select of this shell rises with the last clock edge, see the notes in pool.json.
+    # The select of this shell rises with the last clock edge, see its notes and details in pool.json.
     "spi_master_nandland": lambda dut: test_spi_controller(dut, 500e3, **{**FLASH, "trail_ns": 0}),
     "spi_master_cs_nandland": lambda dut: test_spi_controller(dut, 500e3, **FLASH),
     "spi_module_janschiefer": lambda dut: test_spi_controller(dut, 500e3, **FLASH),

@@ -748,7 +748,7 @@ FAULTS |= {
     "uart_tx_ben_marshall": uart(1_000_000, 9_600, True, False),
     "uart_rx_wangxuan": uart(1_000_000, 9_600, False, True),
     "uart_tx_wangxuan": uart(1_000_000, 9_600, True, False),
-    # Its receiver looks at the end of a bit and takes 0x4F for 0xA7, see its notes in pool.json.
+    # Its receiver looks at the end of a bit and takes 0x4F for 0xA7, see its details in pool.json.
     "uart8_hell03end": uart(1_111_111, 1_200, True, True, broken=r"got \[167, 0, 255, 85, 170, 129"),
     "spi_master_nandland": spi_controller(late_select=True),
     "spi_master_cs_nandland": spi_controller(),
