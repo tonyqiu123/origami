@@ -114,10 +114,14 @@ same: every register has the same next value and every output is the same, for e
 | Cores | Proved the same | Not compared |
 |---|---|---|
 | the 20 programs that we keep or count | 20 of 20 ([18](https://github.com/tonyqiu123/origami/actions/runs/51777251749), [2](https://github.com/tonyqiu123/origami/actions/runs/51777798781)) | |
-| the other cores of the pool | 22 of 26 ([20](https://github.com/tonyqiu123/origami/actions/runs/51777798781), [2](https://github.com/tonyqiu123/origami/actions/runs/51779994125)) | slang refuses `uart8_hell03end` (blocking and non-blocking assignments to one register) and `ws2812_sequence_splinedrive` (a `real` constant). Our compiler refuses `opendap_sw_dp_wren6991` and `swdcap_disdi` |
+| the other cores of the pool | 22 of 26 ([20](https://github.com/tonyqiu123/origami/actions/runs/51777798781), [2](https://github.com/tonyqiu123/origami/actions/runs/51779994125)) | slang refuses `uart8_hell03end` (blocking and non-blocking assignments to one register) and `ws2812_sequence_splinedrive` (a `real` constant). Our compiler refused `opendap_sw_dp_wren6991`, see below, and `swdcap_disdi`, whose source keeps four modules apart. It reads that one now, but it has 540 bits of state |
 
 Slang does not take the non-blocking assignments in the `initial` block of `sockit_owm_freecores`, so the starting values of that one are not compared. A changed cell in the second circuit must be
 rejected: 298 of 300 were, and the other two made no difference in 4,096 random states.
+
+The simulation was then run over the rest of the pool too ([17](https://github.com/tonyqiu123/origami/actions/runs/51780277001), [5 of them again](https://github.com/tonyqiu123/origami/actions/runs/51781298120), [1 more](https://github.com/tonyqiu123/origami/actions/runs/51781507536)), 5,000 clocks three times each: 0 bits differ in 18 cores, among them the two that slang refuses.
+Icarus Verilog refuses two, the `ben_marshall` UARTs, which use a parameter before its declaration. The first run showed differences in three cores, and the fault was in our bench: it left inputs at 0 from the start, so an
+`always @(*)` that copies them never ran and its output stayed unknown, and it did not start registers without a starting value at 0, as the chip does.
 
 It found one thing. In `opendap_sw_dp_wren6991` an `always` block and the output of a submodule drive the same register, which Verilog does not allow. The two readers made two different circuits of it,
 and neither said a word. Our compiler took the first one. Now it refuses a register with two drivers.
