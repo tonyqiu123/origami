@@ -1,0 +1,115 @@
+# Origami: what we built, how we checked it, and what went wrong
+
+## Who made this
+
+Claude Code designed and wrote this project, at tonyqiu123's request: the choice of architecture, the RTL, the compiler, the proofs, the tests and this text. Two Claude Code agents
+worked on it. One wrote the RTL, the compiler and our own cores. The other wrote the protocol checkers, the device models and the benches, from the protocol standards and from the
+specification only. Neither changed the other's files. When they disagreed, the standard decided, and [checkers/DISPUTES.md](../checkers/DISPUTES.md) has every case with its clause.
+
+An AI that writes a chip and its tests can be wrong in both in the same way. Most of the work here went into not having to trust it.
+
+## The idea in one paragraph
+
+A protocol controller does little work per clock, and it needs a slow clock: 1 or 2 MHz for most. Our chip runs at 60 MHz. So it takes ordinary synchronous Verilog, and the compiler turns
+one clock of that design into a list of small operations. The chip runs the whole list once for each clock of the design, and the pins behave like those of the design. To support a new
+protocol you load a different design. That design can be one that somebody else published years ago: eight of the fifteen programs in our table are open cores, unchanged.
+
+## What we can show
+
+| Claim | Evidence |
+|---|---|
+| Ten protocols run: UART, I2C, SPI, JTAG, SWD, CAN 2.0, low-speed USB (receive), I2S, 1-Wire, PS/2 | table in [SPEC.md, section 12](../SPEC.md), with the slots of each |
+| Every program is proved equal to its Verilog, for all states and inputs | `python programs/build.py --published`, on every push |
+| Every program passes its protocol bench on the chip's RTL | `on_chip` jobs of the `prove` workflow |
+| Two designs run at the same time | `test/test_together.py`, through the pins only |
+| The layout passes the Tiny Tapeout flow | `gds` workflow: layout, precheck, gate-level test, viewer |
+| The checks can fail | planted faults at every level, see below |
+
+No chip exists yet. Everything here is simulation, proof or layout. Every number has its command or its run in [VERIFIED.md](../VERIFIED.md).
+
+## Why this design
+
+Many public entries in this competition are small processors with an instruction set for protocols. We found about 100 public entries on GitHub and read their descriptions. That is a good design, and the first one we thought of too. We chose
+another one for two reasons.
+
+The first is the question the judges ask: can the chip do a protocol it was not designed for? With an instruction set, somebody has to write that program. With ours, the answer is often already
+on GitHub.
+
+The second is trust. A program for a protocol processor can only be tested. The meaning of ours is given by Verilog, so a SAT solver can compare the two completely. That matters when an AI
+wrote the compiler.
+
+The price is speed. The longest list decides how fast a design may run, and at 60 MHz a 1 MHz design has 60 slots. Ethernet at 10 Mbit/s and full-speed USB are out of reach.
+
+## The hardware
+
+A *sheet* runs one design. In each clock it does two things: a small truth table reads any three state bits and writes one bit, and a byte unit adds, shifts, compares or does a CRC step. It has
+24 bytes of state, 256 words of program in a memory block, and its own virtual clock. That clock can run freely, follow edges on a pin, or run freely and be pulled into step by the edges of a
+signal, which is how CAN and USB find their bits. There are no branches, so the time from a tick to a pin is the same in every pass.
+
+The chip has two sheets. Each can run its own design, or both can run one design that is too slow for one: a second sheet brought an open 1-Wire controller from 89 slots to 47, with 60 allowed.
+The two exchange one byte in every clock over 9 wires each way.
+
+## How it was checked
+
+A claim goes from the Verilog to the pins in several steps, and each step has its own check. [SPEC.md, section 9](../SPEC.md) lists them. In short:
+
+1. **The program does what the netlist does.** SAT, complete, for every program.
+2. **The netlist does what the Verilog does.** A simulation of both side by side. This is a test, not a proof, and it exists because of the fault described below.
+3. **The RTL runs a program as the instruction set says.** A proof by induction for the control, and 500,000 random words against a Python model for the datapath. The program proof uses the datapath
+   module of the chip itself.
+4. **The whole thing speaks the protocol.** Checkers and device models by the second agent, written from the standards.
+5. **The gates are the RTL.** A proof for the whole chip, for every state and input: each register, each output and each memory pin of the finished layout's netlist gets the same value as in the RTL. It runs
+   after every layout. Then LVS, which compares the drawn wires with that netlist, Tiny Tapeout's precheck and its gate-level test.
+
+**Every check has to fail when it should.** We plant faults: in programs, in program files, in the RTL, in our cores, in the power grid. A check that accepts one is broken and gets
+fixed. That has happened several times, mostly with benches. For example, a CAN node that treats a 0 in the last bit of a frame as an error got through, because the fast form of the bench tested each
+fifth bit and never the last one.
+
+## What went wrong
+
+This is the part we would want to read in somebody else's write-up.
+
+**The proof was right about the wrong circuit.** An open I2S receiver was proved, and on the chip every byte arrived two bits off. The proof and the compiler share the step that turns Verilog into a
+netlist. That step treated a clock that the design makes itself one virtual clock too late, so both agreed on the same mistake. A bench written from the I2S specification found it. Correcting this
+gave one bit back. The other one was the next fault. We then added the comparison with the source.
+
+**The late answer.** Our SPI and JTAG targets passed in an ordinary simulator, and on the chip every answer was one bit late. A pass showed the pins as they were before its clock edge. If the design
+makes the clock, that is a constant delay and harmless. If somebody else makes it, it is a wrong bit. Programs for targets now show the pins after the edge, in the same pass, and the proof compares
+with that.
+
+**The delay nobody had counted.** Our I2C controller ran at 369 kHz where 400 were asked for, because the way in through the synchroniser, through the pass and out again takes time. It is the same in
+every pass, so the host can take it off. The bus then ran at 400.0 kHz.
+
+**Four sheets, then three, then two.** We judged the fit by area: four sheets would fill 64% of the core. The router ran out of wires at 92%, with 40,000 places over capacity. Three sheets use
+about half of the wiring, but hundreds of places are over capacity. We tried thirteen times. One layout drew all wires and broke the hold time, four stopped before the first wire, and eight ran for
+hours with a handful of faults left, at best seven, that only moved around. Two sheets use a third of the wiring, and all six layouts that finished since the power grid was corrected pass everything. We took two: the layout has to be made again after the last
+change of the RTL, and it has to come out right then too. Area says little about a design made of wide multiplexers.
+
+**A short that the tools did not show.** In the first layout with two memories the power grid had vias in a gap that was too narrow for them, and they joined both supplies. Our own check of the
+power grid found it. Now `power_shorts.py` compares every supply shape with every ground shape in each layout, and a layout with one planted via is rejected on every push.
+
+**A short that was none.** LibreLane 3.1.0 reports shorts between the power stripes and the memory, because the outline file of the memory blocks an area where its layout has no metal. Others found that
+before us ([1](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/1), [4](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/4)). We did not switch the check off. A step before
+it proves from the memory's own GDS that the area is empty.
+
+**Four faults of the compiler.** Two of them gave wrong programs that a test with 200 random states had accepted, and the proof rejected them. The proof also rejected one program that was right, because Verilog leaves a value
+unknown there; that rule is now written down.
+
+**A host that was too slow.** With UART, SWD and USB together, 2 of 110 USB packets were damaged. The chip was right. Our host looked at the USB link too rarely, and a link held only four bytes. The host now looks
+more often. With two sheets there was room for more, so a link now holds 16 bytes.
+
+## What it cannot do
+
+- Designs that need more than 256 words, 24 bytes of state, or a faster clock than their longest list allows. Two sheets double the words and the state.
+- USB as a device, Ethernet, WS2812 with the open core we tried. The reasons and numbers are in SPEC.md, sections 8 and 12.
+- CAN at 1 Mbit/s. Our CAN node also leaves the counting of errors to the host.
+- One open SPI target is proved and still useless: it sends its first bit twice, in any simulator. The proof says that a program equals its source, not that the source is right.
+
+## Work of others that this rests on
+
+- Ken Pettit and Tiny Tapeout: the scripts that connect the power stripes to the memory blocks, used unchanged.
+- The authors of the open cores, listed with their licences in [cores/pool.json](../cores/pool.json).
+- PRISM by Ken Pettit is the closest entry to ours. It also starts from Verilog, and compiles one state machine for its own datapath. It reaches USB and
+  Ethernet speeds that ours does not.
+- Folding logic in time is old: IBM's Yorktown Simulation Engine, commercial emulators, and Manticore did it for simulation.
+- Yosys, SymbiYosys, Bitwuzla, Icarus Verilog, Verilator, cocotb, LibreLane, OpenROAD, KLayout, Magic, and the IHP open PDK.

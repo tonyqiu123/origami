@@ -8,9 +8,8 @@ name. The wire with that name may be a register, or a register and an inverter, 
 of the RTL is a function of the state of the netlist. Then we prove, for every state and every input at once:
 
     - each register of the RTL gets the same next value on both sides, the same reset signal and the same value in reset,
-    - each output pin and each pin of a memory has the same value on both sides.
-
-Where Verilog calls a value of the RTL undefined, any value of the netlist is right: a program that reads a state byte above 23, which does not exist.
+    - each output pin and each pin of a memory has the same value on both sides,
+    - none of these values is ever undefined (x) in the RTL. Yosys puts an x where a shift moves in bits from outside a vector.
 
 From reset on, both sides are then the same for ever (induction over the clocks). Registers of the RTL that have no wire in the netlist must be
 ones that nothing depends on: they are free on the RTL side, and the proof fails if one of them matters.
@@ -19,7 +18,7 @@ The functions of the cells come from the library file. That each cell does what 
 
 --planted COUNT changes one gate of the netlist at a time. The proof must reject the change, or else no difference may show up in 2,000 random states
 either: some gates do not matter, for example those of a hold on a value that cannot change. It also gives a register another reset value, another
-clock edge and no reset, and those must all be rejected.
+clock edge and no reset, and makes one value of the RTL undefined. Those must all be rejected.
 """
 import json
 import os
@@ -257,13 +256,16 @@ def compare(rtl, net, folder):
     left, right, what, loose = [], [], [], 0
 
     def both(name, bit, b):
-        """An undefined value of the RTL may be any value in the netlist."""
         nonlocal loose
         a = value(rtl, aig, known_rtl, bit, x)
         what.append(name)
-        loose += x.get(bit, 0) != 0
-        left.append(aig.gate("$_MUX_", [a, b, x.get(bit, 0)]))
+        left.append(a)
         right.append(b)
+        if x.get(bit, 0):
+            loose += 1
+            what.append(name + " is undefined")
+            left.append(x[bit])
+            right.append(0)
     for q, (b, inverted) in where.items():
         d, r, positive, v, c = rtl.registers[q]
         name = rtl.names[q][0]
@@ -293,8 +295,8 @@ def prove(rtl, net, folder):
     aig, left, right, what, lost, paired, loose = r
     a, b = os.path.join(folder, "a.aig"), os.path.join(folder, "b.aig")
     open_ = [i for i in range(len(what)) if left[i] != right[i]]
-    text = (f"{paired} registers of the RTL paired with {len(net.registers)} of the netlist, {len(lost)} only in the RTL, {len(what)} values to compare, "
-            f"{len(what) - len(open_)} are the same gates. {loose} can be undefined in the RTL")
+    text = (f"{paired} registers of the RTL paired with {len(net.registers)} of the netlist, {len(lost)} only in the RTL, {len(what) - loose} values to compare. "
+            f"For {loose} of them it is also proved that they are never undefined")
     if not open_:
         return True, text
     aig.write(a, [left[i] for i in open_])
@@ -347,7 +349,13 @@ def planted(rtl, net, folder, count):
         print(f"{name}: " + ("ACCEPTED" if accepted else "rejected"), flush=True)
         good &= not accepted
     net.registers[q] = d, r, positive, v, c
-    return good
+    q = next(q for q in rtl.registers if any(n in net.bit_of for n in rtl.names[q]))
+    d, *rest = rtl.registers[q]
+    rtl.registers[q] = ("x", *rest)
+    accepted = prove(rtl, net, folder)[0]
+    print("an undefined value in the RTL: " + ("ACCEPTED" if accepted else "rejected"))
+    rtl.registers[q] = (d, *rest)
+    return good and not accepted
 
 
 def differs(result):
