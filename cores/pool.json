@@ -753,11 +753,12 @@
    ],
    "top": "ws2812_sequence",
    "parameters": {
-    "SYSTEM_CLOCK_FREQ": 6666667
+    "SYSTEM_CLOCK_FREQ": 6000000,
+    "T0H_TIME": "0.5e-6"
    },
    "shell": "shells/ws2812_sequence_splinedrive.v",
-   "virtual_clock_hz": 6666667,
-   "speed": "740 kbit/s, one LED",
+   "virtual_clock_hz": 6000000,
+   "speed": "750 kbit/s, one LED",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -770,7 +771,7 @@
     ],
     "how": "Not run yet. Compile with rtl/ws2812_sequence.v. It makes a wave file and checks nothing."
    },
-   "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Awkward: only 9 slots a clock. The core fails with a slower clock: if the short pulse is two clocks, as at 5 MHz, the line does not go low after a 1.",
+   "notes": "Its pulse times are worked out with real numbers in constants ($itor, $rtoi). The shell collects 24 bits. Awkward: only 10 slots a clock, and no slower clock is possible. The low time after a 1 needs three clocks or more in this core, or the line does not go low at all, and it is as long as the high time of a 0, which may be 550 ns at most.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 66 flip-flops"
   },
   {
@@ -1120,8 +1121,8 @@
    "top": "tm1637",
    "parameters": {},
    "shell": "shells/tm1637_alangarf.v",
-   "virtual_clock_hz": 2000000,
-   "speed": "about 2.6 kHz clock line, from a fixed wait of 256 clocks",
+   "virtual_clock_hz": 1000000,
+   "speed": "about 1.3 kHz clock line, from a fixed wait of 256 clocks",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -1136,7 +1137,7 @@
     ],
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
-   "notes": "Open drain, two wires.",
+   "notes": "Open drain, two wires. The data sheet has no lower limit for the clock line.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 33 flip-flops"
   },
   {
@@ -1187,7 +1188,7 @@
    "top": "spdif_rx",
    "parameters": {},
    "shell": "shells/spdif_rx_benpayne.v",
-   "virtual_clock_hz": 25000000,
+   "virtual_clock_hz": 20000000,
    "speed": "48,000 samples a second, stereo",
    "clocks": 1,
    "edges": "posedge",
@@ -1203,7 +1204,7 @@
     ],
     "how": "Not run yet. In test: make. Tests the whole design around this module."
    },
-   "notes": "Awkward: needs many samples in a half bit of 163 ns, so only two slots a clock. Not expected to fit.",
+   "notes": "Awkward: by its documentation it needs three clocks for each half bit of 163 ns, so 18.4 MHz or more, which is three slots a clock. At 32,000 samples a second it would be four. Not expected to fit.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 101 flip-flops"
   },
   {
@@ -1559,8 +1560,8 @@
    "top": "mdio_master",
    "parameters": {},
    "shell": "shells/mdio_master_alexforencich.v",
-   "virtual_clock_hz": 12500000,
-   "speed": "MDC at 1.25 MHz",
+   "virtual_clock_hz": 1000000,
+   "speed": "MDC at 250 kHz",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -1572,7 +1573,7 @@
     "files": [],
     "how": "The repository has no test bench for this module."
    },
-   "notes": "The prescaler is an input of the core and is tied to 4. The core takes MDIO four clocks after MDC rises, so the clock must stay below 13.3 MHz: a transceiver may take 300 ns.",
+   "notes": "The prescaler is an input of the core and is tied to 1, the least that works: one bit is four clocks. The standard has no lower limit for MDC. The core takes MDIO four clocks after MDC rises, so the clock must stay below 13.3 MHz: a transceiver may take 300 ns.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 119 flip-flops"
   }
  ]

@@ -1,6 +1,7 @@
 // Shell for the tm1637 core of github.com/alangarf/tm1637-verilog (Apache-2.0), core unchanged. Controller for the two wire bus of the
 // TM1637 display driver, which looks like I2C but sends the low bit first and has no address.
-// The core has a fixed wait of 256 clocks between line changes, meant for 12 MHz. At clk = 2 MHz SCL is about 2.6 kHz.
+// The core has a fixed wait of 256 clocks between line changes, meant for 12 MHz. At clk = 1 MHz SCL is about 1.3 kHz.
+// The data sheet has no lower limit for it.
 // With ui_in[0] at 1 a STOP follows the byte. Bytes come from in_*.
 // Pins: clk line = uio[0], dio = uio[1], both open drain. stop = ui_in[0].
 `default_nettype none

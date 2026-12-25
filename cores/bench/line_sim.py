@@ -196,18 +196,19 @@ async def test_mdio_master(dut, core, link):
             known[phy][register] = value
             writes[phy].append((register, value))
         wires.send((2 if read else 1) << 6 | phy << 1, register << 3, value >> 8, value & 0xFF)
-    await wires.until(lambda: len(wires.got) >= 2 * len(want), "the last read", 80_000.0 * (len(todo) + 2))
-    await wires.wait(50_000)
+    await wires.until(lambda: len(wires.got) >= 2 * len(want), "the last read", 1000 * wires.period / 1000 * (len(todo) + 2))
+    await wires.wait(300 * wires.period / 1000)
     got = [a << 8 | b for a, b in zip(wires.got[::2], wires.got[1::2])]
     # The rules of the wire first: a transceiver that did not understand a frame gives wrong data too, and that does not say why.
     report = mdio.check(wires.trace, drive="mdio driven")
-    alone = next((f.time for f in report.frames if f.phy == 9), 0.0)
-    report.violations = [v for v in report.violations if not (v.rule == "mdio.answer" and alone < v.time < alone + 16 * 1000)]
+    alone, after = next(((f.time, g.time) for f, g in zip(report.frames, report.frames[1:]) if f.phy == 9), (0.0, 0.0))
+    report.violations = [v for v in report.violations if not (v.rule == "mdio.answer" and alone < v.time < after)]
     right(report)
     assert [(int(f.read), f.phy, f.register) for f in report.frames] == [t[:3] for t in todo], f"frames {[f[1:] for f in report.frames]}, need {todo}"
     assert got == want and len(wires.got) == 2 * len(want), f"read {[hex(v) for v in got]}, need {[hex(v) for v in want]}"
     assert (first.writes, second.writes) == (writes[1], writes[30]), f"written {first.writes} and {second.writes}, need {writes}"
-    dut._log.info(f"measured {len(todo)} frames right")
+    rises = [t for t, _ in wires.trace.wave("mdc").edges(value=1)]
+    dut._log.info(f"measured {len(todo)} frames right, MDC at {1e6 / min(b - a for a, b in zip(rises, rises[1:])):.0f} kHz")
 
 
 async def test_tm1637(dut, core, link):

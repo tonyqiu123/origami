@@ -232,16 +232,16 @@ FAULTS = {
     "mdio_master_alexforencich": {
         "none": (0, None, {}),
         "none, with a link": (0, None, {"link": 16}),
-        # The core takes MDIO 320 ns after MDC rises and a transceiver may need 300, so one clock of 80 ns more is too late.
+        # The core takes a bit just before MDC rises for the next one, so one clock more is too late.
         "sees MDIO one clock late": (0, r"read \['0xf0'", {"extra": "reg late = 1; always @(posedge clk) late <= uio_in[0];", "c_uio_in": "{uio_in[7:1], late}"}),
         "drives MDIO while it reads": (0, r"two drivers on mdio", {"uio_oe": "8'h01"}),
         "a preamble of 31 bits": (0, r"mdio\.preamble", {
             "extra": """reg was = 0; reg [5:0] n = 0;
 always @(posedge clk) begin was <= o_uo_out[0]; if (was && !o_uo_out[0]) n <= n + 1; end""", "uo_out": "{o_uo_out[5:1], o_uo_out[0] && n != 0}"}),
         "changes MDIO as MDC rises": (0, r"mdio\.(setup|hold)", {
-            "extra": "reg [9:0] way = 0; always @(posedge clk) way <= {way, o_uio_out[0], o_uio_oe[0]};", "uio_out": "{7'd0, way[9]}", "uio_oe": "{7'd0, way[8]}"}),
-        "MDC is high for one clock": (0, r"mdio\.high", {
-            "extra": "reg was = 0; always @(posedge clk) was <= o_uo_out[0];", "uo_out": "{o_uo_out[5:1], o_uo_out[0] && !was}"}),
+            "extra": "reg [3:0] way = 0; always @(posedge clk) way <= {way, o_uio_out[0], o_uio_oe[0]};", "uio_out": "{7'd0, way[3]}", "uio_oe": "{7'd0, way[2]}"}),
+        "MDC is high for 100 ns": (0, r"mdio\.high", {
+            "extra": "wire was; assign #100 was = o_uo_out[0];", "uo_out": "{o_uo_out[5:1], o_uo_out[0] && !was}"}),
         "loses the last byte behind a link": (0, r"the last read is not done", keeps_back(63)),
     },
     "tm1637_alangarf": {
