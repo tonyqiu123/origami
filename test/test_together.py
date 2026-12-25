@@ -179,7 +179,8 @@ class UsbListener:
         r, heard = usb.check(trace, reset_ns=100e3), UsbPackets()
         packets = [p for p in map(heard.take, got) if p]
         assert [x.status for x in self.model.results] == ['ok', 'ok'], self.model.results
-        assert all(p.good for p in packets), packets
+        bad = [(n, p) for n, p in enumerate(packets) if not p.good]
+        assert not bad, f'{len(bad)} of {len(packets)} packets are damaged, the first ones: {bad[:3]}'
         assert [(p.name, p.address, p.endpoint, p.data) for p in packets] == [(p.name, p.address, p.endpoint, p.data) for p in r.packets]
         assert len(packets) > 60, len(packets)
         return r
@@ -253,6 +254,7 @@ async def together(dut, chosen):
         await serve()
         assert get_sim_time('us') - begin < 8000, (got, [getattr(x.model, 'results', None) for x, _, _ in jobs])
     await serve()
+    for (x, _, _), us in zip(jobs, gap): dut._log.info(f'{x.name}: at most {us:.1f} us between two looks of the host at its link')
     await Timer(200, 'us')
     await serve()                                                                               # and nothing more than expected may come
     wires.trace.end = get_sim_time('ns')
@@ -260,7 +262,6 @@ async def together(dut, chosen):
     assert r[0] >> 4 == 0, 'a pass was still running at a tick'
     assert not wires.fights, wires.fights[:5]
 
-    for (x, _, _), us in zip(jobs, gap): dut._log.info(f'{x.name}: the host read its link at least every {us:.1f} us')
     span = []                                                               # first and last edge on the wires of each protocol, us
     for (x, _, _), g in zip(jobs, got):
         report = x.check(wires.trace, g)
