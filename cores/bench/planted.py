@@ -20,6 +20,7 @@ What the planted faults showed about the benches themselves, all corrected since
   CAN   A node that keeps the rest of a lost frame was rejected by a crash of the host model, not by a check. Now there is a check.
   MDIO  A preamble with 31 ones and a bit that changes as MDC rises were rejected because the transceiver read nonsense, not because of the rule.
         Now the rules of the wire are judged before the data.
+  JTAG  The bench of jtaglet wrote the one byte 0x5A, which is the same backwards, so a core that puts out the highest bit first got through. Now 0x35.
 """
 import os
 import re
@@ -392,6 +393,18 @@ end""", "in_ready": "!full && !ui_in[2]", "c_in_valid": "full", "c_in_data": "he
             "extra": """reg [7:0] held = 0; reg full = 0;
 always @(posedge clk) if (o_out_valid) begin held <= o_out_data; full <= 1; end else if (out_ready) full <= 0;""",
             "out_valid": "full", "out_data": "held"}),
+    },
+    "jtaglet_chrispville": {        # clk is TCK here
+        "none": (0, None, {}),
+        "TDO changes as TCK rises": (0, r"assert|jtag\.", {"extra": "reg late = 0; always @(posedge clk) late <= o_uo_out[0];", "uo_out": "{o_uo_out[5:1], late}"}),
+        "works on the other edge of TCK": (0, r"assert|jtag\.", {"c_clk": "~clk"}),
+        "has another IDCODE": (0, r"assert \d+ == 278990849", {        # the reset lasts 20 clocks, and the scan begins about ten later
+            "extra": "reg [5:0] n = 0; always @(negedge clk) n <= n == 63 ? 63 : n + 1;", "uo_out": "{o_uo_out[5:1], o_uo_out[0] ^ (n == 40)}"}),
+        "sees TMS one clock late": (0, r"assert|jtag\.|is not done", {"extra": "reg was = 1; always @(posedge clk) was <= ui_in[0];", "c_ui_in": "{ui_in[4:1], was}"}),
+        "highest bit of the data first": (0, r"\[172\]", {"out_data": "{" + ", ".join(f"o_out_data[{n}]" for n in range(8)) + "}"}),
+        "loses the byte of the operation register": (0, r"\[\]", {"out_valid": "1'b0"}),
+        "puts the byte out twice": (0, r"\[53, 53\]", {"extra": "reg again = 0; always @(posedge clk) again <= o_out_valid && !again;", "out_valid": "o_out_valid || again"}),
+        "gives an old byte for the data register": (0, r"assert", {"c_in_data": "8'd0"}),
     },
     "jtag_target": {
         "none": (0, None, {}),

@@ -334,7 +334,8 @@ later. Word k of a pass shows its pins 3 + k clocks after the tick. For the I2C 
 
 A program file lists where each register of the Verilog lives, so the host can stop a sheet and print them by name.
 
-One clock, 60 MHz from the board. All state is reset by `rst_n`. A deselected chip loses its program, so loading takes one command list of about 2 KB for each sheet.
+One clock, 60 MHz from the board. All state is reset by `rst_n`, except the program memory. The reset needs no clock: as soon as `rst_n` falls, the `uo` pins are 0, the interrupt too, and no `uio` pin is driven. It ends at the second clock edge after
+`rst_n` rises. A deselected chip loses its program, so loading takes one command list of about 2 KB for each sheet.
 
 ## 6. Area
 

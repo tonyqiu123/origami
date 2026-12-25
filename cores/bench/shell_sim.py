@@ -680,7 +680,7 @@ async def test_jtag(dut, idcode):
     bench.to_send = [0x96]                  # nothing takes it, so it stays on in_data
     host.reset()
     host.dr(0, 32)
-    for code, value in ((0xF, 0xB2), (0x8, 0x3C), (0x9, 0x5A)):
+    for code, value in ((0xF, 0xB2), (0x8, 0x3C), (0x9, 0x35)):         # 0x35 is another byte if it is read backwards
         host.ir(code, 4)
         host.dr(value, 8)
     host.idle(4)
@@ -691,7 +691,7 @@ async def test_jtag(dut, idcode):
     assert host.results[2] == 0xB2 << 1 & 0xFF, "BYPASS is one bit long"
     assert host.results[4] == 0x96
     report_ok(jtag.check(bench.trace, 4, idcode=idcode, idcode_instruction=0xE))
-    assert bench.got == [0x5A], bench.got
+    assert bench.got == [0x35], bench.got
     dut._log.info(f"measured {len(host.results)} scans, TCK at {PIN_HZ / 1000:.0f} kHz")
 
 
