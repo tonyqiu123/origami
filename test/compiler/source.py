@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'programs')]
 from build import cores, sources                                                      # noqa: E402  programs/build.py
 from origami.aig import tool                                                          # noqa: E402
-from origami.front import YOSYS, Design, tables, yosys_json                              # noqa: E402
+from origami.front import YOSYS, Design, SourceError, tables, yosys_json                           # noqa: E402
 
 BUILD = os.path.join(ROOT, 'build', 'source')
 INPUTS = {'uio_in': 8, 'ui_in': 5, 'in_data': 8, 'in_valid': 1, 'out_ready': 1}
@@ -135,6 +135,7 @@ def main():
     for n in args or json.load(open(os.path.join(ROOT, 'programs', 'settings.json'))):
         try: ok, text = check(n, pool[n], clocks)
         except subprocess.CalledProcessError as e: ok, text = False, (e.stderr or str(e))[:300]
+        except SourceError as e: ok, text = None, f'the compiler refuses it: {str(e)[-300:]}'
         wrong += ok is False
         print(f'{"WRONG" if ok is False else "ok   " if ok else "-    "} {n}: {text}', flush=True)
     sys.exit(bool(wrong))
