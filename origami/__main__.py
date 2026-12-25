@@ -1,4 +1,7 @@
-"""python -m origami build --top NAME file.v ... [-P NAME=VALUE] [--fix PORT=VALUE] [--prove] [-o program.json]"""
+"""python -m origami build --top NAME file.v ... --clock HZ [--prove] [-o program.json]      Verilog into a program
+python -m origami pack program.json[@pin=pin,...] ... -o set.ori                          programs into one file for a board
+python -m origami list program.json                                                       print the words
+"""
 import argparse
 import hashlib
 import json
@@ -11,6 +14,8 @@ from .compile import CompileError, Problem, check, compile_design, unit_padding
 from .front import Design
 from .place import ports
 from .split import check_split, compile_split
+
+CHIP_HZ = 60e6
 
 
 def own_masks(p, sheet=0, owner=None):
@@ -69,8 +74,37 @@ def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, 
     return r, d, proof
 
 
+def pack(programs, out, chip_hz):
+    """Writes a file of SPI transfers: b'ORI1', then for each one its length in two bytes and its bytes. Prints which chip pin each program pin is on."""
+    from . import host
+    from .place import place, where
+    first, free, all_words, jobs, taken = {'ui_in': ('ui', 3), 'uo_out': ('uo', 2), 'uio': ('uio', 0)}, 0, [], [], {}
+    for text in programs:
+        name, _, pins = text.partition('@')
+        moves = dict(x.split('=') for x in pins.split(',')) if pins else {}
+        with open(name) as f: j = place(json.load(f), moves)
+        if not j.get('virtual_clock_hz') and not j.get('ticks'): sys.exit(f'{name} does not say which clock it needs. Build it with --clock HZ')
+        if j.get('virtual_clock_hz', 0) * j['longest_pass'] > chip_hz: sys.exit(f'{name} needs {j["longest_pass"]} words for each clock, too many at {chip_hz / 1e6:.0f} MHz')
+        n = len(j.get('sheets', [0])); sheets = list(range(free, free + n)); free += n
+        jobs.append((j, sheets))
+        for s, x in zip(sheets, j.get('sheets', [j])):
+            for group, bits in (('uio', x['own']['uio']), ('uo_out', x['own']['uo'])):
+                for i in range(8):
+                    if bits >> i & 1:
+                        pin = f'{first[group][0]}[{first[group][1] + i}]'
+                        if pin in taken: sys.exit(f'{name} and {taken[pin]} both drive {pin}. Move one of them, for example {name}@{group}[{i}]={group}[{i + 1}]')
+                        taken[pin] = name
+        shown = [f'{a} is {first[g][0]}[{first[g][1] + int(i)}]' for a, b in where(moves).items() for g, i in [b.rstrip(']').split('[')] if a != b]
+        print(f'{name}: sheet {" and ".join(map(str, sheets))}, drives {", ".join(p for p, x in taken.items() if x == name) or "no pin"}{"; moved: " if shown else ""}{", ".join(shown)}')
+    transfers = [t for j, s in jobs for t in host.load_program(j, s)] + [t for j, s in jobs for t in host.start(j, s[0], chip_hz)]
+    with open(out, 'wb') as f:
+        f.write(b'ORI1')
+        for t in transfers: f.write(len(t).to_bytes(2, 'big') + t)
+    print(f'{out}: {len(transfers)} transfers, {sum(map(len, transfers))} bytes, needs a chip with {free} {"sheet" if free == 1 else "sheets"}')
+
+
 def main():
-    a = argparse.ArgumentParser(prog='origami')
+    a = argparse.ArgumentParser(prog='origami', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = a.add_subparsers(dest='cmd', required=True)
     b = sub.add_parser('build', help='compile Verilog into a program')
     b.add_argument('files', nargs='+'); b.add_argument('--top', required=True); b.add_argument('-o', '--out')
@@ -78,16 +112,28 @@ def main():
     b.add_argument('--prove', action='store_true'); b.add_argument('--tries', type=int, default=60); b.add_argument('--seed', type=int, default=1)
     b.add_argument('--sheets', type=int, choices=(1, 2), default=1, help='2: spread the design over two sheets')
     b.add_argument('--page', metavar='REGISTER', help='split the program by the value of this register')
+    b.add_argument('--clock', type=float, metavar='HZ', help='the clock that the design needs. Without --ticks the chip makes it')
+    b.add_argument('--ticks', metavar='PIN,PIN', help='run the design at every edge of these pins instead, for a target on a bus: ui_in[0],ui_in[1]')
     l = sub.add_parser('list', help='print a program'); l.add_argument('program')
+    k = sub.add_parser('pack', help='put programs into one file of SPI transfers for tools/board/origami_board.py')
+    k.add_argument('programs', nargs='+', metavar='PROGRAM[@PIN=PIN,...]', help='a program file, and where its pins move: can.json@ui_in[0]=ui_in[1]')
+    k.add_argument('-o', '--out', required=True); k.add_argument('--chip-clock', type=float, default=60e6, metavar='HZ')
     o = a.parse_args()
+    if o.cmd == 'pack': return pack(o.programs, o.out, o.chip_clock)
     if o.cmd == 'list':
         j = json.load(open(o.program))
         for s in j.get('sheets', [j]):
             for k, w in enumerate(s['words']): print(f'{k:3} {w}  {isa.Word.decode(int(w, 16)).text()}')
         return
     kv = lambda xs: {k: int(v, 0) for k, v in (x.split('=') for x in xs)}
-    r, d, proof = build(o.files, o.top, kv(o.P), kv(o.fix), o.prove, o.tries, o.seed, o.page, sheets=o.sheets)
-    if o.out: json.dump(as_dict(r, d, o.files, kv(o.P), kv(o.fix), proof), open(o.out, 'w'), indent=1)
+    r, d, proof = build(o.files, o.top, kv(o.P), kv(o.fix), o.prove, o.tries, o.seed, o.page, sheets=o.sheets, **({'after': True} if o.ticks else {}))
+    j = as_dict(r, d, o.files, kv(o.P), kv(o.fix), proof)
+    if o.ticks: j['ticks'] = o.ticks.split(',')
+    if o.clock:
+        j['virtual_clock_hz'] = o.clock
+        print(f'{o.top}: {CHIP_HZ / r.n:,.0f} clocks a second are possible at {CHIP_HZ / 1e6:.0f} MHz, {o.clock:,.0f} are needed: {"fast enough" if r.n * o.clock <= CHIP_HZ else "TOO SLOW"}')
+    if o.out: json.dump(j, open(o.out, 'w'), indent=1)
+    return int(bool(o.clock) and r.n * o.clock > CHIP_HZ)
 
 
 if __name__ == '__main__': sys.exit(main())
