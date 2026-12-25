@@ -403,7 +403,7 @@ The claim to prove is: **what the pins do is what the Verilog says.** It is spli
 | 0 | The netlist that the compiler and the proof start from does what the source does | both simulated side by side with random inputs (`test/compiler/source.py`). This is a test, not a proof |
 | 1 | One pass of the program equals one clock of that netlist, for every state and input | SAT, for every program, run by the compiler itself |
 | 2 | The sheet RTL does what the instruction set says, for every word and every state | SymbiYosys, plus an executable Python model run in lockstep on random programs |
-| 3 | When a slot runs does not depend on data | SymbiYosys, two copies with the same program and different data |
+| 3 | When a slot runs does not depend on data: word k of a page runs k + 2 clocks after the tick, and a page copies the pins in one known word | the first half: SymbiYosys, for every program, state and input (`formal/sheet_fetch.sv`, claim 1). The second half: part of the proof of step 1 |
 | 4 | The gates of the finished layout equal the RTL | proof for the whole chip, every state and input, from reset on (`formal/netlist.py`, a job after each layout). Also gate-level simulation in the Tiny Tapeout flow |
 
 Then checks that share nothing with the design:
