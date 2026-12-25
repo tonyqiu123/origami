@@ -372,7 +372,7 @@ class Program:
         for a, l in p.out.items():
             if a in homes: continue
             always = l < 2 and (not p.whole or p.whole.out[a] == l)
-            if always: self.image[a] = l
+            if always and a not in (isa.POP, isa.PUSH): self.image[a] = l     # the strobes clear themselves in every word
             if not always or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
         self.targets = [l for l, _ in want]
         luts, outs = g.map_luts([l for l, _ in want], 3, effort)
