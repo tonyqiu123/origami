@@ -105,6 +105,10 @@ jobs:
       - run: python cores/fetch.py ${{ matrix.core }}
       - name: The program on the chip's RTL, against the protocol checkers
         run: python test/pool/run.py ${{ matrix.core }}
+      - name: The scenes that the short form of the CAN bench leaves out
+        if: matrix.core == 'can_node'
+        env: { SHORT: '0', REST: '1' }
+        run: python test/pool/run.py can_node
       - name: The same with the kept program file
         if: ${{ hashFiles(format('programs/{0}.json', matrix.core)) != '' }}
         run: PROGRAMS=$PWD/programs python test/pool/run.py ${{ matrix.core }}
@@ -117,7 +121,7 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install pytest -r test/requirements.txt
       - name: The protocol checkers and device models against each other and against known waveforms
-        run: python -m pytest -q checkers/tests
+        run: python -m pytest -q checkers/tests cores/tests
 
   own_cores:
     runs-on: ubuntu-26.04

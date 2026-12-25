@@ -108,6 +108,20 @@ virtual clock too late. The program of `i2s_top_rx_matejgomboc` was proved, and 
 the first one 20 clocks after the start. This is a test with random inputs, not a proof.
 The two cores whose clock is a pin (`jtaglet_chrispville`, `spi_slave_nandland`) are left out of it.
 
+**A second reader.** `python test/compiler/reader.py` reads each core with slang, a front end for SystemVerilog that shares no code with the reader of Yosys, and proves that both circuits are the
+same: every register has the same next value and every output is the same, for every state and input. The steps after the reader are the same for both, so only the simulation above checks those.
+
+| Cores | Proved the same | Not compared |
+|---|---|---|
+| the 20 programs that we keep or count | 20 of 20 ([18](https://github.com/tonyqiu123/origami/actions/runs/51777251749), [2](https://github.com/tonyqiu123/origami/actions/runs/51777798781)) | |
+| the other cores of the pool | 22 of 26 ([20](https://github.com/tonyqiu123/origami/actions/runs/51777798781), [2](https://github.com/tonyqiu123/origami/actions/runs/51779994125)) | slang refuses `uart8_hell03end` (blocking and non-blocking assignments to one register) and `ws2812_sequence_splinedrive` (a `real` constant). Our compiler refuses `opendap_sw_dp_wren6991` and `swdcap_disdi` |
+
+Slang does not take the non-blocking assignments in the `initial` block of `sockit_owm_freecores`, so the starting values of that one are not compared. A changed cell in the second circuit must be
+rejected: 298 of 300 were, and the other two made no difference in 4,096 random states.
+
+It found one thing. In `opendap_sw_dp_wren6991` an `always` block and the output of a submodule drive the same register, which Verilog does not allow. The two readers made two different circuits of it,
+and neither said a word. Our compiler took the first one. Now it refuses a register with two drivers.
+
 Once the proof rejected a program that was right: that of the open core `i2c_master_alexforencich`. The core reads a bit past the end of a vector, which Verilog leaves unknown. The compiler took 0 and
 the proof took any value. Both now take 0, and SPEC.md section 5 says so.
 
@@ -203,12 +217,27 @@ Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A
 | spi_target, modes 0 to 3 | passes | 10 of 10 | | passes in all four modes, 138 selects at 1.01 MHz |
 | jtag_target | passes | 8 of 8 | | passes, 402 scans |
 | swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
+| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 24 of 24 | 3 of 3 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 998 frames, @@REST@@ |
 | usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
 
 **What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.6 us for the host, and a host that takes a byte every 5.9 us loses nothing. Both are
 measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/51768554245), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
 The host also checks PID and check sums, `cores/bench/usb_packets.py` shows how. An independent reference receiver, written by the second agent from
 the comment at the top of the core alone, passes the same bench.
+
+**What the host must do for CAN.** At 500 kbit/s the host can read "sent" from bit 166.8 of a frame on at the earliest, and must give the first byte of the next one by about bit 167.6. The other nodes
+on the bus may be 1.8 % slow to 1.8 % fast. The chip arbitrates at every fifth bit of a frame in the bench for the chip, and at every bit in the ordinary simulator.
+
+**What planted faults showed about the benches.** The second agent plants faults in 16 cores: 137 of 137 wrong versions are rejected, each for the reason written beside it, and 45 of 45 right ones pass
+(`python cores/bench/planted.py`, ordinary simulator). It was not like that at first. These got through or were rejected for a wrong reason, and the benches were corrected:
+
+- An SWD target that drives the wire into the turnaround got through.
+- An SWD target that answers a request with a wrong parity was rejected, but only because the planted fault broke the line reset. Since then each fault has its reason beside it.
+- A CAN node that takes a 0 in the last bit of a frame for an error got through in the short form for the chip.
+- A CAN sheet that shows a start bit twice for one clock of the chip got through, because the steps of the scene were too coarse.
+- A CAN node that keeps the rest of a lost frame was rejected by a crash of the host model, not by a check.
+- An MDIO controller with a short preamble was rejected because the data was wrong, not because of the rule.
+- Three scenes were wrong themselves: one gave the CAN host 0.05 bit less time than it needs, one had too few bytes for links of 16, and one said that it compares 196 samples of S/PDIF and compared 150.
 
 **What two agents found that one would not.**
 
@@ -261,6 +290,7 @@ All runs use LibreLane 3.1.0 through the Tiny Tapeout action. "Wiring used" is t
 | 2, links of 16 bytes instead of 4 | 85b5031 | 34.67%, no place over capacity | 1.33 m | **all four jobs pass**, no net breaks the antenna rule. Setup slack 0.41 ns, hold slack 0.209 ns, 8.7 mW. The longer links cost 52,305 um2 of cells | [gds](https://github.com/tonyqiu123/origami/actions/runs/51761686056) |
 | 2, the same with `phase` kept as written for the proof of the gates | 509ce24 | 35.00%, no place over capacity | 1.34 m | layout, viewer and the proof of the gates pass. Setup slack 1.20 ns, hold slack 0.021 ns, 8.7 mW | [gds](https://github.com/tonyqiu123/origami/actions/runs/51767705780) |
 | 2, the same with 1 ns of setup margin asked for | branch x2-timing | 34.23%, no place over capacity | 1.31 m | layout passes. Setup slack 1.39 ns, hold slack 0.171 ns, 8.7 mW, 44 slow edges instead of 75 | [gds](https://github.com/tonyqiu123/origami/actions/runs/51767862910) |
+| 2, the same with more hold margin too | 48e2d6d | 34.35%, no place over capacity | 1.32 m | layout, precheck, viewer and the proof of the gates pass, @@GL@@. Setup slack 0.44 ns, hold slack 0.277 ns, 8.7 mW, no net breaks the antenna rule | [gds](https://github.com/tonyqiu123/origami/actions/runs/51773369335) |
 | 3 | d4ab411 | 52.47%, 753 over capacity | 1.80 m | routed, 0 violations, 0 shorts, setup slack 0.87 ns. Failed: 2 hold violations of 0.030 and 0.014 ns in the fast corner | [gds](https://github.com/tonyqiu123/origami/actions/runs/51721218253) |
 | 3, more hold margin | branch x3-hold | 53.16%, 1,010 over capacity | | failed: 7 wiring violations left after 2.3 hours | [gds](https://github.com/tonyqiu123/origami/actions/runs/51729198184) |
 | 3, four variants of margin, density and antenna repair | branches x3-mid, x3-a, x3-b, x3-d | 54.80 to 54.95%, 2,238 to 2,331 over capacity | | failed before the wires were drawn: the router found the guide of one net in two parts (DRT-0218) | [1](https://github.com/tonyqiu123/origami/actions/runs/51742175401) [2](https://github.com/tonyqiu123/origami/actions/runs/51743618494) [3](https://github.com/tonyqiu123/origami/actions/runs/51743640085) [4](https://github.com/tonyqiu123/origami/actions/runs/51745353580) |

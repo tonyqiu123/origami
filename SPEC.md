@@ -436,7 +436,7 @@ The claim to prove is: **what the pins do is what the Verilog says.** It is spli
 
 | Step | Statement | Method |
 |---|---|---|
-| 0 | The netlist that the compiler and the proof start from does what the source does | both simulated side by side with random inputs (`test/compiler/source.py`). This is a test, not a proof |
+| 0 | The netlist that the compiler and the proof start from does what the source does | two checks. A second front end for Verilog, slang, reads each core, and both circuits are proved equal, for every state and input (`test/compiler/reader.py`). And the source is simulated next to the netlist with random inputs (`test/compiler/source.py`), which also covers the steps that both readers share. That one is a test, not a proof |
 | 1 | One pass of the program equals one clock of that netlist, for every state and input | SAT, for every program, run by the compiler itself |
 | 2 | The sheet RTL does what the instruction set says, for every word and every state | SymbiYosys, plus an executable Python model run in lockstep on random programs |
 | 3 | When a slot runs does not depend on data: word k of a page runs k + 2 clocks after the tick, and a page copies the pins in one known word | the first half: SymbiYosys, for every program, state and input (`formal/sheet_fetch.sv`, claim 1). The second half: part of the proof of step 1 |
@@ -452,7 +452,8 @@ failed build, not a wrong chip.
 
 **What the proof missed.** Step 0 was added after a fault. The compiler and the proof share the step that turns Verilog into a netlist. That step treated a clock made by the
 design one virtual clock too late, so the proof of an open I2S receiver was right about the wrong circuit. Its bench on the chip showed it: every byte was two bits off. One bit
-came from this, the other from pins shown one virtual clock late (section 5). The step is corrected, and the check of step 0 must reject the old version on every push. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the cores we
+came from this, the other from pins shown one virtual clock late (section 5). The step is corrected, and the simulation of step 0 must reject the old version on every push. The proof with a second reader came later. It would not have
+seen this fault, because both readers go through that step. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the cores we
 compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins. We do not count those two (section 12).
 
 **How AI is used.** Claude Code designed and wrote this project, at tonyqiu123's request. The write-up says so in its first section.
