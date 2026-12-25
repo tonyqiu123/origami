@@ -31,8 +31,7 @@ module usb_receiver (
     output wire       out_valid,
     input  wire       out_ready
 );
-    localparam [1:0] WAIT = 2'd0, BODY = 2'd1, END = 2'd2;
-    localparam [7:0] EMPTY = 8'b1000_0000;      // no bits yet, only the mark below them
+    localparam [1:0] WAIT = 2'd0, BODY = 2'd1, END = 2'd2, SEND = 2'd3;
 
     wire dm = ui_in[0], dp = ui_in[1];
     wire se0 = !dm && !dp;
@@ -40,44 +39,58 @@ module usb_receiver (
     reg  [1:0] state;
     reg        last;            // D- one bit ago
     reg  [2:0] ones;            // 1 bits in a row, 0 to 6 as 000 001 011 110 101 010 100
-    reg  [7:0] data;            // BODY: the bits so far, the last one highest, and the mark below them. WAIT: the last eight bits
+    reg  [7:0] data;            // the last seven bits, the newest in bit 6. This is also the byte that leaves
+    reg  [6:0] place;           // a ring: bit n is 1 if n bits of the next seven are there
+    reg        full;            // data holds seven new bits
     reg        bad;
 
     wire one   = dm == last;    // NRZI: no change is a 1
     wire stuff = ones == 3'b100;                // this bit is a stuffed 0 and carries nothing
-    wire full  = data[0];                       // seven bits and the mark: they leave now
     wire take  = !stuff && !se0;
+
+    // The end byte: the bits that were left over, the mark, and 0s
+    wire [6:0] left;
+    wire [6:0] valid = {valid[5] | place[1], valid[4] | place[2], valid[3] | place[3], valid[2] | place[4], place[5] | place[6], place[6], 1'b0};
+    assign left = {place[0], place[1], place[2], place[3], place[4], place[5], place[6]} | (valid & data[6:0]);
 
     always @(posedge clk) begin
         last <= dm;
-        ones <= one ? {ones[1:0], ones[2] == ones[1]} : 3'b000;
+        full <= 1'b0;
         case (state)
             BODY: begin
-                if (take) data <= {one, full ? EMPTY[7:1] : data[7:1]};
+                ones <= one ? {ones[1:0], ones[2] == ones[1]} : 3'b000;
+                if (take) begin
+                    data  <= {1'b0, one, data[6:1]};
+                    place <= {place[5:0], place[6]};
+                end
+                full <= take && place[6];
                 if (stuff && one && !se0) bad <= 1'b1;
                 if (se0) state <= END;
             end
-            END: begin                          // twice if there are seven bits left
-                data <= full ? EMPTY : 8'hFF;
-                if (!full) state <= WAIT;
+            END: begin
+                data  <= {1'b1, bad ? 7'd0 : left};
+                state <= SEND;
+            end
+            SEND: begin
+                data  <= 8'h7F;
+                state <= WAIT;
             end
             default: begin
-                bad  <= 1'b0;
-                data <= {one || se0, data[7:1]};
-                if (one && !se0 && data[7:4] == 4'd0) begin     // the last bit of SYNC. It counts as the first of a row of ones
-                    data  <= EMPTY;
-                    state <= BODY;
-                end
+                data  <= {1'b0, one || se0, data[6:1]};
+                place <= 7'd1;
+                ones  <= 3'b001;                // the last bit of SYNC counts as the first of a row of ones
+                bad   <= 1'b0;
+                if (one && !se0 && data[6:3] == 4'd0) state <= BODY;
             end
         endcase
         if (rst) begin
-            state <= WAIT; last <= 1'b1; ones <= 3'b000; data <= 8'hFF; bad <= 1'b0;
+            state <= WAIT; last <= 1'b1; ones <= 3'b001; data <= 8'h7F; place <= 7'd1; full <= 1'b0; bad <= 1'b0;
         end
     end
 
     assign in_ready  = 1'b0;
-    assign out_valid = state == END || (state == BODY && full && take);
-    assign out_data  = state == END ? {!full, bad && !full ? 7'd0 : data[7:1]} : {1'b0, data[7:1]};
+    assign out_valid = full || state == SEND;
+    assign out_data  = data;
     assign uio_out   = 8'd0;
     assign uio_oe    = 8'd0;
     assign uo_out    = 6'd0;
