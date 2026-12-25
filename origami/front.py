@@ -11,9 +11,10 @@ YOSYS = os.environ.get('YOSYS', 'yosys')
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'yosys')
 
 # The proof (prove.py) starts from exactly this script too, so both see the same circuit.
+# A module that asks to be kept apart (keep_hierarchy) is flattened like the others: that wish is about a layout, not about what it does.
 # Where the source leaves a value undefined it is 0: constants, wires without a driver and words of a table that nobody wrote (setundef), and an
 # index past the end of a vector ($shiftx, which would give x).
-PREP = ('read_verilog -sv {files}; {params} hierarchy -check -top {top}; proc; flatten; '
+PREP = ('read_verilog -sv {files}; {params} hierarchy -check -top {top}; setattr -mod -unset keep_hierarchy; setattr -unset keep_hierarchy; proc; flatten; '
         'chformal -remove; delete t:$print t:$check t:$scopeinfo; memory_map; async2sync; dffunmap; '
         'chtype -map $shiftx $shift; setundef -undriven -zero; '
         'opt_expr; opt_clean')

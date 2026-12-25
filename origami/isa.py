@@ -58,6 +58,14 @@ class Word:
     def is_end(self):
         return self.op == OP['crc'] and self.fl == NEVER
 
+    def byte_reads(self):
+        """The bytes that the byte slot reads through A and B. Not those that a bit pick finds through a number in the state."""
+        n = OPS[self.op]
+        if self.fl == NEVER and n not in ('ceqi', 'clti'): return ()
+        if n == 'mov': return (self.B,)
+        if n in ('ldi', 'crc') or n == 'sh' and self.B >> 3 > 1: return ()
+        return (self.A, self.B) if n in ('add', 'adc', 'sub', 'sbc', 'and', 'or', 'xor', 'ceq') else (self.A,)
+
     def text(self):
         s = []
         if self.d:

@@ -1,7 +1,8 @@
 // Shell for the ws2812_sequence core of github.com/splinedrive/fpga_neo_pixel (ISC), core unchanged. It sends one 24 bit LED word.
 // The shell collects three bytes (green, red, blue) for it.
 // The core rounds its pulse times to whole clocks. The short one has to be three clocks or more: with two, a 1 has no low time at all.
-// clk = 6.67 MHz (60 MHz / 9) is the slowest that gives three. Then a bit is 450 + 900 ns, 740 kbit/s.
+// Three clocks may last 550 ns, the most for the high time of a 0, so clk must be faster than 5.45 MHz. At clk = 6 MHz the short pulse is
+// 500 ns, for which T0H_TIME is set, and a bit is 500 + 833 ns, 750 kbit/s.
 // Pins: dout = uo_out[0].
 `default_nettype none
 
@@ -37,7 +38,8 @@ module ws2812_sequence_splinedrive (
     end
 
     ws2812_sequence #(
-        .SYSTEM_CLOCK_FREQ(6_666_667)
+        .SYSTEM_CLOCK_FREQ(6_000_000),
+        .T0H_TIME(0.5e-6)
     ) core (
         .clk   (clk),
         .resetn(~rst),

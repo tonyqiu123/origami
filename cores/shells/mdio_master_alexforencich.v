@@ -1,7 +1,8 @@
 // Shell for the mdio_master core of github.com/alexforencich/verilog-ethernet (MIT), core unchanged. Management interface of an Ethernet
 // transceiver (IEEE 802.3 clause 22), controller side.
-// clk = 12.5 MHz. One phase of MDC is prescale + 1 = 5 clocks, so MDC runs at 1.25 MHz, and 2.5 MHz is the most in clause 22.
-// The core takes MDIO four clocks after MDC rises, and a transceiver has 300 ns for its bit (22.3.4). So clk must stay below 13.3 MHz.
+// clk = 1 MHz. One phase of MDC is prescale + 1 = 2 clocks, so MDC runs at 250 kHz. Clause 22 allows up to 2.5 MHz and has no lower limit.
+// The core takes MDIO four clocks after MDC rises, and a transceiver has 300 ns for its bit (22.3.4). So clk must stay below 13.3 MHz, and
+// the prescaler must be 1 or more: with 0 every word that the core reads is shifted by one bit.
 // Four bytes from in_* make one command: {op, phy address, 0}, {register, 000}, data high, data low. op is 01 for a write and 10 for a read.
 // A read gives two bytes, high byte first.
 // Pins: mdc = uo_out[0], mdio = uio[0], needs a pull-up.
@@ -59,7 +60,7 @@ module mdio_master_alexforencich (
         .mdio_o        (mdio_o),
         .mdio_t        (mdio_t),
         .busy          (),
-        .prescale      (8'd4)
+        .prescale      (8'd1)
     );
 
     assign in_ready  = ~full;

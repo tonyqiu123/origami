@@ -1,6 +1,6 @@
 // Shell for the spdif_rx core of github.com/benpayne/ttihp-spdif-recv (Apache-2.0), core unchanged. S/PDIF (IEC 60958) receiver.
-// An awkward one: it must see each half bit several times. At 48,000 samples a second a half bit is 163 ns, so clk has to be
-// about 25 MHz, which leaves two slots a clock.
+// An awkward one: by its documentation it needs three clocks for each half bit. At 48,000 samples a second a half bit is 163 ns, so clk
+// has to be 18.4 MHz or more. 20 MHz leaves three slots a clock.
 // The top 8 bits of each left sample leave on out_* as a one clock pulse when the next left subframe starts.
 // Pins: spdif = ui_in[0].
 `default_nettype none
