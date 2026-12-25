@@ -74,8 +74,9 @@ class Board:
         """Compare the record since the last reset with the model. `programs` is what the memories held then, if they were written before."""
         at = lambda ps: (ps - FIRST) / CLOCK
         transfers = [Transfer(at(fall), [at(r) for r in rises], sent, back, at(rise)) for fall, rises, sent, back, rise in self.port.log]
-        if "RECORD" in os.environ:          # to replay it without the simulator
-            Path(os.environ["RECORD"]).write_bytes(pickle.dumps((programs, transfers, self.inputs, self.clock(), self.begin, self.shown, self.lines)))
+        if "RECORD" in os.environ:          # to replay it without the simulator. Each comparison writes a file of its own
+            Path(f"{os.environ['RECORD']}.{Port.time()}").write_bytes(
+                pickle.dumps((programs, transfers, self.inputs, self.clock(), self.begin, self.shown, self.lines)))
         chip = Chip(programs)
         shown = chip.run(transfers, self.inputs, self.clock(), self.begin)
         need = [(clock, uo << 16 | enable << 8 | level) for clock, uo, enable, level in shown][1:]
@@ -329,6 +330,88 @@ async def host_speed(dut):
 
 
 @cocotb.test()
+async def settings_alone(dut):
+    """Every setting is written by itself, one byte in a transfer and in random order. It changes its own bits and nothing else: not the other byte of
+    a pair, no other setting, and nothing of the other sheet. The host cannot read settings back, so after each round all of them have to show at the
+    pins, and the model has the need for that."""
+    r = random.Random(SEED)
+    board = Board(dut)
+    port = board.port
+    await board.start()
+    held, levels = [[0] * 256, [0] * 256], 255                      # what each sheet was given, and the 13 inputs
+
+    async def write(sheet, address):
+        """One byte. The values are random as far as SPEC.md says what follows, whatever the other settings are."""
+        other = 1 - sheet
+        some = {2: (0, 1), 13: (0, 1, 1), 5: (255, 255, 255, 3, 40, 200), 7: range(32), 10: (0, 1, 4, 5), 11: (0, 1, 2, 4),
+                9: range(1 << sheet, 64, 4),                        # uo[2] shows the passes of sheet 0 only, uo[3] those of sheet 1
+                12: (0, 1) if held[other][12] & 4 else (0, 1, 4 | other)}       # two that follow each other have no clock
+        held[sheet][address] = value = r.choice(some.get(address, range(256)))
+        await port.set(sheet, address, value)
+
+    async def start(mode):
+        for sheet in r.sample((0, 1), 2):
+            await port.set(sheet, 0, 1 | mode | r.choice((RISE, FALL, RISE | FALL)))
+
+    async def stop():
+        for sheet in r.sample((0, 1), 2):
+            await port.set(sheet, 0, 0)
+        await board.rest(30)
+
+    def turn(pin):
+        nonlocal levels
+        levels ^= 1 << pin
+        board.drive(levels >> 8, levels & 255)
+
+    for sheet in (0, 1):
+        # A pass shows that it began, then byte 23 of the neighbour, and puts a byte into link out.
+        shows = 240 + sheet
+        await port.write(sheet, [word(commit=1, table=0b01010101, a=shows, b=shows, c=shows, d=shows), word("mov", 28, 0, 27, commit=1, table=255, d=247), END])
+        await port.run(sheet, ldi(1, 0), ldi(23, (0xA5, 0x5A)[sheet]), ldi(31, 0x60 + sheet))
+    alone = [(sheet, address) for sheet in (0, 1) for address in (*range(1, 11), 12, 13)]
+    for _ in range(12 * LONG):
+        rest = [(sheet, address) for sheet in (0, 1) for address in (11, 14, 15, 16, r.randrange(17, 256))]
+        everything = alone + rest
+        for sheet, address in r.sample(everything, len(everything)):
+            await write(sheet, address)
+        # The watched pins: each input changes alone, twice. Some more settings are written between two passes. Here and below the two sheets give
+        # uo[4..7] opposite levels, and change them.
+        for sheet in (0, 1):
+            await port.run(sheet, ldi(30, 60 * sheet), ldi(29, 0, commit=1))        # the uio pins are inputs
+        await start(EDGES)
+        for n, pin in enumerate(r.sample(2 * list(range(13)), 26)):
+            if n in (7, 14, 20):
+                await write(*r.choice(alone))
+            turn(pin)
+            await board.rest(r.randint(20, 30))
+        await stop()
+        # The clock: period, fraction, delay and window. The addresses that hold no setting of a sheet have to leave them alone.
+        for sheet, address in r.sample(rest, len(rest)):
+            await write(sheet, address)
+        period, delay = ([given[low] | given[high] << 8 for given in held] for low, high in ((1, 2), (4, 13)))
+        await start(FREE | LOCK | r.choice((0, EDGES)))
+        for sheet in (0, 1, 0, 1):
+            pin = r.choice([pin for pin in range(13) if (held[sheet][6] | held[sheet][7] << 8) >> pin & 1] or [0])
+            for _ in range(2):                                      # one of the two edges counts, whatever the mode is
+                turn(pin)
+                await board.rest(r.randrange(1, period[sheet] + delay[sheet] + 20))
+        await board.rest(max(delay) + 2 * max(period))
+        await stop()
+        # The owners, the neighbour and the source of link in.
+        for sheet in (0, 1):
+            await port.set(sheet, 11, 4)
+            await port.send(sheet, 1, 2)
+            await port.run(sheet, ldi(30, 60 - 60 * sheet), ldi(29, 255, commit=1))
+        await start(FREE)
+        await board.rest(4 * max(period) + 50)
+        await stop()
+        for sheet in (0, 1):
+            await port.command(4, sheet)
+    chip, changes = board.check()
+    dut._log.info(f"measured {12 * LONG} rounds of {len(everything)} settings, {changes} changes at the pins, {chip.asked} answers, {board.clock():.0f} clocks")
+
+
+@cocotb.test()
 async def clocks(dut):
     """Every way to start a pass, with random settings and random edges. Each pass shows that it began and which pins it saw."""
     r = random.Random(SEED)
@@ -398,6 +481,73 @@ async def lock(dut):
         await port.set(0, 0, 0)
     board.check()
     dut._log.info(f"measured {count} edges")
+
+
+@cocotb.test()
+async def far_ticks(dut):
+    """Periods and lock delays of up to 65,536 clocks, so that each of their 16 bits decides something. On the way to a far tick come edges that are 256, 512,
+    ... 32,768 clocks before it and a few more, but never more than the window. None of them may count."""
+    r = random.Random(SEED)
+    board = Board(dut)
+    port = board.port
+    await board.start()
+    short, count, levels = 500, 0, 0
+
+    def passes(sheet):
+        """The clocks at which the passes of a sheet began: each one changes the four pins of its sheet."""
+        shown = [(int(t) - 3, v >> 4 * sheet & 15) for t, v in board.shown]
+        return [t for (_, before), (t, now) in zip(shown, shown[1:]) if now != before]
+
+    async def edges(sheet, start, length, delay, window):
+        """The clock of the next pass and of the one after it, worked out from SPEC.md. The last edge before the next pass is within the window."""
+        nonlocal count, levels
+        far = [(1 << n) + r.randint(0, window) for n in range(15, 7, -1)]
+        following = start + length
+        for distances in (far + [r.randint(0, window)], far):
+            for distance in distances:
+                if following - distance > start:
+                    edge = following - distance
+                    await board.rest(edge - 1.5 - board.clock())    # the chip sees it 1 to 2 clocks after the change
+                    levels ^= 1 << sheet
+                    board.drive(levels, 255)
+                    count += 1
+            if distances is not far:
+                start, following = edge, edge + delay + 1
+        await board.rest(following + 10.5 - board.clock())          # the middle of a clock, as in start(). On the edge itself nobody says which clock
+        return following                                            # sees what the host does next
+
+    for sheet in (0, 1):
+        await port.write(sheet, [word("addi", 28, 28, 1 << 4 * sheet, commit=1), END])
+        await port.run(sheet, ldi(1, 0), ldi(28, 0), ldi(29, 255))
+        await port.set(sheet, 8, 15 << 4 * sheet)
+    top, one, two = 0x8000 | r.randrange(256), 0x5500 | r.randrange(256), 0x2A00 | r.randrange(256)
+    # Setting 3 in SPEC.md: the fraction must be 0 if the period is set to 65535. So the longest periods are 65535 without one and 65534 with one.
+    for part, values in LONG * ((0, ((0xFFFF, top), (top, 0xFFFF))), (255, ((top, 0xFFFF), (0xFFFE, top))), (255, ((one, two), (two, one))),
+                                (0, ((two, one), (one, two)))):
+        windows, tasks = [r.randrange(8, 255) for _ in values], []
+        more = int(part > 0)                                        # from the second pass on a fraction of 255 adds a clock to each period
+        for sheet, (period, delay) in enumerate(values):
+            await port.set(sheet, 1, *low_high(short - 1), part, delay & 255, windows[sheet], 0, 1 << sheet)     # watches ui[3] or ui[4]
+            await port.set(sheet, 13, delay >> 8)
+            await port.set(sheet, 0, 1 | FREE | LOCK | RISE | FALL)
+        await board.rest(3 * short)
+        for sheet, (period, delay) in enumerate(values):
+            start = passes(sheet)[-1]
+            while start + 10 < board.clock():
+                start += short + more
+            await board.rest(start + 10.5 - board.clock())
+            await port.set(sheet, 1, *low_high(period))             # between two passes, so the next one begins a long period
+            start += short + more
+            tasks.append((start, cocotb.start_soon(edges(sheet, start, period + 1 + more, delay, windows[sheet]))))
+        for sheet, (start, task) in enumerate(tasks):
+            need = [start, await task]
+            got = [t for t in passes(sheet) if t >= start][:2]
+            assert got == need, f"sheet {sheet}: period and delay {values[sheet]}, window {windows[sheet]}: passes at {got}, need {need}"
+        for sheet in (0, 1):
+            await port.set(sheet, 0, 0)
+        await board.rest(40)
+    board.check()
+    dut._log.info(f"measured {count} edges in {board.clock():.0f} clocks")
 
 
 @cocotb.test()
@@ -483,6 +633,66 @@ async def links(dut):
     assert port.status.into + port.status.out == 0 and port.status.ready == set()
     chip, _ = board.check()
     dut._log.info(f"measured {chip.asked} answers")
+
+
+@cocotb.test()
+async def one_link_for_two(dut):
+    """Both sheets take their bytes from the link out of one of them. A byte leaves it as soon as one of the two has room, and goes to each one that has
+    room in that clock. So a sheet that is full misses bytes. Who gets what is worked out here, from this sentence and not by the model."""
+    r = random.Random(SEED)
+    board = Board(dut)
+    port = board.port
+    missed = 0
+    for giver in (0, 1):
+        await board.start()
+        other = 1 - giver
+        for sheet, push, pop in ((giver, 200, 201), (other, 204, 202)):         # ui[3]: give a byte. ui[4] and ui[5]: the giver and the other take one
+            both = dict(table=0b10000000)                                       # the bit slot writes a and b, c is always 1
+            await port.write(sheet, [word(a=push, b=206, d=1, **both), word("addi", 31, 31, 1, flag=1, a=pop, b=205, d=2, **both), ldi(30, 128, flag=1),
+                                     word("mov", 28, 0, 26, flag=2), word("mov", 30, 0, 26, flag=2, commit=1), word(a=2, d=246, **both), END])
+            await port.run(sheet, ldi(1, 0), ldi(29, 255), ldi(31, 0))
+            await port.set(sheet, 10, 4 | giver)
+        await port.set(giver, 8, 255, 0)                                        # the giver shows its byte on uio, the other one on uo
+        await port.set(other, 8, 0, 63)
+        await port.set(other, 12, 4 | giver)                                    # one strobe starts both passes in the same clock
+        link, into, shown, count = [], {giver: [], other: []}, {giver: 0, other: 0}, 0
+
+        def move():
+            nonlocal missed
+            while link and any(len(have) < 16 for have in into.values()):
+                byte = link.pop(0)
+                for have in into.values():
+                    if len(have) < 16:
+                        have.append(byte)
+                    else:
+                        missed += 1
+
+        # How often each pass gives a byte and takes one: both sheets fill up, then only one is emptied, then only the other, then all at once.
+        for steps, give, first, second in ((20, 1, 0, 0), (14, 0.6, 0, 1), (14, 0.6, 1, 0), (30, 0.5, 0.6, 0.6), (20, 0, 0.7, 0.9)):
+            for _ in range(steps):
+                gives, takes = r.random() < give and count < 63, {giver: r.random() < first, other: r.random() < second}
+                board.drive(gives | takes[giver] << 1 | takes[other] << 2, 255)
+                await board.rest(4)
+                await port.set(giver, 11, 1)
+                await board.rest(30)
+                gives, takes = gives and len(link) < 16, {sheet: takes[sheet] and len(into[sheet]) > 0 for sheet in into}
+                if gives:
+                    count += 1
+                    link.append(count)
+                    move()
+                for sheet in into:
+                    if takes[sheet]:
+                        shown[sheet] = into[sheet].pop(0)
+                move()
+                seen = int(dut.seen.value)
+                seen = {giver: seen & 255, other: seen >> 16}
+                assert seen == shown, f"the last byte that each sheet took is {seen}, need {shown}. Sheet {giver} gave {count}, both take from its link out"
+                await port.command(4, giver)
+                have = len(into[giver]), len(link)
+                assert (port.status.into, port.status.out) == (min(15, have[0]), min(15, have[1])), f"{port.status}, need {have}, and 15 stands for 16"
+        board.check()
+    assert missed > 10
+    dut._log.info(f"measured 196 passes, {missed} bytes that a full sheet missed")
 
 
 @cocotb.test()
@@ -667,6 +877,66 @@ async def late_and_cleared(dut):
     await port.set(1, 0, 0)
     board.check()
     dut._log.info(f"measured {2 * len(seen)} distances")
+
+
+@cocotb.test()
+async def strobes(dut):
+    """The strobe for one pass is a tick too, also while the sheet runs, and ticks that fall in the same clock make one pass. A counter at the pins shows
+    every pass. The strobes come 231 clocks apart, ten periods and one clock, so in one round they meet each clock of a period of 23 once."""
+    r = random.Random(SEED)
+    board = Board(dut)
+    port = board.port
+    await board.start()
+    period, apart, level, count = 23, 231, 0, 0
+
+    async def strobe(sheet, shift=None):
+        """With `shift` there is an edge of ui[3] too, and its tick comes so many clocks after the one of the strobe."""
+        nonlocal level, count
+        begin = board.clock()
+        acts = begin + 4 + 8 * 23 + 0.5 + 3                         # as in late_and_cleared
+        task = cocotb.start_soon(port.set(sheet, 11, 1))
+        if shift is not None:
+            await board.rest(acts + shift - 1.5 - board.clock())
+            level ^= 1
+            board.drive(level, 255)
+        await task
+        await board.rest(begin + apart - board.clock())
+        count += 1
+
+    for sheet in (0, 1):
+        await port.write(sheet, [word("addi", 28, 28, 1, commit=1), END])
+        await port.run(sheet, ldi(1, 0), ldi(29, 255))
+        await port.set(1 - sheet, 8, 0)
+        await port.set(sheet, 8, 255)
+        await port.set(sheet, 1, period - 1, 0, 0, 5, 255, 0, 1)    # watches ui[3]
+        for what, mode, shift in (("strobes", FREE, None), ("strobes, each in the clock of an edge,", FREE | EDGES, 0)):
+            before = len(board.shown)
+            await port.set(sheet, 0, 1 | mode | RISE | FALL)
+            await board.rest(100)
+            for _ in range(period):
+                await strobe(sheet, shift)
+            await board.rest(100)
+            await port.set(sheet, 0, 0)
+            await board.rest(40)
+            times = [int(t) for t, _ in board.shown[before:]]
+            ticks = (times[-1] - times[0]) / period + 1             # the first and the last pass are of the free-running clock
+            assert len(times) - ticks == period - 1, (f"sheet {sheet}: {period} {what} have added {len(times) - ticks} passes to {ticks} of the "
+                                                      f"free-running clock, need {period - 1}: one of them falls on a tick")
+        await port.set(sheet, 0, 1 | EDGES | RISE | FALL)
+        for shift in range(-6, 7):
+            before = len(board.shown)
+            await strobe(sheet, shift)
+            passes = len(board.shown) - before
+            assert passes == (2 if shift else 1), f"sheet {sheet}: a strobe, and an edge {shift} clocks after it, make {passes} passes"
+        await port.set(sheet, 0, 0)
+        for mode in (FREE | LOCK, FREE | LOCK | EDGES):             # here an edge moves the clock. The model has the need
+            await port.set(sheet, 0, 1 | mode | RISE | FALL)
+            for _ in range(period):
+                await strobe(sheet, r.choice((-7, -6, -1, 0, 0, 1)))
+            await port.set(sheet, 0, 0)
+            await board.rest(40)
+    board.check()
+    dut._log.info(f"measured {count} strobes, {len(board.shown)} passes")
 
 
 @cocotb.test()
