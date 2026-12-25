@@ -61,8 +61,10 @@ A claim goes from the Verilog to the pins in several steps, and each step has it
 side, which also covers the steps that both share. That part is a test, not a proof, and it exists because of the fault described below.
 3. **The RTL runs a program as the instruction set says.** A proof by induction for the control, and 500,000 random words against a Python model for the datapath. The program proof uses the datapath
    module of the chip itself.
-4. **The whole thing speaks the protocol.** Checkers and device models by the second agent, written from the standards.
-5. **The gates are the RTL.** A proof for the whole chip, for every state and input: each register, each output and each memory pin of the finished layout's netlist gets the same value as in the RTL. It runs
+4. **The chip does what its specification says.** The second agent wrote a model of the whole chip and a test that uses only the 24 pins, from SPEC.md, without opening the RTL. It runs random programs on
+   both sheets with random settings, and compares every change of a pin.
+5. **The whole thing speaks the protocol.** Checkers and device models by the second agent, written from the standards.
+6. **The gates are the RTL.** A proof for the whole chip, for every state and input: each register, each output and each memory pin of the finished layout's netlist gets the same value as in the RTL. It runs
    after every layout. Then LVS, which compares the drawn wires with that netlist, Tiny Tapeout's precheck and its gate-level test.
 
 **Every check has to fail when it should.** We plant faults: in programs, in program files, in the RTL, in our cores, in the power grid. A check that accepts one is broken and gets
@@ -76,6 +78,12 @@ This is the part we would want to read in somebody else's write-up.
 **The proof was right about the wrong circuit.** An open I2S receiver was proved, and on the chip every byte arrived two bits off. The proof and the compiler share the step that turns Verilog into a
 netlist. That step treated a clock that the design makes itself one virtual clock too late, so both agreed on the same mistake. A bench written from the I2S specification found it. Correcting this
 gave one bit back. The other one was the next fault. We then added the comparison with the source.
+
+**Three rules of the chip that were not true.** By then we had a proof of the sheet's control, a proof of every program and all protocol benches passing. The black-box test still found three faults in the RTL. The late
+flag "is never hidden", said our text, and it was lost if the host cleared it in the very clock in which a pass was late. A sheet that had stopped following its neighbour made one pass that nobody had asked for.
+And a pin given to a new program showed, until its first commit, the level that the old program had left there. That last one matters on a chip whose purpose is to be reprogrammed. No protocol bench had seen
+any of them, because a bench starts one program on a fresh chip. Our proof had not either: the author of the RTL wrote it, and it made an exception for exactly the clock in which the flag is cleared.
+All three are corrected. Two of the rules are part of that proof now, and the third has its own test.
 
 **The late answer.** Our SPI and JTAG targets passed in an ordinary simulator, and on the chip every answer was one bit late. A pass showed the pins as they were before its clock edge. If the design
 makes the clock, that is a constant delay and harmless. If somebody else makes it, it is a wrong bit. Programs for targets now show the pins after the edge, in the same pass, and the proof compares
@@ -96,8 +104,9 @@ power grid found it. Now `power_shorts.py` compares every supply shape with ever
 before us ([1](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/1), [4](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/4)). We did not switch the check off. A step before
 it proves from the memory's own GDS that the area is empty.
 
-**Four faults of the compiler.** Two of them gave wrong programs that a test with 200 random states had accepted, and the proof rejected them. The proof also rejected one program that was right, because Verilog leaves a value
-unknown there; that rule is now written down.
+**Six faults of the compiler.** Two of them gave wrong programs that a test with 200 random states had accepted, and the proof rejected them. A third one, for a design on two sheets, named the wrong sheet as the
+one with the link, and only the proof saw it. The proof also rejected programs that were right, for two reasons: Verilog leaves a value unknown there, or the design loads a byte from an empty link and never uses it.
+Both rules are now written down and part of the proof.
 
 **A host that was too slow.** With UART, SWD and USB together, 2 of 110 USB packets were damaged. The chip was right. Our host looked at the USB link too rarely, and a link held only four bytes. The host now looks
 more often. With two sheets there was room for more, so a link now holds 16 bytes.

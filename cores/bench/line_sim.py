@@ -115,25 +115,22 @@ class Wires:
                 self.more.clear()
                 await self.more.wait()
                 continue
-            await Timer(self.period // 4, "ps")
-            ready = str(dut.in_ready.value)
             await RisingEdge(dut.clk)
-            if ready == "1":
+            if str(dut.in_ready.value) == "1":
                 self.to_send.pop(0)
                 self.took.append(self.now)
 
+    # A byte moves when valid and ready are both 1 at an edge of the clock (SPEC.md section 5). Both tasks look at that edge, where a value is still the one
+    # from before it. On the chip a byte can come, and a place in the link can get free, at any time in the virtual clock.
     async def _take(self):
         dut = self.dut
         while True:
             if str(dut.out_valid.value) != "1":
                 await dut.out_valid.value_change
                 continue
-            await FallingEdge(dut.clk)
-            await Timer(self.period // 4, "ps")
-            valid, data = str(dut.out_valid.value), dut.out_data.value
             await RisingEdge(dut.clk)
-            if valid == "1":
-                self.got.append(int(data))
+            if str(dut.out_valid.value) == "1":
+                self.got.append(int(dut.out_data.value))
 
     async def start(self):
         dut, self.begin, self.more, self.shown = self.dut, 0, Event(), {}

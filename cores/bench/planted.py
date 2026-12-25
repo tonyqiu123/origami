@@ -192,6 +192,24 @@ endmodule
 """
 
 
+# A sheet that begins its pass PART of a virtual clock after the edge of clk. So a byte comes out of the link, and a place in the link gets free, late in the
+# virtual clock, and not right after its edge as in the ordinary simulator. A bench has to take what is there AT the next edge, as section 5 of SPEC.md says.
+LATE_SHEET = """
+realtime last = 0, period = 0;
+reg late = 0;
+always @(posedge clk) begin
+    period = $realtime - last;
+    last = $realtime;
+end
+always @(clk) late <= #(period * PART) clk;
+wire [7:0] to_data, from_data;
+wire to_valid, to_ready, from_valid, from_ready;
+link_crossing to_core (clk, late, rst, in_data, in_valid, in_ready, to_data, to_valid, to_ready);
+link_crossing from_core (late, clk, rst, from_data, from_valid, from_ready, out_data, out_valid, out_ready);
+LINKED linked (late, rst, uio_in, uio_out, uio_oe, ui_in, uo_out, to_data, to_valid, to_ready, from_data, from_valid, from_ready);
+"""
+
+
 def can_sheet(after=102, late=15, fault=None, shown="seen"):
     """The core, or the second one with a fault, on such a sheet."""
     return {"sheet": CAN_SHEET.replace("AFTER", str(after)).replace("LATE", str(late)).replace("SHOWN", shown), **(node(fault) if fault is not None else {})}
@@ -538,6 +556,12 @@ end""", "out_valid": "o_out_valid || waits", "out_data": "o_out_valid ? o_out_da
         "sends its flag one bit late": (0, r"a start right after a frame without data: txd is .* for 5\.00 bits, need .* for 6\.00 bits", node(17)),
     },
 }
+# The benches of line_sim.py once read the links in the last quarter of the virtual clock, after its falling edge. So they lost each byte that came in the second
+# half, which no ordinary simulator showed. Two benches got not one byte from the chip.
+for _name in ("mdio_master_alexforencich", "tm1637_alangarf", "ir_remote_matthewpoh", "diff_manchester_encoder_alxlcv", "diff_manchester_decoder_alxlcv",
+              "spdif_rx_benpayne", "servo_pwm_ch_ghlhub", "quad_decoder_swaathir"):
+    for _part in ("0.1", "0.6", "0.9"):
+        FAULTS[_name][f"none, on a sheet whose pass begins {_part} of a virtual clock after the edge"] = (0, None, {"sheet": LATE_SHEET.replace("PART", _part)})
 
 
 def wrapper(name, change, parameters):

@@ -82,7 +82,7 @@ A flipped bit can be harmless: an operand that the word does not use, or a state
 
 ### Compiler bugs found so far
 
-The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Four faults of the compiler have been found, all are
+The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Six faults of the compiler have been found, all are
 fixed, and `python test/compiler/counterexamples.py` keeps a case for each of the first three.
 
 | Fault | Found by | Would 200 random states have shown it? |
@@ -91,6 +91,8 @@ fixed, and `python test/compiler/counterexamples.py` keeps a case for each of th
 | A table that keeps one bit of a shifted register ran after the shift and read the new byte | proof of `uart_tx_ben_marshall` | no |
 | A value that guards a byte operation was put where a guard cannot be read | the compiler's own check, 3 of 128 programs in a sweep | yes |
 | A program could start in a state that needs more than two clocks of reset | proof of `rxuartlite_zipcpu` | no, but no wrong program came of it |
+| On two sheets: if a design reads `in_data` and never `in_valid`, the program named sheet 0 as the one with the link, also if sheet 1 had it. The host would have fed the wrong sheet | proof of `spireg_opensatellite` | no |
+| A design whose clock is a pin: that pin and the input at the same place were taken for two inputs | the compiler's own check of `jtaglet_chrispville` | yes |
 
 **A fault that the proof could not see.** The compiler and the proof start from the same netlist, and the step that makes it treated a clock that a design makes itself one
 virtual clock too late. The program of `i2s_top_rx_matejgomboc` was proved, and its bench on the chip rejected it. What each correction does, `python test/pool/run.py i2s_top_rx_matejgomboc`:
