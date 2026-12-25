@@ -1,6 +1,8 @@
 // Shell for the decoder core of github.com/alxlcv/differential_manchester (GPL-3.0), core unchanged, with the brg module of the same
 // repository as its bit clock, as in its test bench. Differential Manchester line decoder.
 // 16 clocks a bit: 62.5 kbit/s at clk = 1 MHz. Each byte on out_* is one bit in bit 0, with the sync output of the core in bit 1.
+// The core gives a 1 the polarity change at the start of the bit. In the standards that is a 0 (ECMA-89 1.3.3 and 6.1, the code of IEEE 802.5),
+// so the bit is inverted here.
 // Pins: rxd = ui_in[0].
 `default_nettype none
 
@@ -46,7 +48,7 @@ module diff_manchester_decoder_alxlcv (
         .carrier ()
     );
 
-    assign out_data  = {6'b000000, sync, bit_now};
+    assign out_data  = {6'b000000, sync, !bit_now};
     assign out_valid = taken;
     assign in_ready  = 1'b0;
     assign uo_out    = 6'b000000;

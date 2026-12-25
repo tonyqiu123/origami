@@ -18,6 +18,8 @@ What the planted faults showed about the benches themselves, all corrected since
         ticked, 2 times in 120. No scene looked for that until one of them met it by chance. The first scene for it had a start at each 121st of a
         bit, and a sheet got through that does it for one chip clock only. Now the steps are a third of a chip clock around the tick.
   CAN   A node that keeps the rest of a lost frame was rejected by a crash of the host model, not by a check. Now there is a check.
+  MDIO  A preamble with 31 ones and a bit that changes as MDC rises were rejected because the transceiver read nonsense, not because of the rule.
+        Now the rules of the wire are judged before the data.
 """
 import os
 import re
@@ -227,6 +229,91 @@ FAULTS = {
         "none, with a link": (0, None, {"link": 16}),
         "loses the last byte behind a link": (0, r"\[3\], \[1\], \[2\]", keeps_back(3)),
     },
+    "mdio_master_alexforencich": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 16}),
+        # The core takes MDIO 320 ns after MDC rises and a transceiver may need 300, so one clock of 80 ns more is too late.
+        "sees MDIO one clock late": (0, r"read \['0xf0'", {"extra": "reg late = 1; always @(posedge clk) late <= uio_in[0];", "c_uio_in": "{uio_in[7:1], late}"}),
+        "drives MDIO while it reads": (0, r"two drivers on mdio", {"uio_oe": "8'h01"}),
+        "a preamble of 31 bits": (0, r"mdio\.preamble", {
+            "extra": """reg was = 0; reg [5:0] n = 0;
+always @(posedge clk) begin was <= o_uo_out[0]; if (was && !o_uo_out[0]) n <= n + 1; end""", "uo_out": "{o_uo_out[5:1], o_uo_out[0] && n != 0}"}),
+        "changes MDIO as MDC rises": (0, r"mdio\.(setup|hold)", {
+            "extra": "reg [9:0] way = 0; always @(posedge clk) way <= {way, o_uio_out[0], o_uio_oe[0]};", "uio_out": "{7'd0, way[9]}", "uio_oe": "{7'd0, way[8]}"}),
+        "MDC is high for one clock": (0, r"mdio\.high", {
+            "extra": "reg was = 0; always @(posedge clk) was <= o_uo_out[0];", "uo_out": "{o_uo_out[5:1], o_uo_out[0] && !was}"}),
+        "loses the last byte behind a link": (0, r"the last read is not done", keeps_back(63)),
+    },
+    "tm1637_alangarf": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 16}),
+        "sends the high bit first": (0, r"on the wires, need", {"c_in_data": "{" + ", ".join(f"in_data[{n}]" for n in range(8)) + "}"}),
+        "sends no STOP": (0, r"is not done", {"c_ui_in": "ui_in & 5'h1E"}),
+        "sends a STOP after each byte": (0, r"on the wires, need", {"c_ui_in": "ui_in | 5'h01"}),
+        "drives its lines to 1": (0, r"two drivers on dio", {"uio_oe": "8'h03", "uio_out": "{6'd0, ~o_uio_oe[1:0]}"}),
+        "holds DIO low in the ninth clock": (0, r"tm\.release", {
+            "extra": """wire line = !o_uio_oe[0], data = !o_uio_oe[1];
+reg line_was = 1, data_was = 1; reg [3:0] n = 0;
+always @(posedge clk) begin
+    line_was <= line; data_was <= data;
+    if (line && line_was && data_was && !data) n <= 0;
+    else if (line_was && !line) n <= n == 9 ? 1 : n + 1;
+end""", "uio_oe": "o_uio_oe | {6'd0, n == 9, 1'b0}"}),
+    },
+    "ir_remote_matthewpoh": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 16}),
+        "light without a carrier": (0, r"nec\.carrier", {
+            "extra": "reg [6:0] n = 0; always @(posedge clk) n <= o_uo_out[0] === 1 ? 100 : n ? n - 1 : 0;", "uo_out": "{o_uo_out[5:1], o_uo_out[0] || n != 0}"}),
+        "the light is on for one clock in each period": (0, r"nec\.duty", {
+            "extra": "reg was = 0; always @(posedge clk) was <= o_uo_out[0];", "uo_out": "{o_uo_out[5:1], o_uo_out[0] && !was}"}),
+        "takes an address for a command": (0, r"a frame starts after an address", {"c_ui_in": "ui_in & 5'h1E"}),
+        "sends the high bit first": (0, r"need \[\(89, 22\)", {"c_in_data": "{" + ", ".join(f"in_data[{n}]" for n in range(8)) + "}"}),
+    },
+    "diff_manchester_encoder_alxlcv": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 16}),
+        "none, the wire is the other way round": (0, None, {"uo_out": "o_uo_out ^ 6'd1"}),
+        # The shell inverts each bit. Without that a 1 is what ECMA-89 calls a ZERO.
+        "a 1 has the change at the start of the bit": (0, r"the wire has", {"c_in_data": "~in_data", "c_in_valid": "1'b1", "in_ready": "o_in_ready"}),
+        "one level is longer than the other": (0, r"dm\.jitter", {"extra": "reg was = 0; always @(posedge clk) was <= o_uo_out[0];", "uo_out": "o_uo_out | was"}),
+        "loses the last byte behind a link": (0, r"the wire has", keeps_back(65)),
+    },
+    "diff_manchester_decoder_alxlcv": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 16}),
+        "a 1 has the change at the start of the bit": (0, r"received", {"out_data": "o_out_data ^ 8'd1"}),
+        "loses one bit": (0, r"received", {"extra": "reg [7:0] n = 0; always @(posedge clk) if (!rst && o_out_valid && n != 255) n <= n + 1;",
+                                          "out_valid": "o_out_valid && n != 77"}),
+    },
+    "servo_pwm_ch_ghlhub": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 16}),
+        "a pulse is one step short": (0, r"need 1504", {"c_in_data": "in_data ? in_data - 1 : 0"}),
+        "goes on after a 0": (0, r"after a 0", {"c_in_valid": "in_valid && in_data != 0", "in_ready": "1'b1"}),
+        "two pulses in each 20 ms": (0, r"servo\.(period|width|steady)", {
+            "extra": "reg [13:0] n = 0; always @(posedge clk) n <= o_uo_out[0] === 1 ? 0 : n == 16383 ? n : n + 1;",
+            "uo_out": "{5'd0, o_uo_out[0] === 1 || (n > 8000 && n < 9500)}"}),
+    },
+    "quad_decoder_swaathir": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 16}),
+        "none, the channels are swapped": (0, None, {"c_ui_in": "{ui_in[4:2], ui_in[0], ui_in[1]}"}),
+        "counts the edges of one channel only": (0, r"need one byte for each", {"c_ui_in": "{ui_in[4:1], 1'b0}"}),
+        "never shows a fault": (0, r"the fault flag is not there", {"out_data": "o_out_data & 8'hFD"}),
+        "keeps the fault flag": (0, r"after the fault flag was cleared", {"c_in_valid": "1'b0", "in_ready": "1'b1"}),
+        "loses a step": (0, r"need one byte for each", {"extra": "reg [7:0] n = 0; always @(posedge clk) if (!rst && o_out_valid && n != 255) n <= n + 1;",
+                                                        "out_valid": "o_out_valid && n != 30"}),
+    },
+    "spdif_rx_benpayne": {
+        "none": (0, None, {}),
+        "gives the lower half of a byte first": (0, r"received", {"out_data": "{o_out_data[3:0], o_out_data[7:4]}"}),
+        "loses one sample": (0, r"received", {"extra": "reg [7:0] n = 0; always @(posedge clk) if (!rst && o_out_valid && n != 255) n <= n + 1;",
+                                             "out_valid": "o_out_valid && n != 120"}),
+        "looks at the wire at every fourth clock": (0, r"received|is not done", {
+            "extra": "reg [1:0] n = 0; reg seen = 0; always @(posedge clk) begin n <= n + 1; if (n == 0) seen <= ui_in[0]; end",
+            "c_ui_in": "{ui_in[4:1], seen}"}),
+    },
     "i2c_controller": {
         "none": (0, None, {}),
         "none, FAST 0": (1, None, {}),
@@ -416,7 +503,8 @@ end""", "out_valid": "o_out_valid || waits", "out_data": "o_out_valid ? o_out_da
         "none, on a sheet with an early clock": (0, None, can_sheet(77, 40)),
         "none, the second node on a sheet": (0, None, can_sheet(fault=0)),
         "on a sheet that shows a start bit twice": (0, r"a start at any time within a bit: (txd|frame)", can_sheet(77, 40, shown="pins")),
-        "on a sheet with a late clock that shows a start bit twice": (0, r"a start at any time within a bit: (txd|frame)", can_sheet(shown="pins")),
+        # This clock ticks at another place in the bit than the program of the chip, and only the full form has starts there.
+        "on a sheet with a late clock that shows a start bit twice": (0, r"a start at any time within a bit, all of it: (txd|frame)", can_sheet(shown="pins")),
         "on a sheet that puts txd out late": (0, r"txd is 0 from bit", can_sheet(late=70)),
         "on a sheet, takes a dominant last bit for an error": (0, r"a 0 at each bit of a standard frame: txd is", can_sheet(fault=12)),
         "a free clock": (0, r"every kind of frame: txd is 0 from bit", {"lock": False}),
@@ -444,6 +532,9 @@ end""", "out_valid": "o_out_valid || waits", "out_data": "o_out_valid ? o_out_da
         "ten recessive bits after reset are enough": (0, r"switched on [\d.]+ bits after the start, .* need the last 4 of six", node(19)),
         "sees no start in the third bit of the pause after a remote frame": (0, r"a start right after a frame without data: txd is", node(20)),
         "sends one bit late after a remote frame": (0, r"own frames right after a remote frame: txd is", node(21)),
+        # Behind the link the bench allows a start one bit later if the host was only just in time, so there it must still find this.
+        "sends one bit late after its own frame": (0, r"nobody acknowledges: txd is 0 from bit 592\.00 for 5\.00 bits, need 0 from bit 591\.00 for 5\.00", node(22)),
+        "on a sheet, sends one bit late after its own frame": (0, r"nobody acknowledges: txd is 0 from bit 59[12]\.\d+ for 5\.00 bits, need 0 from bit 591\.00 for 5\.00", can_sheet(fault=22)),
         "sends its flag one bit late": (0, r"a start right after a frame without data: txd is .* for 5\.00 bits, need .* for 6\.00 bits", node(17)),
     },
 }

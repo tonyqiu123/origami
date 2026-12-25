@@ -176,3 +176,11 @@ def from_lsb(bits):
 
 def from_msb(bits):
     return from_lsb(bits[::-1])
+
+
+def straight_line(points):
+    """The line through (n, time) with the least squares, for the places on an even clock: (time of n = 0, time of one step)."""
+    count = len(points)
+    middle, mean = sum(n for n, _ in points) / count, sum(t for _, t in points) / count
+    step = sum((n - middle) * (t - mean) for n, t in points) / sum((n - middle) ** 2 for n, _ in points)
+    return mean - middle * step, step

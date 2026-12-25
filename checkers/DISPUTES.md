@@ -157,3 +157,40 @@ Standard says: CAN 2.0 part B, 5: for a receiver the last bit of the end of fram
 error. 7.1 says the same. For the sender it is an error.
 
 Result: the checker was wrong and is corrected. After a dominant last bit it wants the flag of the sender only.
+
+## 13. The start of a second own frame on CAN, behind the link (2026-12-25, settled)
+Design says: can_node on the chip starts its next frame one bit late, at bit 169 of the scene "own frames" and not at 168.
+
+Bench says: the ideal node starts it in the first bit after the pause, so the core failed.
+
+What was measured: the host learns at bit 167.22 that its frame was sent, and gives the first byte of the next one at 167.72. With a faster clock
+on the host's side, 300 or 600 ns and not 988, the same core on the same chip starts at 168 each time.
+
+Standard says: CAN 2.0 part B, 3.2.5: a message "which is pending for transmission during the transmission of another message" is started in the first
+bit after the pause. Otherwise the bus is free, and a node may start at any time.
+
+Result: the core is right and the scene was wrong. The message was not pending yet when the pause ended. Behind the link the ideal node now gets
+each message when the host gave its first byte. If that was in the last half bit before a start, that start and the next one are both allowed,
+since no standard says how long the way from the host may be. The scene also runs with a host that gives the next frame ahead of time. There the
+message is pending, and the start has to be in the first bit.
+
+## 14. When a transceiver answers on MDIO (2026-12-25, settled)
+Design says: mdio_master_alexforencich, with the clock of 20 MHz that its pool entry had, reads each bit one place too late.
+
+Checker says: the transceiver of the bench answers 295 ns after MDC rises, and `mdio.valid` allows that. With 195 ns the same core reads
+everything right, with 245 ns it does not: it takes MDIO four clocks after MDC rises, at 200 ns.
+
+Standard says: IEEE 802.3, 22.3.4: a transceiver has 300 ns from the rising edge of MDC to its bit. The LAN8720A data sheet has the same number, table 5.12.
+
+Result: the model is right. The core stays as it is, but its pool entry now has a clock of 12.5 MHz. Four clocks are 320 ns then.
+
+## 15. Which bit has the change on a differential Manchester line (2026-12-25, settled)
+Design says: in both cores of alxlcv/differential_manchester a 1 changes the level at the start of the bit and a 0 does not.
+
+Checker says: it is the other way round, each bit is wrong.
+
+Standard says: ECMA-89, 1.3.3: "A ZERO bit is represented by a polarity change at the start of the bit time. A ONE bit is represented by no
+polarity change at the start of the bit time." 6.1 and figure 9 say the same. It is the code of IEEE 802.5.
+
+Result: the checker is right. The cores stay as they are, and their two shells invert the bit. The two cores understood each other before, so a
+bench that only joins them does not show this.

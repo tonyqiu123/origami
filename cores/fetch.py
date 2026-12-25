@@ -44,8 +44,14 @@ def load_own():
         return json.load(f)["cores"]
 
 
+def load_holdout():
+    """The cores that draw.py drew by lot, with their shells, in the format of pool.json. The file comes after the draw. They are not part of the pool."""
+    path = HERE / "holdout.json"
+    return json.loads(path.read_text(encoding="utf-8"))["cores"] if path.exists() else []
+
+
 def load_all():
-    return load_pool() + load_own()
+    return load_pool() + load_own() + load_holdout()
 
 
 def repo_dir(core):
@@ -136,7 +142,7 @@ def main():
     opts.names = [variants.get(n, n) for n in opts.names]
     for name in opts.names:
         if name not in known:
-            ap.error(f"no core named {name} in pool.json or own.json")
+            ap.error(f"no core named {name} in pool.json, own.json or holdout.json")
     cores = [c for c in pool if not opts.names or c["name"] in opts.names]
 
     if opts.list:

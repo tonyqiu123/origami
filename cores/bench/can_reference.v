@@ -25,6 +25,7 @@ reg held, drop;                 // drop: throw away the rest of a frame
 reg [6:0] out;                  // the bits that go out next
 reg [2:0] left;
 reg ended;                      // there is no byte after these
+reg own;                        // the last frame was one of this node
 
 reg room;                       // in_ready. A register of its own, so that it changes after the clock edge and not in it
 
@@ -43,7 +44,7 @@ endfunction
 task start(input send);
     begin
         phase = BODY; n = 0; pos = 0; body = 127; whole = 127; ext = 0; remote = 0; dlc = 0;
-        crc = 0; last = 0; row = 1; seven = 0; filled = 0; left = 0; ended = 0; lost = 0; mine = send;
+        crc = 0; last = 0; row = 1; seven = 0; filled = 0; left = 0; ended = 0; lost = 0; mine = send; own = 0;
         if (send) next_bit;
     end
 endtask
@@ -77,7 +78,7 @@ always @(posedge clk) begin
     out_valid <= 0;
     if (rst) begin
         phase = FAULT == 1 ? IDLE : JOIN;
-        n = 0; held = 0; drop = 0; mine = 0; lost = 0; left = 0; ended = 0; filled = 0; txd <= 1;
+        n = 0; held = 0; drop = 0; mine = 0; lost = 0; left = 0; ended = 0; filled = 0; own = 0; txd <= 1;
     end else begin
         case (phase)
             JOIN: begin         // eleven recessive bits before anything else, section 2 and 8 rule 12
@@ -144,6 +145,7 @@ always @(posedge clk) begin
                 if (!bad && n == 9) begin
                     out_valid <= 1;
                     out_data <= {3'd0, lost, mine, 3'b100};
+                    own = mine;
                     if (mine) leave;
                     phase = SPACE;
                     n = 0;
@@ -166,7 +168,7 @@ always @(posedge clk) begin
                 else if (!b && FAULT != 15 && !(FAULT == 20 && remote)) start(0);                               // the third bit is a start of frame
                 else if (n == 3 || (FAULT == 2 && n == 2)) begin
                     phase = IDLE;
-                    if (waiting && !(FAULT == 21 && remote)) tx = 0;
+                    if (waiting && !(FAULT == 21 && remote) && !(FAULT == 22 && own)) tx = 0;
                 end
             end
         endcase

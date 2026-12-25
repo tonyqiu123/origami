@@ -17,6 +17,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import fetch                                                        # noqa: E402
 from can_sim import test_can_node                                   # noqa: E402
+import line_sim                                                     # noqa: E402
 import usb_traffic                                                  # noqa: E402
 from usb_packets import UsbPackets                                  # noqa: E402
 from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2812       # noqa: E402
@@ -43,10 +44,10 @@ class Bench:
         nobody drives, 1 if it is not given. echo = {input: output} makes the input 0 whenever that output is 0, as on a CAN bus.
         `pin_hz` is the rate of a model that makes the clock of the shell, for shells whose clk is a pin."""
         self.dut, self.models = dut, list(models)
-        hz = CORE["virtual_clock_hz"]
-        self.period = round(1e12 / (pin_hz if hz == "pin" else hz) / STEPS) * STEPS       # ps
         self.pins = {name: self._place(where) for name, where in CORE["pins"].items()}
         self.clock_pin = next((name for name, (port, _) in self.pins.items() if port == "clk"), None)
+        hz = pin_hz if "clock_pin" in CORE or CORE["virtual_clock_hz"] == "pin" else CORE["virtual_clock_hz"]
+        self.period = round(1e12 / hz / STEPS) * STEPS       # ps
         self.clk = 0                # the level of that pin
         # `lock_on` of the entry: the clock starts anew at these edges of a pin. LOCK=0 leaves it running freely, to show what that breaks.
         lock = CORE.get("lock_on") if int(os.environ.get("LOCK", "1")) else None
@@ -1270,7 +1271,16 @@ TESTS = {
     "jtag_target": lambda dut: test_jtag_target(dut),
     "swd_target": lambda dut: test_swd_target(dut),
     "usb_receiver": lambda dut: test_usb_receiver(dut),
-    "can_node": lambda dut: test_can_node(dut, LINK, int(os.environ.get("LOCK", "1")), os.environ.get("SHORT") == "1"),
+    "can_node": lambda dut: test_can_node(dut, LINK, int(os.environ.get("LOCK", "1")),
+                                           "short" if os.environ.get("SHORT") == "1" else "rest" if os.environ.get("REST") == "1" else ""),
+    "mdio_master_alexforencich": lambda dut: line_sim.test_mdio_master(dut, CORE, LINK),
+    "tm1637_alangarf": lambda dut: line_sim.test_tm1637(dut, CORE, LINK),
+    "ir_remote_matthewpoh": lambda dut: line_sim.test_ir_remote(dut, CORE, LINK),
+    "diff_manchester_encoder_alxlcv": lambda dut: line_sim.test_diff_manchester_encoder(dut, CORE, LINK),
+    "diff_manchester_decoder_alxlcv": lambda dut: line_sim.test_diff_manchester_decoder(dut, CORE, LINK),
+    "spdif_rx_benpayne": lambda dut: line_sim.test_spdif_receiver(dut, CORE, LINK),
+    "servo_pwm_ch_ghlhub": lambda dut: line_sim.test_servo(dut, CORE, LINK),
+    "quad_decoder_swaathir": lambda dut: line_sim.test_quadrature(dut, CORE, LINK),
     "i2c_slave_alexforencich": lambda dut: test_i2c_target(dut, "standard"),
     "i2c_master_alexforencich": lambda dut: test_i2c_controller(dut, "standard", int(os.environ.get("READ", "0"))),
 }
