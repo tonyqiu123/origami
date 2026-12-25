@@ -15,6 +15,7 @@ PDK's own files.
 import os
 import re
 
+from librelane.logging import info
 from librelane.state import DesignFormat, State
 from librelane.steps import OpenROAD, Step, StepError
 
@@ -73,19 +74,20 @@ class IRDropReport(OpenROAD.IRDropReport):
     name = 'IR Drop Report, Empty SRAM Blockages Removed'
 
     def run(self, state_in, **kwargs):
+        folder = os.path.abspath(self.step_dir)
         lefs = [str(self.config['TECH_LEFS'][k]) for k in self.config['TECH_LEFS']][:1]
         lefs += [str(p) for p in self.config['CELL_LEFS']] + [str(p) for p in self.config['PAD_LEFS'] or []]
         for master, macro in self.config['MACROS'].items():
             lef, gds = str(macro.lef[0]), str(macro.gds[0])
             try: text, gone, pins = outline_without_empty_blockages(lef, gds, master)
             except ValueError as e: raise StepError(f'{master}: {e}')
-            path = os.path.join(self.step_dir, f'{master}.check_only.lef')
+            path = os.path.join(folder, f'{master}.check_only.lef')
             with open(path, 'w', encoding='utf-8') as f: f.write(text)
-            self.info(f'{master}: {len(gone)} {LAYER} blockages between supply pins hold no metal in the GDS ({pins} supply pin shapes found in it). Removed for this check only.')
+            info(f'{master}: {len(gone)} {LAYER} blockages between supply pins hold no metal in the GDS ({pins} supply pin shapes found in it). Removed for this check only.')
             lefs.append(path)
-        odb = os.path.join(self.step_dir, 'check_only.odb')
-        script = os.path.join(self.step_dir, 'check_only.tcl')
+        odb = os.path.join(folder, 'check_only.odb')
+        script = os.path.join(folder, 'check_only.tcl')
         with open(script, 'w', encoding='utf-8') as f:
             f.write('\n'.join([f'read_lef {{{p}}}' for p in lefs] + [f'read_def {{{state_in[DesignFormat.DEF]}}}', f'write_db {{{odb}}}', 'exit', '']))
-        self.run_subprocess([self.get_openroad_path(), '-exit', '-no_splash', script], log_to=os.path.join(self.step_dir, 'check_only.log'))
+        self.run_subprocess([self.get_openroad_path(), '-exit', '-no_splash', script], log_to=os.path.join(folder, 'check_only.log'))
         return super().run(State(state_in, overrides={DesignFormat.ODB: type(state_in[DesignFormat.DEF])(odb)}, metrics=state_in.metrics), **kwargs)
