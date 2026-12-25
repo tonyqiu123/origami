@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         sheets: [2]
-        include: [{ core: i2c_controller, sheets: 1 }, { core: spi_target, sheets: 1 }]
-        core: [can_level_bit_wangxuan, i2c_master_alexforencich, jtaglet_chrispville, opendap_sw_dp_wren6991, swdcap_disdi, sockit_owm_freecores, ws2812_sequence_splinedrive, simpleuart_picorv32, spireg_opensatellite, i2c_controller, spi_target]
+        include: [{ core: i2c_controller, sheets: 1 }, { core: spi_target, sheets: 1 }, { core: jtag_target, sheets: 1 }, { core: swd_target, sheets: 1 }]
+        core: [i2c_master_alexforencich, i2c_controller, spi_target, jtag_target, swd_target, can_level_bit_wangxuan, jtaglet_chrispville, opendap_sw_dp_wren6991, swdcap_disdi, sockit_owm_freecores, ws2812_sequence_splinedrive]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
