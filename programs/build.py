@@ -74,6 +74,17 @@ def published(names, pool):
     return '\n'.join(['| Published program | Words a pass | Words in all | Allowed | Proof of the file |', '|---|---|---|---|---|'] + rows), failed
 
 
+def save(n, core, r, d, files, how, proof):
+    """Writes programs/build/NAME.json: a compiled program with all that the host and the benches need."""
+    from origami.build import as_dict
+    j = as_dict(r, d, files, core['parameters'], {}, proof, how.get('clock_pin'))
+    j.update({k: core[k] for k in ('ticks', 'tick_edges', 'lock_on') if k in core})
+    j['virtual_clock_hz'], j['most_hz'] = core.get('virtual_clock_hz'), CLOCK_HZ // r.n
+    os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
+    json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
+    return j
+
+
 def keep(n, core, j):
     """Writes programs/NAME.json, with the origin and the licence of the core."""
     sys.path.insert(0, os.path.join(ROOT, 'cores'))
@@ -97,9 +108,8 @@ def main():
         print(table)
         if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(table + '\n')
         sys.exit(bool(failed))
-    from origami.build import as_dict, build, total
+    from origami.build import build, total
     names = names or list(settings)
-    os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
     rows, failed = [], []
     for n in names:
         core = pool[n]
@@ -108,10 +118,7 @@ def main():
         try: r, d, proof = build(files, top, params=core['parameters'], do_prove='--no-prove' not in sys.argv, **{'abc': False if '--no-abc' in sys.argv else None, **how})
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
-        j = as_dict(r, d, files, core['parameters'], {}, proof, how.get('clock_pin'))
-        j.update({k: core[k] for k in ('ticks', 'tick_edges', 'lock_on') if k in core})
-        j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
-        json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
+        j = save(n, {**core, 'virtual_clock_hz': need}, r, d, files, how, proof)
         if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE: keep(n, core, j)
         fits = 'unknown' if not need else 'yes' if need * r.n <= CLOCK_HZ else 'NO'
         rows.append(f'| {n} | {r.n} | {total(r)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')

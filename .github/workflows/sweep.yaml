@@ -39,9 +39,17 @@ jobs:
       - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
       - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
         run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
+      - name: The best program on the chip's RTL, with the bench of the core
+        env: { NAME: '${{ matrix.core }}' }
+        run: |
+          if [ -f programs/build/$NAME.json ]; then
+            $(cat python_path) -m pip install -q -r test/requirements.txt
+            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
           path: |
-            programs/build/sweep_*.json
+            programs/build/*.json
+            programs/build/chip_*.txt
             build/proof

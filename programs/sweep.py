@@ -13,7 +13,8 @@ The same steps for every core, with nothing chosen for the core at hand. This is
   5. two sheets, split into pages by each register of 2 to 5 bits
 It stops at the first step with a program that is fast enough, and proves that one. Each step has --minutes of time. settings.json is not read.
 
-Writes programs/build/sweep_NAME.json and prints one table row. It ends with an error only if the tool itself breaks: a core that does not fit is a result.
+Writes programs/build/sweep_NAME.json and prints one table row. A program that is fast enough and proved goes to programs/build/NAME.json, so that
+test/pool/run.py NAME can run it on the chip. It ends with an error only if the tool itself breaks: a core that does not fit is a result.
 """
 import collections
 import concurrent.futures as cf
@@ -25,7 +26,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, HERE]
-from build import CLOCK_HZ, cores, options, sources                                             # noqa: E402
+from build import CLOCK_HZ, cores, options, save, sources                                             # noqa: E402
 from origami.build import build, total                                              # noqa: E402
 from origami.front import Design                                                # noqa: E402
 
@@ -87,8 +88,9 @@ def main():
             config, n, words, _ = best()
             out['best'] = {'config': config, 'words_a_pass': n, 'words': words, 'fits': fits()}
             try:
-                r, _, proof = build(files, top, do_prove=True, log=lambda *_: None, **config)
+                r, d, proof = build(files, top, do_prove=True, log=lambda *_: None, **config)
                 out['proved'] = bool(proof) and r.n == n
+                if out['proved'] and fits(): save(name, {**core, 'virtual_clock_hz': need}, r, d, files, config, proof)
             except Exception as e: out['why'] = f'proof: {type(e).__name__}: {str(e).strip()[-200:]}'
         elif not out['why']: out['why'] = collections.Counter(t[3] for t in out['tries']).most_common(1)[0][0]
     flat = sorted(t[1] for t in good() if 'page' not in t[0] or t[0]['page'] == known.get('page'))
