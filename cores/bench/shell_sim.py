@@ -259,6 +259,10 @@ async def test_uart(dut, baud):
     try:
         await bench.until(lambda: not (can_send and len(peer.received) < len(BYTES))
                           and not (can_receive and len(bench.got) < len(BYTES)), round(20 * bit * len(BYTES)))
+    except AssertionError as err:
+        if not can_send:
+            raise
+        raise AssertionError(f"{err}. The other side heard {peer.received} and {len(peer.errors)} broken characters") from None
     finally:
         dut._log.info(f"result: sent {peer.received if can_send else '-'}, received {bench.got if can_receive else '-'}")
     await bench.clock(round(4 * bit))

@@ -757,8 +757,11 @@ FAULTS |= {
     "uart_tx_ben_marshall": uart(1_000_000, 9_600, True, False),
     "uart_rx_wangxuan": uart(1_000_000, 9_600, False, True),
     "uart_tx_wangxuan": uart(1_000_000, 9_600, True, False),
-    # Its receiver looks at the end of a bit and takes 0x4F for 0xA7, see its details in pool.json.
-    "uart8_hell03end": uart(1_111_111, 1_200, True, True, broken=fails("uart8_hell03end")),
+    # Its receiver looks at the end of a bit. Which bytes come out wrong depends on the phase of its divider, see its details in pool.json. So the core as it
+    # is runs in three phases. Every one of them has to give a list that `fails` knows.
+    "uart8_hell03end": uart(1_111_111, 1_200, True, True, broken=fails("uart8_hell03end")) | {
+        f"the core as it is: it fails when the line comes {n} clocks later too": (0, fails("uart8_hell03end"), {
+            "extra": f"reg [{n - 1}:0] late = -1; always @(posedge clk) late <= {{late[{n - 2}:0], ui_in[0]}};", "c_ui_in": f"{{ui_in[4:1], late[{n - 1}]}}"}) for n in (20, 40)},
     "spi_master_nandland": spi_controller(late_select=True),
     "spi_master_cs_nandland": spi_controller(),
     "spi_module_janschiefer": spi_controller(broken=fails("spi_module_janschiefer")),
