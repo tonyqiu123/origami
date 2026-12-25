@@ -210,3 +210,19 @@ words without a pause are the data of two LEDs. The sheet does not say which par
 Result: the bench asked for something that neither the data sheet nor the shell promises, and it is corrected. The core sends one word. It works
 out the length of a reset code but uses it nowhere, and its own project joins the words of a chain with it and leaves the pause to the SPI host.
 The bench keeps the pause, as it did before. So it does not show that this core needs a host that waits, and the pool entry says so.
+
+## 17. A select that falls together with the first edge of SCK (2026-12-25, settled)
+Design says: spi_module_janschiefer starts a byte in the first clock in which its divider holds SCK low. SCK is low for two clocks. If the byte
+comes in the second one, the select falls at the same instant as SCK rises.
+
+Bench says: `spi.lead: first clock edge 0.0 ns after select, need 3.0`. Eight bytes come after pauses that meet each of the four phases of SCK. The
+first three met three phases and were right on the wires. The fourth and the fifth met the last phase, and there the select and the edge came
+together both times, at 472.5 us and at 538.5 us. The 14 bytes in a row before that were right, and the bench had only those until this day.
+
+Standard says: SPI has no formal standard. The Motorola Block Guide, 4.4.2, asks for half a clock cycle from the select to the first edge (tL). The
+flash W25Q128JV asks for 3 ns (tSLCH), and the bench asks for no more than that. Zero is too short for both. With CPHA = 0 the target puts its first
+bit out when it is selected, and that same edge takes it.
+
+Result: the bench is right, and the core stays as it is. Its README does not say that a word may only start in some of the clocks, and its own
+test bench asks for the next word as soon as one is over, so it never meets a pause. The shell passes the byte on as the README describes, and it is
+not changed to hide this. The pool entry says when the core is safe, and its field `fails` has the message.

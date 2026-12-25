@@ -24,6 +24,8 @@ What the planted faults showed about the benches themselves, all corrected since
   SPI, CAN  The same with 0x5A and 0xC3 for spireg, and with 0xA5, 0x00 and 0xFF for can_top. Now 0x35 and 0xC8 are among the bytes.
   SPI   Controllers that take the lowest bit first, or read 0xFF whatever comes, got through: the flash of the bench answered nothing while they listened.
         Now the other side sends a byte in each select.
+  SPI   A controller got through, spi_module_janschiefer, whose select can fall together with the first edge of SCK. That happens in one of four phases, and
+        only to a byte after a pause, and only the first byte came after one. Now eight more do, in each phase. checkers/DISPUTES.md, 17
   UART  Receivers that look at a bit just after its beginning or just before its end got through, and in one of three benches one that is 6 % too fast.
         The other side had the exact rate. Now it also sends 2.5 % too slowly and 2.3 % too fast, the ends of the extended range in V.14, section 3.
   I2S   A receiver that takes left for right got through. The bench now looks at the place of the first word.
@@ -32,8 +34,8 @@ What the planted faults showed about the benches themselves, all corrected since
         one reads after 18 us. The other side held a 0 for 20 us before, now for the 15 us that a controller can count on.
   CAN   "Does not acknowledge" and "acknowledges one bit late" got through because they never changed a bit. Corrected, they are found.
   WS2812  For one round the bench asked the core for the pause between two refreshes, which is not its task. checkers/DISPUTES.md, 16
-A core that fails its bench as it is (spi_slave_nandland, uart8_hell03end, usb_hid_host_min_nand2mario) hides a fault that is added to it. Its list says how
-it fails, and the faults of the first two are in a reference core.
+A core that fails its bench as it is (the field `fails` in pool.json) hides a fault that is added to it. Its list expects that failure, with the
+reason from there, and its faults are in a reference core. Only those of the USB host are in the core itself.
 """
 import os
 import re
@@ -598,6 +600,11 @@ def slower(clocks):
             "c_clk": "clk && run", "out_valid": "o_out_valid && run", "in_ready": "o_in_ready && run", "c_in_valid": "in_valid && run"}
 
 
+def fails(name):
+    """What the bench says of a core of the pool that it rejects as it is, from pool.json."""
+    return next(c for c in fetch.load_all() if c["name"] == name)["fails"]
+
+
 def uart(hz, baud, sends, receives, broken=None):
     """What can be wrong with 8N1. X3.16 for the elements, X3.15 for the order of the bits, TL16C550C for a usual receiver.
     `broken`: the bench rejects the core as it is, with this in the message. The faults are not in the core, so they count all the same."""
@@ -641,12 +648,13 @@ def uart(hz, baud, sends, receives, broken=None):
     return out
 
 
-def spi_controller(late_select=False):
-    """Mode 0 of the Motorola SPI Block Guide, with one byte for each select. `late_select`: the select may rise with the last edge of SCK."""
+def spi_controller(late_select=False, broken=None):
+    """Mode 0 of the Motorola SPI Block Guide, with one byte for each select.
+    `late_select`: the select may rise with the last edge of SCK. `broken`: the bench rejects the core as it is, with this in the message."""
     def fault(n):
         return reference(n, "spi_reference.v")
     out = {
-        "none": (0, None, {}),
+        "the core as it is: after a pause its select can fall with the first edge of SCK" if broken else "none": (0, broken, {}),
         "none, another controller": (0, None, fault(0)),
         "sends the lowest bit first": (0, r"assert \[249, 242", fault(1)),
         "takes the lowest bit first": (0, r"received \[52, 150", fault(2)),
@@ -676,10 +684,10 @@ BIT_LATE = "reg [1:0] was = 0; always @(posedge ui_in[0]) was[0] <= %s; always @
 FIRST_CLOCK = "reg seen = 0; always @(negedge ui_in[0] or posedge ui_in[2]) seen <= !ui_in[2];"
 
 
-def spi_target(miso, off_bus, instead=None):
+def spi_target(miso, off_bus, instead=None, broken=None):
     """The same block guide from the other side. `miso` is the output with MISO on its bit 0. `off_bus`: it lets go of MISO without a select.
-    `instead` is a reference for a core that the bench rejects as it is. A fault in such a core would prove nothing: the first run showed the
-    message of the core itself for two of them."""
+    `instead` is a reference for a core that the bench rejects as it is, with `broken` in the message. A fault in such a core would prove nothing:
+    the first run showed the message of the core itself for two of them."""
     wrong = r"AssertionError: \["
     width = {"uio_out": 8, "uo_out": 6}[miso]
     out = {
@@ -700,7 +708,7 @@ def spi_target(miso, off_bus, instead=None):
         out["drives MISO without a select"] = (0, r"miso is driven", {"uio_oe": "8'h01"})
     if instead:
         out = {"none, another target" if name == "none" else name: (variant, reason, {**change, "core": instead}) for name, (variant, reason, change) in out.items()}
-        out["the core as it is: it sends its first bit twice"] = (0, r"received=\[203\]", {})
+        out["the core as it is: it sends its first bit twice"] = (0, broken, {})
     return out
 
 
@@ -750,11 +758,11 @@ FAULTS |= {
     "uart_rx_wangxuan": uart(1_000_000, 9_600, False, True),
     "uart_tx_wangxuan": uart(1_000_000, 9_600, True, False),
     # Its receiver looks at the end of a bit and takes 0x4F for 0xA7, see its details in pool.json.
-    "uart8_hell03end": uart(1_111_111, 1_200, True, True, broken=r"got \[167, 0, 255, 85, 170, 129"),
+    "uart8_hell03end": uart(1_111_111, 1_200, True, True, broken=fails("uart8_hell03end")),
     "spi_master_nandland": spi_controller(late_select=True),
     "spi_master_cs_nandland": spi_controller(),
-    "spi_module_janschiefer": spi_controller(),
-    "spi_slave_nandland": spi_target("uio_out", True, "spi_target_reference.v"),
+    "spi_module_janschiefer": spi_controller(broken=fails("spi_module_janschiefer")),
+    "spi_slave_nandland": spi_target("uio_out", True, "spi_target_reference.v", fails("spi_slave_nandland")),
     "spireg_opensatellite": spi_target("uo_out", False),
     # UM10204
     "i2c_slave_alexforencich": {
@@ -839,7 +847,7 @@ always @(posedge clk) begin was <= o_uo_out[0]; low <= o_uo_out[0] ? 0 : low == 
     # USB 2.0, chapters 7 and 8, low speed: eight clocks to a bit
     # The core as it is fails, checkers/DISPUTES.md, 7. So each reason here is one that the core alone does not give.
     "usb_hid_host_min_nand2mario": {
-        "the core as it is: its ACK comes too late": (0, r"usb\.eop_width: SE0 lasts 2000 ns\s.*usb\.late: ACK starts 8\.4", {}),
+        "the core as it is: its ACK comes too late": (0, fails("usb_hid_host_min_nand2mario"), {}),
         "D+ for D-": (0, r"not done after", {"c_uio_in": "{uio_in[7:2], uio_in[0], uio_in[1]}", "uio_out": "{6'd0, o_uio_out[0], o_uio_out[1]}"}),
         "drives the bus for five bits after a packet": (0, r"two drivers on d[pm]", {
             "extra": "reg [39:0] on = 0; always @(posedge clk) on <= {on[38:0], o_uio_oe[0]};",

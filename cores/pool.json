@@ -8,6 +8,7 @@
   "clocks": "clocks in the core inside its shell",
   "same_pass": "the pass shows the pins as they are after its clock edge. One rule for this file and for the hold-out test, in the words of draw.py: same_pass if the core answers a clock made by somebody else, or makes a clock on its pins and reads the answer only one virtual clock after the edge",
   "status": "what has been run on the shell so far",
+  "fails": "only for a core that fails its own bench as it is, in an ordinary simulator: a regular expression that is found in the message of the bench. bench/planted.py looks for it, and so does the test on the chip, where the core has to fail for the same reason",
   "notes": "one line of 160 characters at most, for a table",
   "details": "what else to know before working with the core",
   "data": "files that the core reads while it is compiled or simulated, by their path from the repository. Start the tool there"
@@ -342,6 +343,7 @@
    },
    "notes": "It fails in an ordinary simulator too: it sends its first bit twice, so a controller reads 0x96 as 0xCB. What it receives is right.",
    "details": "Two clocks (clk and SCK), select as an asynchronous reset that loads data, and a high impedance value inside the core. MISO changes on the rising edge, which is the sampling edge in mode 0, and the first bit is sent twice. A controller that samples on the edge reads 0x96 as 0xCB. It needs a controller that samples later. same_pass: it answers SCK, a clock of the other side.",
+   "fails": "received=\\[203\\]",
    "status": "receives right, but fails its simulation on MISO. Yosys 0.72: 44 flip-flops"
   },
   {
@@ -599,6 +601,7 @@
    },
    "notes": "It fails in an ordinary simulator too: it samples at the end of a bit and reads 0x4F as 0xA7, and it sends its top data bit again as the stop bit.",
    "details": "Two clocks derived in logic, no reset, blocking and non-blocking writes to the same registers in the receiver, state codes held in registers. The dividers count one clock too many, and a count that is a power of two is cut to 0, so the clock has to be chosen with care: at 1,228,800 Hz the core does not work. The receiver takes each bit about 32 sixteenths of a bit after the start edge and later, so at the end of the bit and not in its middle, and its clock is never faster than the nominal one. 8 of 13 bytes were received wrong, for example 0x4F as 0xA7. The transmitter does not drive the line high in its stop state, so the top data bit stays there in place of the stop bit: only the 3 of 13 bytes with that bit set got through.",
+   "fails": "got \\[167, 0, 255, 85, 170, 129",
    "status": "fails its simulation in both directions. Yosys 0.72: 62 flip-flops",
    "includes": [
     "uart/UartStates.vh"
@@ -649,9 +652,10 @@
     ],
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
-   "notes": "It needs a running SCK as an input, made by a divider of the same repository. The select is on a uio pin, so it needs a pull-up until the program starts.",
-   "details": "Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample.",
-   "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys 0.72: 24 flip-flops"
+   "notes": "It fails in an ordinary simulator too: after a pause its select can fall with the first SCK edge, in one phase of four. Bytes without a pause are right.",
+   "details": "Safe: bytes that follow each other without a pause, the 14 in a row of the bench were right. Not safe: a byte that comes after a pause, and the first byte is one too. The core needs a running SCK as an input, made by a divider of the same repository, and a byte that finds it at rest starts in the next clock in which that SCK is low. SCK is low for two clocks. If in_valid rises in the second one, the select falls together with the first rise of SCK, and a target that needs time between the two can miss the first bit. Measured with pauses that meet all four phases: the wires were right in three, and wrong both times in the fourth. Nothing in the shell or on the chip keeps a byte out of that phase. checkers/DISPUTES.md, 17. Some registers have neither reset nor initial value. The module can also be a target, but only for a clock it can sample. The select is on a uio pin, so it needs a pull-up until the program starts.",
+   "fails": "spi\\.lead: first clock edge 0\\.0 ns after select",
+   "status": "right for bytes in a row, but fails its simulation for a byte after a pause (checkers/DISPUTES.md, 17). Yosys 0.72: 24 flip-flops"
   },
   {
    "name": "spireg_opensatellite",
@@ -1343,6 +1347,7 @@
    },
    "notes": "It fails in an ordinary simulator too: its ACK starts 8.4 bit times after a report, and USB allows 7.5. Its clock of 12 MHz leaves five slots.",
    "details": "Its program is a ROM of 700 words of 4 bits, read from a file. The path starts at the root of the repository, so tools have to be started there (fetch.work_dir). In simulation it sets up a low speed keyboard and reads its keys, but its ACK starts 8.4 bit times after a report, and USB 2.0 section 7.1.18.1 allows a host 7.5. Its first keep-alive is also too long in simulation, from a counter without a reset value. Run with the core's own SIM_FAST, which shortens its waits.",
+   "fails": "usb\\.eop_width: SE0 lasts 2000 ns\\s.*usb\\.late: ACK starts 8\\.4",
    "status": "fails its simulation (checkers/DISPUTES.md, 7), but the keys arrive. Yosys 0.72: 208 flip-flops and 2920 bits of memory"
   },
   {

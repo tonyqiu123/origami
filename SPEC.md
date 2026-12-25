@@ -119,6 +119,16 @@ One byte operation does a CRC or LFSR step over four state bytes with a polynomi
 polynomial. It costs one slot a bit. The compiler finds such a register in ordinary Verilog by itself, in either shift direction, and works out the polynomial. In our CAN node the
 15 bit check sum takes one byte slot a bit.
 
+### How the compiler fills the two slots
+Yosys turns the Verilog into registers and logic. The compiler looks at each byte of a register and asks if an operation of the byte unit does what the logic does:
+an addition of a constant, a load, a shift, a CRC step. If one does, that byte costs one byte slot. All other logic goes to the bit slot as tables of three inputs.
+It searches for an order in which both slots are busy, and a proof follows at the end (section 9).
+
+- **Registers of several bytes.** A counter of 16 bits is two additions, and the second takes the carry of the first. Shift registers work in the same way.
+- **Wide comparisons.** `count == 1249` is one comparison for each byte, and all of them write the same flag.
+- **Patches.** If an operation is right for most bits of a byte, the bit slot corrects the others.
+- **Both ways.** Comparing in the byte unit is not always shorter than tables. The compiler searches both to the end and keeps the better program.
+
 ## 4. Instruction word (version 0.4)
 
 The machine sees one space of 32 bytes. The same space can be read as 256 bits: bit n is bit n mod 8 of byte n div 8.
@@ -251,6 +261,8 @@ I(k) instead, as soon as they are ready. The proof then compares the pins with t
 bench of our own SPI and JTAG targets: they passed in an ordinary simulator, and on the chip every answer came one bit late.
 The rule: a design needs this mode if it answers a clock made by somebody else, or if it makes a clock on its pins and reads the answer only one virtual clock after the edge.
 An open I2S receiver is of the second kind.
+The same rule holds for the open cores of our table and for those of the hold-out test, where it is in `cores/draw.py`. Our CAN node uses the mode for a reason of its own:
+it has one clock in each bit, so a pin that changes one clock later is a whole bit late.
 
 **The same word in every state.** If the host counts on the time from the clock to the pins, as for a CAN node whose bits must all have the same length, the compiler can
 make every page show its pins in the same word.

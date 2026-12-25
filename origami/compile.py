@@ -142,7 +142,20 @@ class Problem:
             self.assume.append(g.any_([self.value_is(bits, v) for v in vals]))
         for a in self.assume: self.sat.add([a])
         self.samples = self.make_samples(random.Random(1))
+        self.loose = self.loose_bits()
         self.tests = {}                         # literal of a comparison -> the input that stands for it, see map_tests
+
+    def loose_bits(self):
+        """Addresses of the bits of link in that can change something while in_valid is 0. Many designs load a byte all the time and use it only if it was one."""
+        g, a_of = self.g, {a: n for n, a in self.addr_of_pi.items()}
+        if isa.IN_VALID not in a_of: return []
+        out, all_ = [], [*self.d_lit.values(), *(l for a, l in self.show.items() if a < 248), *(g.and_(self.show.get(isa.PUSH, 0), l) for a, l in self.show.items() if a >= 248)]
+        for a in range(8 * isa.IN_DATA, 8 * isa.IN_DATA + 8):
+            if a not in a_of: continue
+            hit = [l for l in all_ if a_of[a] in g.support([l])]
+            diff = g.any_([g.xor(x, y) for x, y in zip(*(g.subst(hit, {a_of[a]: v}) for v in (0, 1)))])
+            if hit and self.sat.sat([diff, 2 * a_of[isa.IN_VALID] ^ 1]): out.append(a)
+        return out
 
     def successors(self):
         """[(value, literal that is true when it comes next)] for the register this page is about."""
@@ -811,6 +824,13 @@ class Program:
                     if v[0] == 's' and v[1] != getattr(o, 'cur', None): o.reads.add(v[1])
             for x in (o.guard, o.data):
                 if x and x[0][0] == 's' and x[0][1]: o.reads.add(x[0][1])
+        # A bit of link in that matters without a byte there may be read only once: it can be another one in every word.
+        for a in p.loose:
+            who = [o for o in self.ops if any(v == ('s', a) for v, _ in o.ins)]
+            if len(who) < 2: continue
+            c = Op('lut', ('temp',), tt=0b10, ins=[(('s', a), 0)], reads={a}, note='link in')
+            for o in who: o.ins = [(('o', c), i) if v == ('s', a) else (v, i) for v, i in o.ins]; o.reads.discard(a)
+            self.ops.append(c)
         # A patch that takes its new value from the byte that the operation changes. Only in the same word do both see the old byte.
         # There is one table in a word, so a second such patch gets its value through a temporary.
         chain_of = {o.id: list(c.values()) for c in chains.values() for o in c.values()}

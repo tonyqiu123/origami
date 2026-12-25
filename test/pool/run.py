@@ -3,6 +3,8 @@ and know nothing about the chip: python test/pool/run.py [NAME ...]
 
 Build the programs first: python programs/build.py
 PROGRAMS=<folder> takes them from another folder.
+
+A core that fails its bench in an ordinary simulator too has the reason in the field `fails` of its entry. On the chip it must fail with the same reason.
 """
 import json
 import os
@@ -51,8 +53,10 @@ def main():
             try: xml, log, j = run(n, pool[n], extra)
             except (Exception, SystemExit) as e: print(f'FAIL {n}: {type(e).__name__} {e}'); bad += 1; continue
             notes = ' '.join(re.findall(r'((?:measured|SCL runs).*)', log))
-            if '<failure' in xml or '<error' in xml or 'still running at a tick' in log:
-                bad += 1; print(f'FAIL {n} {extra or ""}: {(re.findall(r"(?:AssertionError|still running)[^\n]*", log) or ["see the log"])[-1]}')
+            wrong, same = '<failure' in xml or '<error' in xml or 'still running at a tick' in log, pool[n].get('fails')
+            why = (re.findall(r'(?:AssertionError|still running)[^\n]*', log) or ['see the log'])[-1]
+            if wrong and same and 'still running' not in log and re.search(same, log[log.find('AssertionError'):]): print(f'same {n} {extra or ""} on the chip as its source, {j["longest_pass"]} words a pass. It fails with {why}')
+            elif wrong or same: bad += 1; print(f'FAIL {n} {extra or ""}: {why if wrong else "passes, and its source does not"}')
             else: print(f'ok   {n} {extra or ""} on the chip, {j["longest_pass"]} words a pass, clock {pool[n]["virtual_clock_hz"]} Hz. {notes}')
     sys.exit(bool(bad))
 
