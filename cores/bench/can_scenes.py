@@ -5,6 +5,7 @@ Every scene is played twice: with the core, and in Python with `Ideal`, the CAN 
 levels on the bus at the same times, tell its host the same, and leave the other nodes with the same frames and errors. checkers/can.py then
 reads the bus on its own.
 """
+import math
 import random
 from typing import NamedTuple
 
@@ -44,11 +45,65 @@ class Event(NamedTuple):
 
 class Ideal(Active):
     """The node under test as it should be. It does what the comment at the top of own/can_node.v promises: it waits for eleven recessive bits
-    (section 2; 8, rule 12), sends no overload frames, and only receives a frame that starts in the third bit of the pause."""
+    (section 2; 8, rule 12), sends no overload frames, and only receives a frame that starts in the third bit of the pause.
 
-    def __init__(self, **options):
+    A message that is pending while another one is on the bus has to start in the first bit after the pause (3.2.5). Without `given` a message is
+    pending from the moment on when the host wants to send it, also when it has to be sent again. Behind a link a node knows of it later:
+    given[n] is when the host gave the first byte for the n-th try, in ns, and `real` is what the node under test then put on the wire.
+    A message that came in the last half bit before a start may take that start or the next one, and here it does what the real one did.
+    Up to there the way through the link counts, and no standard says how long that is."""
+
+    def __init__(self, given=None, real=None, **options):
         super().__init__(RATE, pins={"tx": "txd", "rx": "can"}, **options)
         self.events, self.seen, self.six = [], [], False
+        self.given, self.real, self.tries = given, real, 0
+        self.held = []              # [message, time from which it is pending], not in the queue yet
+        self.free = None            # since when the bus is free, None while there is a frame or a pause
+
+    def send(self, *args, **options):
+        super().send(*args, **options)
+        if self.given is not None:
+            self._hold()
+
+    @property
+    def idle(self):
+        return super().idle and not self.held
+
+    def _hold(self):
+        """Takes the last message out of the queue until the host has given it."""
+        self.held.append([self._queue.pop(), None])
+        self._next()
+
+    def _next(self):
+        """Plans when the first message that is held is pending. Only one can be, since the host gives one after the other."""
+        if not self.held or self._queue or self.held[0][1] is not None:
+            return
+        time = max(self.given[self.tries], self.now) if self.tries < len(self.given) else self.now
+        self.tries += 1
+        self.held[0][1] = time
+        if self.free is not None:
+            self._plan()
+        elif time <= self.now:
+            self._queue.append(self.held.pop(0)[0])
+
+    def _plan(self):
+        """The bus is free since `free`, and the bits are counted from there."""
+        if self.held and self.held[0][1] is not None:
+            time = self.held[0][1]
+            start = self.free + max(math.ceil((time - self.free) / BIT - 1e-6), 0) * BIT
+            if start - time < BIT / 2 and self.real.at(start + BIT / 2):
+                start += BIT
+            if start <= self.now:
+                self._queue.append(self.held.pop(0)[0])
+            else:
+                self.at(start, lambda: self._queue.append(self.held.pop(0)[0]))
+
+    def _intermission(self):
+        begun = yield from super()._intermission()
+        if self.given is not None and not begun:
+            self.free = self._t
+            self._plan()
+        return begun
 
     def _bit(self, level):
         got = yield from super()._bit(level)
@@ -80,10 +135,15 @@ class Ideal(Active):
                 return
 
     def _frame(self, mine, begun):
+        self.free = None
         before = len(self.errors), len(self.received), len(self.sent), self.lost
         stayed = yield from super()._frame(None if begun else mine, begun)
         errors, received, sent = self.errors[before[0]:], self.received[before[1]:], self.sent[before[2]:]
         self.events.append(Event((received + sent + [None])[0], not errors, stayed, self.lost > before[3], errors[0][1] if errors else "", bool(errors) and self.six))
+        if self.given is not None and mine and not begun:
+            if not sent:                        # the host has to give it again
+                self.held.insert(0, [self._queue.pop(0), None])
+            self._next()
         return stayed
 
 
@@ -176,9 +236,9 @@ class Stage:
             and all(s.finished for s in self.scripts) and all(n.idle for n in self.nodes)
 
 
-def expected(scene):
-    """Play a scene with the ideal node. Returns (stage, node)."""
-    node = Ideal()
+def expected(scene, given=None, real=None):
+    """Play a scene with the ideal node, see there for `given` and `real`. Returns (stage, node)."""
+    node = Ideal(given, real)
     stage = Stage(node.send)
     stage.bus.models.append(node)
     scene(stage)

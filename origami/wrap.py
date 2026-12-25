@@ -96,9 +96,10 @@ def shell_wrapper(j, clock_hz, virtual_hz):
     mode = "slot0.mode = 6'b000011;"
     levels = 'ui_in'
     if j.get('ticks'): mode = f"slot0.watch = 13'h{watch(j['ticks']):x}; slot0.mode = 6'b110101; slot0.step = 1;"
-    if j.get('tick_edges') == 'rise':           # the port clk of the design is that pin
-        mode, bit = f"slot0.watch = 13'h{watch(j['ticks']):x}; slot0.mode = 6'b010101;", int(j['ticks'][0][6])
-        levels = '{' + ', '.join('clk' if i == bit else f'ui_in[{i}]' for i in reversed(range(5))) + '}'
+    if j.get('tick_edges') == 'rise' or j.get('clock_pin'):     # the port clk of the design is a pin
+        pin = j.get('clock_pin') or j['ticks'][0]
+        levels = '{' + ', '.join('clk' if i == int(pin[6]) else f'ui_in[{i}]' for i in reversed(range(5))) + '}'
+    if j.get('tick_edges') == 'rise': mode = f"slot0.watch = 13'h{watch(j['ticks']):x}; slot0.mode = 6'b010101;"
     elif j.get('lock_on'):
         pins, edges, at = lock_settings(clock_hz, virtual_hz, j)
         mode = f"slot0.lock_at = 16'd{at}; slot0.lock_win = 8'hff; slot0.watch = 13'h{pins:x}; slot0.mode = 6'd{edges | 11};"
@@ -173,6 +174,11 @@ module {j['name']} (
 {nl.join(start)}
         slot0.period = 16'd{period}; slot0.frac = 8'd{frac}; {mode}
     end
+    integer np = 0, ns_ = 0; always @(posedge fclk) begin if (slot0.push && np < 8) begin np = np + 1; $display("DBG %0t push %h o_valid %b", $time, slot0.out_data, o_valid); end
+      if (slot0.own_start && ns_ < 4) begin ns_ = ns_ + 1; $display("DBG %0t start mode %b", $time, slot0.mode); end end
+    always @(out_valid) $display("DBG %0t out_valid %b", $time, out_valid);
+    always @(rst) $display("DBG %0t rst %b", $time, rst);
+    always @(ui_in) if (ns_ < 200) $display("DBG %0t ui_in %b", $time, ui_in);
     always @(posedge fclk) if (rst_n && |late) begin $display("a pass was still running at a tick"); $fatal(1); end
 endmodule
 `default_nettype wire

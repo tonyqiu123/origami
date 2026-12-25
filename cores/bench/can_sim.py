@@ -5,6 +5,7 @@ Time does not go in steps here: each edge comes when it comes, so that a sender 
 """
 import itertools
 import math
+import os
 
 from cocotb.triggers import First, Timer
 from cocotb.utils import get_sim_time
@@ -16,18 +17,22 @@ from checkers import can
 from checkers.models.can import CanMessage
 
 PS = round(BIT * 1000)          # ps in a bit
-FREE_PS = 987_700               # the clk of the host's side of the link on the chip, in no step with the bus
+FREE_PS = int(os.environ.get("HOST_PS", "987700"))      # the clk of the host's side of the link on the chip, in no step with the bus
 
 
 class Host:
-    """Gives frames to the node, one after the other, and gives a frame again until it was sent. It does not look at the bus."""
+    """Gives frames to the node, one after the other, and gives a frame again until it was sent. It does not look at the bus. With ahead=True it
+    gives the next frame before it knows about the last one, which is only good where nothing goes wrong."""
 
-    def __init__(self):
-        self.reader, self.frames, self.queue, self.bytes, self.busy = CanHost(), [], [], [], False
+    def __init__(self, ahead=False):
+        self.ahead, self.handed = ahead, 0          # handed: how many frames of the queue the node has got or is getting
+        self.given, self.first = [], False          # when the node got the first byte of each try, ns
+        self.reader, self.frames, self.queue, self.bytes = CanHost(), [], [], []
         self.every = 0              # at least this many bits between two bytes
         self.stop_at = None         # number of a byte that comes 60 bits late, counted over all frames
         self.count, self.next = 0, 0
         self.accept = lambda now: True
+        self.log = []               # (time in bits, "takes" or "gives", byte) of the last bytes of the link
 
     def send(self, id, data=b"", extended=False, remote=False, dlc=None):
         self.queue.append(list(frame_bytes(id, data, extended, remote, dlc)))
@@ -37,9 +42,9 @@ class Host:
         return not self.queue and not self.bytes
 
     def offer(self, now):
-        if not self.busy and self.queue:
-            self.bytes += self.queue[0]
-            self.busy = True
+        if not self.bytes and self.handed < (len(self.queue) if self.ahead else min(len(self.queue), 1)):
+            self.bytes += self.queue[self.handed]
+            self.handed, self.first = self.handed + 1, True
         if not self.bytes or now < self.next:
             return None
         if self.count == self.stop_at:
@@ -48,16 +53,21 @@ class Host:
         return self.bytes[0]
 
     def taken(self, now):
-        self.bytes.pop(0)
+        self.log.append((now / PS, "gives", self.bytes.pop(0)))
+        if self.first:
+            self.given.append(now / 1000)
+            self.first = False
         self.count += 1
         self.next = now + self.every * PS
 
-    def got(self, byte):
+    def got(self, byte, now=0):
+        self.log.append((now / PS, "takes", byte))
         frame = self.reader.take(byte)
         if frame:
             self.frames.append(frame)
             if frame.mine or frame.lost:
-                self.busy = False
+                assert frame.good and frame.mine or not self.ahead, f"the node says {frame}, and nothing has disturbed it"
+                self.handed -= 1
                 if frame.good and frame.mine:
                     assert self.queue, f"the node says that it sent {frame}, and the host has given it nothing to send"
                     self.queue.pop(0)
@@ -109,7 +119,7 @@ async def play(dut, scene, link, lock, host=None, release=0, limit=60e6):
             ready, valid = str(dut.in_ready.value), str(dut.out_valid.value)
             assert valid in "01" and ready in "01", f"no known value at {bus.now:.0f} ns: out_valid {valid}, in_ready {ready}"
             if valid == "1" and accept and now > release:
-                host.got(int(dut.out_data.value))
+                host.got(int(dut.out_data.value), now)
             dut.clk.value = 1
             await Timer(1, "ps")
             if ready == "1" and offered is not None and now >= release:
@@ -229,10 +239,15 @@ def rest_before(trace, start):
     return max([(b - a) / BIT for a, b in zip(points, points[1:]) if wave.at(a)], default=0.0)
 
 
+class Enough(Exception):
+    """The one scene of ONLY is right."""
+
+
 class Test:
     def __init__(self, dut, link, lock):
         self.dut, self.link, self.lock = dut, link, lock
         self.frames, self.away = 0, 0.0
+        self.step = 5 if link else 1            # the chip's RTL is slow, so every fifth place there
 
     def done(self, name, stage, host, away=None):
         self.frames += len(host.frames)
@@ -240,15 +255,27 @@ class Test:
                            + (f", txd up to {away:.3f} bits away from its place" if away is not None else ""))
 
     async def strict(self, name, scene, host=None, exact=False):
-        """The core does the same as the ideal node, bit by bit."""
+        """The core does the same as the ideal node, bit by bit. ONLY=name in the environment plays this scene and no other, to look into it."""
+        only = os.environ.get("ONLY")
+        if only and only != name:
+            return
         ideal, node = scenes.expected(scene)
         stage, host = await play(self.dut, scene, self.link, self.lock, host, limit=ideal.bus.now + 300 * BIT)
-        away = same_levels(name, stage.bus.trace, ideal.bus.trace)
+        if self.link and not host.ahead:        # what the node has to do depends on when it got its messages
+            ideal, node = scenes.expected(scene, host.given, stage.bus.trace.wave("txd"))
+        try:
+            away = same_levels(name, stage.bus.trace, ideal.bus.trace)
+        except AssertionError as wrong:
+            place = float(str(wrong).split("from bit ")[-1].split()[0]) + 30
+            raise AssertionError(f"{wrong}. The host near it: " + ", ".join(f"{t:.2f} {what} {byte:02x}" for t, what, byte in host.log if abs(t - place) < 12)) from None
         self.away = max(self.away, away)
         same_events(name, host.frames, node.events, exact)
         same_others(name, stage, ideal)
         no_new_violations(name, stage.bus.trace, ideal.bus.trace)
         self.done(name, stage, host, away)
+        if only:
+            self.dut._log.info("result: the host " + ", ".join(f"{t:.2f} {what} {byte:02x}" for t, what, byte in host.log[:80]))
+            raise Enough
 
     def clean(self, name, stage, host, own, others, since=0.0):
         """No errors at all, and every frame has come to everybody else. `others` has the messages of each other node."""
@@ -284,54 +311,26 @@ def race(own, other, offsets):
     return scene
 
 
-async def test_can_node(dut, link, lock, short=False):
-    """`short` leaves out what is there a second time in another form: other pauses, places and kinds of frames, random traffic and the search for the
-    largest error of a clock. All faults of can_reference.v are still found, planted.py has them."""
-    test = Test(dut, link, lock)
-    step = 5 if link else 1             # the chip's RTL is slow, so every fifth place there
-    s = scenes
+async def short_form(test):
+    """Everything that one of the faults of can_reference.v needs to be found, planted.py has them, and each kind of thing that a node does."""
+    dut, link, lock, s, step = test.dut, test.link, test.lock, scenes, test.step
     await test.strict("every kind of frame", s.every_kind)
     await test.strict("lengths of 9 to 15", s.long_codes)
     await test.strict("a stuffed bit behind the check sum", s.end_with_stuffing)
     await test.strict("reserved bits", s.reserved_bits)
-    for error in (0.0, 0.005, -0.005)[:1 if short else 3]:
-        await test.strict(f"pauses of two and three bits, a sender {100 * error:+.1f} % off", s.close_starts(error))
-    await test.strict("a start at any time within a bit", s.any_phase(s.NEAR_TICK if short else s.ALL_PHASES))
+    await test.strict("pauses of two and three bits, a sender +0.0 % off", s.close_starts())
+    await test.strict("a start at any time within a bit", s.any_phase(s.NEAR_TICK))
     await test.strict("a start right after a frame without data", s.after_remote)
     await test.strict("own frames right after a remote frame", s.own_after_remote)
     await test.strict("a start right after its own remote frame", s.start_after_own_remote)
     for error in (0.005, -0.005):
         await test.strict(f"a sender {100 * error:+.1f} % off", s.other_rate(error))
-    if not short:
-        await test.strict("own frames", s.own_frames(count=20 if link else 99))
-        for error in (0.005, -0.005):
-            await test.strict(f"own frames, others {100 * error:+.1f} % off", s.own_frames(error, 11, 8 if link else 20))
-        host = Host()
-        host.every = 6
-        await test.strict("own frames from a host that takes its time", s.own_frames(seed=12, count=12), host)
     await test.strict("arbitration at every place", s.arbitration(step))
-    if not short:
-        await test.strict("three at once", s.three_at_once)
-    for m, kind in list(zip(SHORT, ("standard", "extended")))[:1 if short else 2]:
-        await test.strict(f"a 0 at each bit of a {kind} frame", s.disturbed(m, 1, step, 1 + (kind == "extended") * 2 * (step > 1)))
-        await test.strict(f"a 0 at each bit of its own {kind} frame", s.own_disturbed(m, 0, step))
-        if not short:
-            await test.strict(f"each bit of a {kind} frame wrong", s.flipped(m, step))
-            await test.strict(f"six 0s from each bit of a {kind} frame on", s.disturbed(m, 6, step))
-            await test.strict(f"the wire is cut at each bit of its own {kind} frame", s.own_disturbed(m, 1, step))
+    await test.strict("a 0 at each bit of a standard frame", s.disturbed(SHORT[0], 1, step))
+    await test.strict("a 0 at each bit of its own standard frame", s.own_disturbed(SHORT[0], 0, step))
     await test.strict("a wrong check sum that somebody acknowledges", s.wrong_sum, exact=True)
     await test.strict("overload frames of others", s.overloads)
     await test.strict("nobody acknowledges", s.nobody_there)
-
-    # A host that does not take its bytes for a while: nothing changes on the bus, and later frames are right again.
-    if not short:
-        host = Host()
-        host.accept = lambda now: not 100 * PS < now < 700 * PS
-        ideal, node = s.expected(s.every_kind)
-        stage, host = await play(dut, s.every_kind, link, lock, host)
-        same_levels("a host that does not read", stage.bus.trace, ideal.bus.trace)
-        same_events("a host that does not read", host.frames[-40:], node.events[-40:])
-        test.done("a host that does not read", stage, host)
 
     # The host does not have its next byte in time. The node breaks the frame off, and nobody takes it for a good one.
     own = CanMessage(0x0F1E2D3, b"\x12\x34\x56\x78", True)
@@ -353,15 +352,6 @@ async def test_can_node(dut, link, lock, short=False):
         assert stage.nodes[0].received == [own._replace(dlc=4)], f"{name}: others received {stage.nodes[0].received}"
         times = [b - a for a, b in dominant(stage.bus.trace)]
         assert any(5.65 < t < 11.35 for t in times) and max(times) < 11.35, f"{name}: no error flag"
-        test.done(name, stage, host)
-
-    # The host gives a frame while somebody else starts, at any time between two bits.
-    for own, other in () if short else ((CanMessage(0x100, b"\x01"), CanMessage(0x101, b"\x02")), (CanMessage(0x101, b"\x03"), CanMessage(0x100, b"\x04"))):
-        offsets = [n / 4 for n in range(20)] if link else [n / 16 for n in range(56)]
-        name = f"a frame of its own ({own.id:#x}) and one of somebody else ({other.id:#x}) at any time"
-        stage, host = await play(dut, race(own, other, offsets), link, lock)
-        read = test.clean(name, stage, host, [own] * len(offsets), [[other] * len(offsets)])
-        assert read == [other._replace(dlc=1)] * len(offsets), f"{name}: the host read {read}"
         test.done(name, stage, host)
 
     # It is switched on in the middle of the traffic of others, with and without a frame to send.
@@ -393,9 +383,47 @@ async def test_can_node(dut, link, lock, short=False):
         assert rest is None or rest > 9.8, f"{name}: it drives a 0 after at most {rest:.1f} recessive bits in a row"
         test.frames += len(host.frames)
     dut._log.info("progress: switched on in the middle of traffic is right")
-    if short:
-        dut._log.info(f"measured {test.frames} frames right in the short form, txd up to {test.away:.2f} bits away from its place")
-        return
+
+
+async def the_rest(test):
+    """The same things in other forms: other pauses, places and kinds of frames, random traffic, and the search for the largest error of a clock."""
+    dut, link, lock, s, step = test.dut, test.link, test.lock, scenes, test.step
+    for error in (0.005, -0.005):
+        await test.strict(f"pauses of two and three bits, a sender {100 * error:+.1f} % off", s.close_starts(error))
+    await test.strict("a start at any time within a bit, all of it", s.any_phase())
+    await test.strict("own frames", s.own_frames(count=20 if link else 99), Host(ahead=bool(link)))
+    if link:
+        await test.strict("own frames, each one given when the last one was sent", s.own_frames(count=20))
+    for error in (0.005, -0.005):
+        await test.strict(f"own frames, others {100 * error:+.1f} % off", s.own_frames(error, 11, 8 if link else 20))
+    host = Host()
+    host.every = 6
+    await test.strict("own frames from a host that takes its time", s.own_frames(seed=12, count=12), host)
+    await test.strict("three at once", s.three_at_once)
+    await test.strict("a 0 at each bit of an extended frame", s.disturbed(SHORT[1], 1, step, 1 + 2 * (step > 1)))
+    await test.strict("a 0 at each bit of its own extended frame", s.own_disturbed(SHORT[1], 0, step))
+    for m, kind in zip(SHORT, ("a standard", "an extended")):
+        await test.strict(f"each bit of {kind} frame wrong", s.flipped(m, step))
+        await test.strict(f"six 0s from each bit of {kind} frame on", s.disturbed(m, 6, step))
+        await test.strict(f"the wire is cut at each bit of {kind} frame of its own", s.own_disturbed(m, 1, step))
+
+    # A host that does not take its bytes for a while: nothing changes on the bus, and later frames are right again.
+    host = Host()
+    host.accept = lambda now: not 100 * PS < now < 700 * PS
+    ideal, node = s.expected(s.every_kind)
+    stage, host = await play(dut, s.every_kind, link, lock, host)
+    same_levels("a host that does not read", stage.bus.trace, ideal.bus.trace)
+    same_events("a host that does not read", host.frames[-40:], node.events[-40:])
+    test.done("a host that does not read", stage, host)
+
+    # The host gives a frame while somebody else starts, at any time between two bits.
+    for own, other in ((CanMessage(0x100, b"\x01"), CanMessage(0x101, b"\x02")), (CanMessage(0x101, b"\x03"), CanMessage(0x100, b"\x04"))):
+        offsets = [n / 4 for n in range(20)] if link else [n / 16 for n in range(56)]
+        name = f"a frame of its own ({own.id:#x}) and one of somebody else ({other.id:#x}) at any time"
+        stage, host = await play(dut, race(own, other, offsets), link, lock)
+        read = test.clean(name, stage, host, [own] * len(offsets), [[other] * len(offsets)])
+        assert read == [other._replace(dlc=1)] * len(offsets), f"{name}: the host read {read}"
+        test.done(name, stage, host)
 
     # Everybody talks at random, with clocks 1 % apart.
     for seed in range(1 if link else 3):
@@ -435,5 +463,17 @@ async def test_can_node(dut, link, lock, short=False):
             except AssertionError:
                 bad = middle
         limits.append(100 * sign * good)
-    dut._log.info(f"measured {test.frames} frames right, others may be {limits[1]:.1f} to {limits[0]:+.1f} % off, "
-                  f"txd up to {test.away:.2f} bits away from its place")
+    return f", others may be {limits[1]:.1f} to {limits[0]:+.1f} % off"
+
+
+async def test_can_node(dut, link, lock, form=""):
+    """`form` is "short" or "rest" for one half of it. On the chip both together take longer than one run may."""
+    test, text = Test(dut, link, lock), ""
+    try:
+        if form != "rest":
+            await short_form(test)
+        if form != "short":
+            text = await the_rest(test)
+    except Enough:
+        text = f", nothing but {os.environ['ONLY']}"
+    dut._log.info(f"measured {test.frames} frames right{form and ' in the form ' + form}, txd up to {test.away:.2f} bits away from its place{text}")

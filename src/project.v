@@ -63,7 +63,7 @@ module tt_um_tonyqiu123_origami (
         .status({late, o_valid}), .levels(levels[sel]), .peek(peek[sel]), .link_data(o_data[sel]), .mem_q(mem_q[sel])
     );
 
-    // ---- interrupt: address 16 enables it per sheet, for {link in has room, link out has data}
+    // ---- interrupt: address 16 enables it per sheet, for {link in holds less than 15 bytes, link out has data}
     reg  [7:0] irq_en;
     wire [3:0] room;
     always @(posedge clk or negedge rst_i)
@@ -121,17 +121,22 @@ module tt_um_tonyqiu123_origami (
 
     // ---- pins: each output keeps the value its owner last committed
     reg [21:0] pin_q;           // {uo[5:0], oe[7:0], out[7:0]}
+    wire [13:0] owned = own[0] | own[1] | own[2] | own[3];
     integer b, n;
     always @(posedge clk or negedge rst_i)
         if (!rst_i) pin_q <= 22'd0;
-        else for (n = 0; n < 4; n = n + 1)
-            if (commit[n]) begin
-                for (b = 0; b < 8; b = b + 1)
-                    if (own[n][b]) begin pin_q[b] <= staged[n][b]; pin_q[8 + b] <= staged[n][8 + b]; end
-                for (b = 0; b < 6; b = b + 1)
-                    if (own[n][8 + b]) pin_q[16 + b] <= staged[n][16 + b];
-            end
-    wire [13:0] owned = own[0] | own[1] | own[2] | own[3];
+        else begin
+            // a uio pin that nobody owns is released for good: its next owner drives it from its own first commit on, not with what the last one left
+            for (b = 0; b < 8; b = b + 1)
+                if (!owned[b]) pin_q[8 + b] <= 1'b0;
+            for (n = 0; n < 4; n = n + 1)
+                if (commit[n]) begin
+                    for (b = 0; b < 8; b = b + 1)
+                        if (own[n][b]) begin pin_q[b] <= staged[n][b]; pin_q[8 + b] <= staged[n][8 + b]; end
+                    for (b = 0; b < 6; b = b + 1)
+                        if (own[n][8 + b]) pin_q[16 + b] <= staged[n][16 + b];
+                end
+        end
     assign uio_out     = pin_q[7:0];
     assign uio_oe      = pin_q[15:8] & owned[7:0];
     assign uo_out[7:2] = pin_q[21:16];

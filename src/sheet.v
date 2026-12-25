@@ -124,8 +124,9 @@ module origami_sheet (
             irv   <= act | inj;
             if (issue) pc <= mem_addr + 8'd1;
             ir    <= act ? mem_q : inj_word;
-            pend  <= ~start & (pend | tick);
-            late  <= ~clear & (late | ((tick | start) & ~idle));
+            // a sheet that follows has no ticks of its own, so none of them may wait until it stops following
+            pend  <= ~start & ~follow & (pend | tick);
+            late  <= (late & ~clear) | (((tick & ~follow) | start) & ~idle);
         end
 
     // ---- execute
