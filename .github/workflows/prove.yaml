@@ -16,7 +16,11 @@ jobs:
       - run: $(cat python_path) cores/fetch.py
       - run: $(cat python_path) test/compiler/empty_link.py
         if: always()
-      - run: $(cat python_path) programs/sweep.py uart_tx_wangxuan --ladder
+      - run: $(cat python_path) programs/build.py jtaglet_chrispville
+        if: always()
+      - run: $(cat python_path) programs/build.py --published
+        if: always()
+      - run: $(cat python_path) test/compiler/counterexamples.py
         if: always()
       - run: $(cat python_path) programs/sweep.py spireg_opensatellite --ladder
         if: always()

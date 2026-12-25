@@ -199,11 +199,13 @@ def prove(r, files, top, params=None, keep=None):
         if dr == 'input' and n != 'clk':
             if n in p.fixed: conn.append(f'.{n}({w}\'d{p.fixed[n]})')
             else:
-                given.append(f'input [{w - 1}:0] i_{n}'); conn.append(f'.{n}(i_{n})')
-                for i in range(w): chip[p.inputs[n][i]] = f'i_{n}[{i}]'
+                given.append(f'input [{w - 1}:0] i_{n}')
+                # two ports at one pin, the clock and an input, always have the same level
+                see = [chip.setdefault(p.inputs[n][i], f'i_{n}[{i}]') for i in range(w)]
+                conn.append(f'.{n}(i_{n})' if see == [f'i_{n}[{i}]' for i in range(w)] else f'.{n}({{{", ".join(reversed(see))}}})')
             if n == 'rst': con_rst.append(".rst(1'b1)")
             elif n in p.fixed: con_rst.append(f'.{n}({w}\'d{p.fixed[n]})')
-            else: con_rst.append(f'.{n}(i_{n})')
+            else: con_rst.append(conn[-1])
         elif dr == 'output': conn.append(f'.{n}(o_{n})')
     if 'clk' in ports: conn.append(".clk(1'b0)"); con_rst.append(".clk(1'b0)")
     outs = '\n'.join(f'  wire [{w - 1}:0] o_{n};' for n, (dr, w) in ports.items() if dr == 'output')
