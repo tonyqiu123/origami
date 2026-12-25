@@ -1,63 +1,55 @@
 name: sweep
-# Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
-on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
-env:
-  OSS_CAD: '2026-12-24'
+on: { workflow_dispatch: {} }
+permissions: { contents: read, actions: read }
 jobs:
-  list:
+  chip:
     runs-on: ubuntu-26.04
-    outputs: { cores: '${{ steps.list.outputs.cores }}' }
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env: { CORES: '${{ inputs.cores }}' }
-        run: |
-          python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
-  sweep:
-    needs: list
-    runs-on: ubuntu-26.04
-    timeout-minutes: 300
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+      matrix: { seed: [1, 2, 3] }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: pip install -r origami/requirements.txt && which python > python_path
-      - uses: YosysHQ/setup-oss-cad-suite@v4
-        with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
-      - name: The netlist that was compiled and proved does what the source does
-        env: { NAME: '${{ matrix.core }}' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - run: python -m pytest -q checkers/tests cores/tests
+      - run: SEED=${{ matrix.seed }} python checkers/chip/run.py
+  verdicts:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - name: Each of these chips must be rejected with a reason
         run: |
-          sudo apt-get update && sudo apt-get install -y iverilog
-          mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
-      - name: The best program on the chip's RTL, with the bench of the core
-        env: { NAME: '${{ matrix.core }}' }
+          cp -r src planted; sed -i "s/op <= rx\[7:4\];/op <= {1'b0, rx[6:4]};/" planted/host_spi.v
+          diff -r src planted && exit 1
+          RTL=$PWD/planted BUILD=$PWD/b_bit7 python checkers/chip/run.py after_reset | cut -c1-300 || true
+          for x in 144:links 18:links 52:links 188:lock 4:lock 192:pairs 76:while_it_runs 96:while_it_runs 53:random_programs; do
+            n=${x%%:*}; t=${x#*:}; echo "fault $n"
+            python -c "import sys, pathlib; sys.path.insert(0, 'checkers/chip'); import mutate; print(mutate.plant($n, pathlib.Path('p$n')))"
+            RTL=$PWD/p$n BUILD=$PWD/b$n python checkers/chip/run.py $t | cut -c1-300 || true
+          done
+  canbit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - run: python cores/fetch.py can_level_bit_wangxuan can_top_wangxuan
+      - run: python cores/bench/run.py can_level_bit_wangxuan can_top_wangxuan
+      - if: always()
+        run: python cores/bench/planted.py can_level_bit_wangxuan
+      - uses: actions/download-artifact@v8
+        if: always()
+        with: { name: sweep-can_level_bit_wangxuan-1, path: found, run-id: 51837353033, github-token: '${{ secrets.GITHUB_TOKEN }}' }
+      - name: The program of run 51837353033 on the chip
+        if: always()
         run: |
-          if [ -f programs/build/$NAME.json ]; then
-            $(cat python_path) -m pip install -q -r test/requirements.txt
-            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
-          path: |
-            programs/build/*.json
-            programs/build/chip_*.txt
-            programs/build/source_*.txt
-            build/proof
-      - name: Red if the netlist is not the source
-        run: "! grep '^WRONG' programs/build/source_*.txt"
+          mkdir -p programs/build; cp "$(find found -name can_level_bit_wangxuan.json)" programs/build/
+          python test/pool/run.py can_level_bit_wangxuan

@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from checkers.chip.model import Chip, Transfer
+from checkers.chip.model import UNKNOWN, Chip, Transfer, known
 from checkers.chip.programs import may_pop_or_push, program, reads_in
 from checkers.chip.words import CARRY, END, NOTHING, execute, fields, is_end, ldi, word
 
@@ -106,6 +106,25 @@ def test_word_k_shows_its_pins_three_clocks_and_k_after_the_tick():
                        inputs=[(edge, 1, 255)])
     assert shown[1:] == [(9002 + 3 + 1, 0, 255, 2)]
     assert not chip.sheets[0].late
+
+
+def test_an_undefined_bit_in_the_status_is_wrong():
+    """No tick was late and all links are empty, so each bit of the first two answer bytes is 0. An x of the simulator is not."""
+    begin = 100.5
+    for place in range(16):
+        for answer in (0, 1, UNKNOWN):
+            back = [0] * 16
+            back[place] = answer
+            chip = Chip()
+            chip.run([Transfer(begin, [begin + 4 + 8 * k for k in range(16)], bits([0x50, 0]), back, 0)], [], 1000)
+            assert len(chip.wrong) == (0 if answer == 0 else 2 if answer == UNKNOWN else 1), (place, answer, chip.wrong)
+            assert ("undefined" in " ".join(chip.wrong)) == (answer == UNKNOWN)
+
+
+def test_an_answer_with_undefined_bits_is_no_answer():
+    assert known("three bytes", [0, 7, 255]) == b"\0\7\xff"
+    with pytest.raises(AssertionError, match="undefined bits in an answer: three bytes, byte 2 of 3"):
+        known("three bytes", [0, UNKNOWN << 3 | 7, 255])
 
 
 def test_random_programs_stay_inside_the_rules():

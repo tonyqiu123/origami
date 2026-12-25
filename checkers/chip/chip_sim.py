@@ -9,7 +9,7 @@ import cocotb
 from cocotb.triggers import Timer, ValueChange
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from checkers.chip.model import Chip, Transfer, settled             # noqa: E402
+from checkers.chip.model import Chip, Transfer, known, settled      # noqa: E402
 from checkers.chip.port import Port                                 # noqa: E402
 from checkers.chip.programs import page, program, random_word     # noqa: E402
 from checkers.chip.words import END, ldi, look, word                # noqa: E402
@@ -17,6 +17,15 @@ from checkers.chip.words import END, ldi, look, word                # noqa: E402
 CLOCK = 16_666          # ps, twice HALF of board.v
 FIRST = 8_333           # ps of the first rising edge of the clock
 SEED, LONG = int(os.environ.get("SEED", "1")), int(os.environ.get("LONG", "1"))
+
+WIRES = {"seen": "the protocol pins (uo[7:2], uio_oe, uio_out where it is driven)", "irq": "uo[1]", "oe": "uio_oe"}       # of board.v
+
+
+def on_wires(signal):
+    """The number on wires of the board. After the first reset each bit has to be 0 or 1."""
+    text = str(signal.value)
+    assert not text.strip("01"), f"an undefined level at {WIRES[signal._name]} in clock {(Port.time() - FIRST) / CLOCK:.2f}: {text}"
+    return int(text, 2)
 
 
 class Board:
@@ -30,7 +39,7 @@ class Board:
     async def _watch(signal, record):
         while True:
             await ValueChange(signal)
-            clock, value = round((Port.time() - FIRST) / CLOCK, 2), int(signal.value)
+            clock, value = round((Port.time() - FIRST) / CLOCK, 2), on_wires(signal)
             if record and record[-1][0] == clock:
                 record.pop()
             record.append((clock, value))
@@ -110,7 +119,7 @@ async def read_state(port, sheet):
     out = []
     for n in range(32):
         await port.run(sheet, look(n))
-        out.append(await port.look(sheet))
+        out.append(await port.look(sheet, n))
     return out
 
 
@@ -154,7 +163,7 @@ async def after_reset(dut):
     board = Board(dut)
     port = board.port
     await board.start()
-    assert int(dut.seen.value) == 0 and int(dut.irq.value) == 0
+    assert on_wires(dut.seen) == 0 and on_wires(dut.irq) == 0
     for sheet in (0, 1):
         assert await read_state(port, sheet) == [1] + [0] * 31, "a byte is not 0 after reset"
     kept = {sheet: [r.getrandbits(64) for _ in range(6)] for sheet in (0, 1)}
@@ -183,9 +192,9 @@ async def after_reset(dut):
         assert await port.look(1 | high) == high
     for sheet in range(4):                                  # setting 16 is the same for every sheet number, link in has room
         await port.set(sheet, 16, 16 << (sheet & 1))
-        assert int(dut.irq.value) == 1
+        assert on_wires(dut.irq) == 1
         await port.set(sheet ^ 1, 16, 0)
-        assert int(dut.irq.value) == 0
+        assert on_wires(dut.irq) == 0
     # Short programs at last, which would show a clock or a neighbour that one of these transfers has set.
     for sheet in (0, 1):
         await port.write(sheet, page(r, 16, still=True))
@@ -227,10 +236,10 @@ async def end_of_reset(dut):
         assert same or early < 0, f"the first transfer after a reset is lost: {where}"
         assert not same or begin + port.lead + port.half >= first, f"a clock pulse in the reset counts: {where}"
         if early >= 0:
-            assert int(dut.oe.value) == 0 and await read_state(port, 0) == [1] + [0] * 31, f"the state after a reset: {where}"
+            assert on_wires(dut.oe) == 0 and await read_state(port, 0) == [1] + [0] * 31, f"the state after a reset: {where}"
     await Timer(-Port.time() % CLOCK, "ps")                 # back to the middle of a clock, as start() wants it
-    dut._log.info(f"measured {len(right)} right and {len(wrong)} lost transfers, the last one lost began {max(wrong)} clocks from the second edge, "
-                  f"the first right one {min(right)}")
+    dut._log.info(f"measured {len(right)} right and {len(wrong)} lost transfers, the last one lost began {max(wrong, default=None)} clocks "
+                  f"from the second edge, the first right one {min(right, default=None)}")
 
 
 @cocotb.test()
@@ -266,6 +275,7 @@ async def cut_off(dut):
         await port.set(0, 0, 0)
         await board.rest(400)
         times = [int(t) for t, _ in board.shown[-3:]]
+        assert len(times) == 3, f"passes that never came: settings cut after {bits} bits, {len(times)} changes at the pins"
         period = 41 if bits < 24 else 8 if bits < 32 else 264
         assert times[2] - times[1] - period in ((0, 1) if bits == 40 else (0,)), f"settings cut after {bits} bits: {times}, need {period}"
         cases += 1
@@ -459,8 +469,9 @@ async def lock(dut):
             await board.rest(delay + 3 * period)
             board.drive(0, 255)
             edge = begin + 1                                    # when the chip sees it: 1 to 2 clocks after the change
-            last = [t - 3 for t in seen if t - 3 < edge][-1]    # word 0 shows its pin 3 clocks after the start
-            following = last + period
+            before = [t - 3 for t in seen if t - 3 < edge]      # word 0 shows its pin 3 clocks after the start
+            assert before, f"passes that never came: period {period}, delay {delay}, window {window}, none before clock {edge}"
+            following = before[-1] + period
             while following < edge:
                 following += period
             if window == 255 or following - edge <= window:
@@ -525,6 +536,7 @@ async def far_ticks(dut):
             await port.set(sheet, 0, 1 | FREE | LOCK | RISE | FALL)
         await board.rest(3 * short)
         for sheet, (period, delay) in enumerate(values):
+            assert passes(sheet), f"passes that never came: sheet {sheet} with a period of {short}"
             start = passes(sheet)[-1]
             while start + 10 < board.clock():
                 start += short + more
@@ -587,7 +599,7 @@ async def links(dut):
         await board.rest(1000)
         await port.set(0, 0, 0)
         assert (await port.ask()).out == min(count, 15) and port.status.ready == {0} and port.status.into == 0
-        assert bytes(await port.take(0, min(count, 16))) == data[:16]
+        assert known("link out of sheet 0", await port.take(0, min(count, 16))) == data[:16]
         assert (await port.ask()).out == 0 and port.status.ready == set()
     # The host to sheet 0, to sheet 1, to the host. 80 bytes through 4 links that hold 16 each, while the host waits, and after.
     for first, second in ((0, 1), (1, 0)):
@@ -608,7 +620,7 @@ async def links(dut):
             if not port.status.out:
                 break
             got += await port.take(second, port.status.out)
-        assert bytes(got) == data, f"{len(got)} of 80 bytes: {got}"
+        assert known(f"link out of sheet {second}", got) == data, f"{len(got)} of 80 bytes: {got}"
         await port.set(second, 10, 0)
         await port.set(first, 0, 0)
         await port.set(second, 0, 0)
@@ -677,7 +689,7 @@ async def one_link_for_two(dut):
                     if takes[sheet]:
                         shown[sheet] = into[sheet].pop(0)
                 move()
-                seen = int(dut.seen.value)
+                seen = on_wires(dut.seen)
                 seen = {giver: seen & 255, other: seen >> 16}
                 assert seen == shown, f"the last byte that each sheet took is {seen}, need {shown}. Sheet {giver} gave {count}, both take from its link out"
                 await port.command(4, giver)
@@ -710,7 +722,7 @@ async def interrupt(dut):
                 for bit in range(8):
                     await port.set(0, 16, 1 << bit)
                     need = {sheet: ready, 4 + sheet: not full, 5 - sheet: True}.get(bit, False)
-                    assert int(dut.irq.value) == need, f"mask bit {bit}, sheet {sheet}: ready {ready}, full {full}"
+                    assert on_wires(dut.irq) == need, f"mask bit {bit}, sheet {sheet}: ready {ready}, full {full}"
         await port.set(sheet, 11, 4)
     for _ in range(40):
         await port.set(0, 16, r.randrange(256))
@@ -734,7 +746,7 @@ async def owners(dut):
             for level in (1, 0):
                 for writer in (1 - sheet, sheet):
                     await port.run(writer, ldi(28, 255 * level), ldi(29, 255), ldi(30, 63 * level, commit=1))
-                    seen = int(dut.seen.value)
+                    seen = on_wires(dut.seen)
                     if writer == sheet:
                         assert (seen >> 16 >> pin - 8 if pin > 7 else seen >> pin) & 1 == level
     for _ in range(40):
@@ -749,7 +761,7 @@ async def owners(dut):
     await port.set(1, 0, 1)
     await port.set(1, 12, 4)
     await port.set(0, 11, 1)
-    assert int(dut.seen.value) == 0x2A << 16 | 0xF1 << 8 | 0x66 & 0xF1, f"both commit in one clock: {int(dut.seen.value):06x}"
+    assert on_wires(dut.seen) == 0x2A << 16 | 0xF1 << 8 | 0x66 & 0xF1, f"both commit in one clock: {on_wires(dut.seen):06x}"
     _, changes = board.check()
     dut._log.info(f"measured {changes} changes at the pins")
 
@@ -912,6 +924,7 @@ async def strobes(dut):
             await port.set(sheet, 0, 0)
             await board.rest(40)
             times = [int(t) for t, _ in board.shown[before:]]
+            assert times, f"passes that never came: sheet {sheet}, {what}"
             ticks = (times[-1] - times[0]) / period + 1             # the first and the last pass are of the free-running clock
             assert len(times) - ticks == period - 1, (f"sheet {sheet}: {period} {what} have added {len(times) - ticks} passes to {ticks} of the "
                                                       f"free-running clock, need {period - 1}: one of them falls on a tick")
@@ -938,7 +951,7 @@ async def pins_change_hands(dut):
     board = Board(dut)
     port = board.port
     await board.start()
-    seen = lambda: (int(dut.seen.value) >> 16, int(dut.seen.value) >> 8 & 255, int(dut.seen.value) & 255)
+    seen = lambda: (on_wires(dut.seen) >> 16, on_wires(dut.seen) >> 8 & 255, on_wires(dut.seen) & 255)
     commit = word(invert=1, commit=1)
     for first in (0, 1):
         for second in (0, 1):                               # also the same sheet again
@@ -997,7 +1010,7 @@ async def reset_in_a_pass(dut):
             await board.rest(200)
         dut.rst_n.value = 0
         await board.rest(2)
-        assert int(dut.seen.value) == 0 and int(dut.irq.value) == 0, "the pins during reset"
+        assert on_wires(dut.seen) == 0 and on_wires(dut.irq) == 0, "the pins during reset"
         await board.rest(400)
         await board.start()
         for sheet in (0, 1):

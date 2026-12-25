@@ -203,6 +203,8 @@ runs all tests of the chip ([run](https://github.com/tonyqiu123/origami/actions/
 | missed, and different only where nobody can see it, by our reading | 14 |
 | **missed, and a real fault** | **3** |
 
+Of the 147, 138 are rejected by a comparison. In the other 9 the test stopped on a value that it did not expect: an undefined level, an answer that is no byte, or no pass at all. With the chip as it is the same test runs to its end.
+
 `python formal/harmless.py NUMBER` makes the proof: the chip with the change takes the place of the layout's netlist in the proof below, and each register, output and memory pin must get the same value, for every state and input. It ran over the 192 that the tests could run
 ([1 to 161, 176 to 182](https://github.com/tonyqiu123/origami/actions/runs/51845409615), [the rest](https://github.com/tonyqiu123/origami/actions/runs/51857557216)), and calls none of the 147 rejected ones harmless; 5 of these could not be compared. The 14 are values that nobody can read: what a register holds in the first clock after reset, when nothing is
 watched and nothing runs, a bit that is shifted in behind the last one that is sent, memory that no pointer reaches, and answers of the two sheets that the chip does not have.
