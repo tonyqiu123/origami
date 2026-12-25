@@ -1351,7 +1351,7 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
     if crc: units = with_crc(units, list(views.values()), crc)
     byte_choices(p, units, lambda *a: None)
 
-    def pages(L, tries, commit, effort, only=None, start=None):
+    def pages(L, tries, commit, effort, only=None, again=0):
         out = {}
         for v, q in views.items():
             if only is not None and v not in only: continue
@@ -1380,10 +1380,10 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             before = best.counts
             for k in range(shrinks if commit == last_commit else 0):
                 for t in (False, True):
-                    r = solve(q, L, sel, rng, tries * 2, 1 + k % 2 if abc else -1, [commit], mine, seed + k, t)
+                    r = solve(q, L, sel, rng, tries * 2, 1 + k % 2 if abc else -1, [commit], mine, seed + k + shrinks * again, t)
                     if r and r.size < best.size: best = r
             best.p = q; out[v] = best
-            say('  page', v, best.n, best.counts, 'operations before', before)
+            say('  page', v, best.n, best.counts, 'operations before', before, 'pins in word', best.s.commit)
         return out
     L = layout(p, units, set(), skip, far)
     need = any(map(is_pin, p.out)) and not p.after
@@ -1394,6 +1394,12 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
     else: raise CompileError('no schedule found')
     res = pages(L, tries, c, 1 if abc else -1)
     if not res: raise CompileError('no schedule found')
+    if p.level:                                 # every page shows its pins as late as the slowest one, so that one is worth more tries
+        for k in range(1, 9):
+            v = max(res, key=lambda v: (res[v].s.commit, res[v].n))
+            r = pages(L, tries, c, 1 if abc else -1, {v}, k)
+            if r and r[v].size < res[v].size: res[v] = r[v]
+            say('  again', k, 'page', v, 'pins in word', res[v].s.commit, 'length', res[v].n)
     best = Result()
     best.p, best.L, best.pages, best.reg, best.s = p, L, res, reg, next(iter(res.values())).s
     best.units = units
