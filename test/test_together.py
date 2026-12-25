@@ -13,8 +13,9 @@ from cocotb.triggers import Timer
 from cocotb.utils import get_sim_time
 
 from chip import CLOCK_HZ, SHEETS, Chip, Wires, host
-from checkers import i2c, jtag, ps2, spi, swd, uart, usb
-from checkers.models import Eeprom, I2cController, JtagHost, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice, UsbHost
+from checkers import can, i2c, jtag, ps2, spi, swd, uart, usb
+from checkers.models import CanNode, Eeprom, I2cController, JtagHost, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice, UsbHost
+from cores.bench.can_frames import CanHost, frame_bytes
 from cores.bench.usb_packets import UsbPackets
 from origami.place import place, where
 
@@ -186,7 +187,68 @@ class UsbListener:
         return r
 
 
-JOBS = {'uart_alexforencich': Uart, 'i2c_slave_alexforencich': I2cTarget, 'spi_master_nandland': SpiMaster, 'ps2_controller_jku': Keyboard,
+class CanBus:
+    """The transceiver of the chip and the other nodes. rxd is 0 while the chip or anybody else sends 0."""
+
+    def __init__(self, nodes): self.nodes, self.level = nodes, 1
+
+    @property
+    def next_time(self): return min([n.next_time for n in self.nodes if n.next_time is not None], default=None)
+
+    def step(self, now, wires):
+        for _ in range(10):
+            drives = [n.step(now, {'can': self.level})['can'] for n in self.nodes]
+            level = int(wires['txd'] == 1 and 0 not in drives)
+            if level == self.level: return {'rxd': level}
+            self.level = level
+        raise RuntimeError('the bus does not settle')
+
+
+class CanNodeJob:
+    """Two more nodes are on the bus, one 0.3 % fast and one 0.3 % slow. Everybody has frames to send from the start, so the chip loses arbitration, wins it, and
+    acknowledges the others. Our host counts errors and sends a frame again that was lost."""
+    name, wires = 'CAN', {'rxd': 'ui_in[0]', 'txd': 'uio[0]'}
+    RATE = 500_000
+    MINE = [(0x2A5, b'\x00\xFF\x55'), (0x01234567, bytes(range(8))), (0x7F0, b'')]
+    OTHERS = [[(0x100, b'\x01'), (0x300, b'\x80\x00\x00\x01'), (0x123, b'\xAA' * 8)], [(0x2A4, b'\x12\x34'), (0x1FFFFFFF, b'\x00' * 5), (0x000, b'\xFF')]]
+
+    def __init__(self):
+        self.nodes = [CanNode(self.RATE, speed_error=e, pins={'rx': 'can', 'tx': 'can'}) for e in (0.003, -0.003)]
+        self.model, self.host, self.frames = CanBus(self.nodes), CanHost(), []
+        self.waiting, self.back = [frame_bytes(i, d, i > 0x7FF) for i, d in self.MINE], []
+        self.out, self.losses = list(self.waiting[0]), 0
+
+    def begin(self):
+        for node, frames in zip(self.nodes, self.OTHERS):
+            for i, d in frames: node.send(i, d, extended=i > 0x7FF)
+
+    def hear(self, new):
+        """What the host does with bytes of the sheet. Returns what it sends now."""
+        out = []
+        for byte in new:
+            f = self.host.take(byte)
+            if f is None: continue
+            self.frames.append(f); self.losses += f.lost
+            if f.mine and f.good:
+                self.waiting.pop(0)
+                if self.waiting: out += self.waiting[0]
+            elif f.lost or f.mine: out += self.waiting[0]
+        assert not self.host.stop, 'too many errors'
+        return out
+
+    def done(self): return not self.waiting and all(n.idle for n in self.nodes)
+    def check(self, trace, got):
+        others = [x for o in self.OTHERS for x in o]
+        assert all(f.good for f in self.frames), [f for f in self.frames if not f.good]
+        assert [(f.id, f.data) for f in self.frames if f.mine] == self.MINE and self.losses, (self.losses, self.frames)
+        assert sorted((f.id, f.data) for f in self.frames if not f.mine) == sorted(others), self.frames
+        for n, own in zip(self.nodes, self.OTHERS):
+            assert not n.errors and [(m.id, m.data) for m in n.sent] == own, (n.errors, n.sent)
+            assert sorted((m.id, m.data) for m in n.received) == sorted([x for x in others if x not in own] + self.MINE), n.received
+        return can.check(trace, self.RATE, 'rxd', node='txd')
+
+
+JOBS = {'uart_alexforencich': Uart, 'can_node': CanNodeJob, 'i2c_slave_alexforencich': I2cTarget, 'spi_master_nandland': SpiMaster, 'ps2_controller_jku': Keyboard,
         'i2c_controller': OwnI2cController, 'i2c_controller_FAST0': lambda: OwnI2cController('standard'), 'jtag_target': JtagTarget,
         'swd_target': SwdTarget, 'usb_receiver': UsbListener,
         'spi_target': SpiTarget, **{f'spi_target_MODE{m}': lambda m=m: SpiTarget(m) for m in (1, 2, 3)}}
@@ -247,7 +309,9 @@ async def together(dut, chosen):
             if out != inn: r = await c.transfer(host.receive(inn, 0))
             room = 4 - (r[1] >> 4 & 7)
             if getattr(x, 'answers', False): room = min(room, 4 - (len(x.out) - len(t) - len(g)))      # room for every answer
-            if have: g += (await c.transfer(host.receive(out, have)))[2:]
+            if have:
+                new = (await c.transfer(host.receive(out, have)))[2:]; g += new
+                if hasattr(x, 'hear'): t += x.hear(new)
             if t and room > 0: await c.transfer(host.send(inn, t[:room])); del t[:room]
 
     while not all(len(g) >= len(x.back) and x.done() for (x, _, _), g in zip(jobs, got)):
