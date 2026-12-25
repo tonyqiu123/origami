@@ -111,19 +111,14 @@ module origami_exec (
     // ---- write back
     wire       ywr = go & ((op < SH) | is_sh | is_put);
     wire [7:0] wen = is_put ? 8'd1 << k : 8'hFF;
-    reg  [255:0] n;
-    integer i, j;
-    always @* begin
-        n = m;
-        for (i = 0; i < 32; i = i + 1)
-            for (j = 0; j < 8; j = j + 1)
-                if (ywr && fy == i[4:0] && wen[j]) n[i*8 + j] = r[j];
-        if (cwr) n[63:32] = crcn;
-        for (i = 0; i < 8; i = i + 1)
-            if (cgo && fy[2:0] == i[2:0]) n[i] = cres;
-        for (i = 0; i < 256; i = i + 1)
-            if (bd == i[7:0]) n[i] = lut;
-    end
+    // Whole-word masks, and no loops over bits: a simulator runs this many times faster, and it is the same logic.
+    wire [255:0] ymask = ywr ? {32{wen}} & (256'hFF << {fy, 3'b000}) : 256'd0;
+    wire [255:0] fmask = cgo ? 256'd1 << fy[2:0] : 256'd0;
+    wire [255:0] dmask = 256'd1 << bd;
+    wire [255:0] n_y   = (m & ~ymask) | ({32{r}} & ymask);
+    wire [255:0] n_c   = cwr ? {n_y[255:64], crcn, n_y[31:0]} : n_y;
+    wire [255:0] n_f   = (n_c & ~fmask) | ({256{cres}} & fmask);
+    wire [255:0] n     = (n_f & ~dmask) | ({256{lut}} & dmask);
 
     assign flags_n   = n[7:1];
     assign st_n      = n[191:8];

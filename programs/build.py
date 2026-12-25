@@ -1,7 +1,9 @@
-"""Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove] [--no-abc]
+"""Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove] [--no-abc] [--publish]
 
 Reads cores/pool.json for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
+With --publish a proved program is also written to programs/NAME.json, which is kept in the repository. A program is made from its core,
+so the file carries the core's own licence text. Only cores with a licence of PERMISSIVE are published; the others are built when needed.
 """
 import json
 import os
@@ -14,6 +16,7 @@ sys.path.insert(0, ROOT)
 from origami.__main__ import as_dict, build
 
 CLOCK_HZ = 60_000_000
+PERMISSIVE = {'MIT', 'MIT-0', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0'}
 
 
 def sources(core):
@@ -38,6 +41,12 @@ def main():
         need = core.get('virtual_clock_hz')
         j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
         json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
+        if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:
+            sys.path.insert(0, os.path.join(ROOT, 'cores'))
+            import fetch
+            text = open(os.path.join(fetch.repo_dir(core), core['licence_file']), encoding='utf-8').read()
+            about = {'made_from': f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
+            json.dump({**about, **j}, open(os.path.join(HERE, n + '.json'), 'w'), indent=1)
         fits = 'unknown' if not need else 'yes' if need * r.n <= CLOCK_HZ else 'NO'
         rows.append(f'| {n} | {r.n} | {len(r.words)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')
     table = '\n'.join(['| Program | Words a pass | Words in all | Flip-flops | Clock needed, Hz | Most at 60 MHz, Hz | Fits | Proof |', '|---|---|---|---|---|---|---|---|'] + rows)

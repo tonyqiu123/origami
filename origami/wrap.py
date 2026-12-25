@@ -50,7 +50,8 @@ def wrapper(r, name, ports, inputs, outputs, clock_ps, params=None, fixed=None, 
     img = r.image
     num = sum(b << 8 * i for i, b in enumerate(img))
     st = num >> 8 & (1 << 184) - 1
-    v.append(f'    initial begin\n        #1 rst_n = 1; #1;\n        slot.sheet.st = 184\'h{st:x}; slot.sheet.flags = 7\'h{img[0] >> 1:x};')
+    # some clocks in reset first: a reset that is active from time 0 has no edge, so registers would stay unknown
+    v.append(f'    initial begin\n        #1 tick(3); rst_n = 1; #1;\n        slot.sheet.st = 184\'h{st:x}; slot.sheet.flags = 7\'h{img[0] >> 1:x};')
     v.append(f'        slot.sheet.so = {{8\'h{img[31]:x}, 6\'h{img[30] & 63:x}, 8\'h{img[29]:x}, 8\'h{img[28]:x}}};')
     v.append(f'        pin_q = 22\'h{(img[30] & 63) << 16 | img[29] << 8 | img[28]:x};')
     for k, w in enumerate(r.words): v.append(f"        mem.sram.i_SRAM_1P_behavioral_bm_bist.memory[{k}] = 64'h{w.encode():016x};")
@@ -58,9 +59,10 @@ def wrapper(r, name, ports, inputs, outputs, clock_ps, params=None, fixed=None, 
     v.append(f'''    task tick(input integer count); integer i;
         for (i = 0; i < count; i = i + 1) begin #{tick // 2} fclk = 1; #{tick // 2} fclk = 0; end
     endtask
-    always @(posedge {clk}) begin
-        #{clock_ps - lead} go = 1; tick(1); go = 0; tick({n + 5});
-    end''')
+    // One pass for each clock edge. It starts before the edge and can end after it, so the start is a separate event.
+    reg start = 0; integer started = 0;
+    always @(posedge {clk}) start <= #{clock_ps - lead} ~start;
+    always @(start) begin go = 1; tick(1); go = 0; tick({n + 5}); started = started + 1; end''')
     for p, val in (fixed or {}).items():
         if p in ports and p != 'rst':
             v.append(f'''    // {p} is a constant of the compiled program: the test bench must use the same value
