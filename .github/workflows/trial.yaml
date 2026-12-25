@@ -9,7 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [can_level_bit_wangxuan, i2c_master_alexforencich, jtaglet_chrispville, opendap_sw_dp_wren6991, swdcap_disdi, sockit_owm_freecores, ws2812_sequence_splinedrive, spi_master_cs_nandland, simpleuart_picorv32, mdio_master_alexforencich, uart8_hell03end, spireg_opensatellite]
+        sheets: [2]
+        include: [{ core: i2c_controller, sheets: 1 }, { core: spi_target, sheets: 1 }]
+        core: [can_level_bit_wangxuan, i2c_master_alexforencich, jtaglet_chrispville, opendap_sw_dp_wren6991, swdcap_disdi, sockit_owm_freecores, ws2812_sequence_splinedrive, simpleuart_picorv32, spireg_opensatellite, i2c_controller, spi_target]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -18,7 +20,7 @@ jobs:
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - run: $(cat python_path) programs/sweep.py ${{ matrix.core }} --seeds 1-2 --minutes 45 --sheets 2
+      - run: $(cat python_path) programs/sweep.py ${{ matrix.core }} --seeds 1-2 --minutes 40 --sheets ${{ matrix.sheets }}
         env: { PYTHONUNBUFFERED: '1' }
       - uses: actions/upload-artifact@v7
-        with: { name: 'sweep-${{ matrix.core }}', path: programs/build/sweep_*.json }
+        with: { name: 'sweep-${{ matrix.core }}-${{ matrix.sheets }}', path: programs/build/sweep_*.json }

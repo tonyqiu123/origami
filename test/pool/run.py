@@ -42,7 +42,7 @@ def run(core, extra):
 
 
 def main():
-    pool = {c['name']: c for c in json.load(open(os.path.join(ROOT, 'cores', 'pool.json')))['cores']}
+    pool = {c['name']: c for f in ('pool', 'own') for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores']}
     names = sys.argv[1:] or [n for n in json.load(open(os.path.join(ROOT, 'programs', 'settings.json')))]
     bad = 0
     for n in names:

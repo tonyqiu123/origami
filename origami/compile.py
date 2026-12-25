@@ -893,7 +893,7 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
     return best
 
 
-def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2):
+def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, far=False):
     """One page of program for every value of the register `reg`. Its value is then the page's address."""
     say = print if verbose else (lambda *a: None)
     rng = random.Random(seed)
@@ -914,7 +914,7 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2):
             for u in units:                     # the same homes, but operations found for this page alone
                 w = Unit(q, u.name, u.q, u.part); w.home = u.home; mine.append(w)
             srcs = {**port_bytes(q), **{w.name: w.cur for w in mine}}
-            q.index = {n: ix for n, ix in index_units(q, mine).items() if 2 <= next(w.home for w in mine if w.name == n) <= 9}
+            q.index = {n: ix for n, ix in index_units(q, mine).items() if can_index(next(w.home for w in mine if w.name == n))}
             for w in mine: w.choices = w.analyse(srcs)
             sel = [w for w in mine if w.choices is not None]
             best = solve(q, L, sel, rng, tries, effort, [commit], mine)
@@ -931,7 +931,7 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2):
             best.p = q; out[v] = best
             say('  page', v, best.n, best.counts, 'operations before', before)
         return out
-    L = layout(p, units, set(), skip)
+    L = layout(p, units, set(), skip, far)
     need = any(224 <= a < 246 for a in p.out)
     ported = any(224 <= a < 246 and a not in L.addr.values() and l > 1 for a, l in p.out.items())
     res, last_commit = None, -1

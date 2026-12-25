@@ -51,8 +51,13 @@ def loaded_right(r):
         if own != own_masks(p, s, getattr(r, 'owner', None)): bad.append(f'sheet {s} owns the wrong pins')
     if hasattr(r, 'sheets'):                    # one design over two sheets
         for s, (words, image) in enumerate(zip(r.sheets, r.images)):
-            if len(words) > 256: bad.append(f'{len(words)} words in sheet {s}')
-            if image[isa.PAGE] or not image[0] & 1: bad.append(f'the first pass of sheet {s} starts at {image[isa.PAGE]}, not at 0')
+            at = 0
+            for v, (a, ws, _) in r.parts.items():
+                if a != at or [w.encode() for w in words[a:a + len(ws[s])]] != [w.encode() for w in ws[s]]: bad.append(f'page {v} of sheet {s} is not at {at}')
+                at += len(ws[s])
+            if len(words) != at or at > 256: bad.append(f'{len(words)} words in sheet {s}, {at} proved')
+            start = r.parts[None if None in r.parts else sum(p.init[b] << i for i, b in enumerate(p.d.regs[r.reg]))][0]
+            if image[isa.PAGE] != start or not image[0] & 1: bad.append(f'the first pass of sheet {s} starts at {image[isa.PAGE]}, not at {start}')
         for q, a in r.addr.items():
             if r.images[a >> 8][(a & 255) >> 3] >> (a & 7) & 1 != p.init[q] ^ r.inv[q]: bad.append(f'{p.d.name.get(q)} does not start in its reset state')
         return bad
@@ -142,16 +147,22 @@ class Held:
             if [f'{w.encode():016x}' for w in ws] != x: raise RuntimeError('a word has bits that no instruction uses')
             return ws
         self.n, self.held = j['longest_pass'], j['held']
+        ends = lambda size: sorted(at.values())[1:] + [size] if at else [size]
+        pages = lambda size: zip(sorted(at.items(), key=lambda x: x[1]) if at else [(None, 0)], ends(size))
+        self.reg = at and j['pages']['register']
         if 'sheets' in j:                       # one design over two sheets
             self.sheets, self.images, self.own = [words(x['words']) for x in j['sheets']], [x['image'] for x in j['sheets']], [x['own'] for x in j['sheets']]
             self.addr, self.inv, self.owner, self.links, self.commit = self.L.addr, self.L.inv, {int(a): s for a, s in j['owner'].items()}, j['links'], j['commit']
-            if {len(x) for x in self.sheets} != {self.n}: raise RuntimeError(f'the sheets do not have {self.n} words each')
+            if len(self.sheets[0]) != len(self.sheets[1]): raise RuntimeError('the sheets do not have equally many words')
+            self.parts = {v: (a, [ws[a:e] for ws in self.sheets], None) for (v, a), e in pages(len(self.sheets[0]))}
+            self.longest(max(len(ws[0]) for _, ws, _ in self.parts.values()))
             return
         self.words, self.own = words(j['words']), [j['own']]
-        self.reg, self.image, self.s = at and j['pages']['register'], j['image'], Space(commit=j['commit'])
-        ends = sorted(at.values())[1:] + [len(self.words)] if at else [len(self.words)]
-        self.parts = {v: (a, self.words[a:e], None) for (v, a), e in zip(sorted(at.items(), key=lambda x: x[1]), ends)} if at else {None: (0, self.words, None)}
-        n = max(len(w) for _, w, _ in self.parts.values())
+        self.image, self.s = j['image'], Space(commit=j['commit'])
+        self.parts = {v: (a, self.words[a:e], None) for (v, a), e in pages(len(self.words))}
+        self.longest(max(len(w) for _, w, _ in self.parts.values()))
+
+    def longest(self, n):
         if n != self.n: raise RuntimeError(f'the longest pass is {n} words, the file says {self.n}')
 
 
@@ -227,7 +238,7 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
 
     # ---- every page
     img_bit = lambda a: images[a >> 8][(a & 255) >> 3] >> (a & 7) & 1
-    passes = [(None, 0, r.sheets)] if pair else [(v, at, [words]) for v, (at, words, q) in r.parts.items()]
+    passes = [(v, at, words if pair else [words]) for v, (at, words, _) in r.parts.items()]
     addr = {v: at for v, at, _ in passes}
     for v, at, sheets in passes:
         name = 'program' if v is None else f'page{v}'
@@ -244,7 +255,7 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
         if v is None: bad += [f"m1[{256 * s + 15}:{256 * s + 8}] != 8'd{at}" for s in range(ns_)]; here = "1'b1"
         else:
             w = len(p.d.regs[r.reg]); nxt = value('D', r.reg)
-            bad.append('!(' + ' | '.join(f"({nxt} == {w}'d{t} & m1[15:8] == 8'd{a})" for t, a in addr.items()) + ')')
+            for s in range(ns_): bad.append('!(' + ' | '.join(f"({nxt} == {w}'d{t} & m1[{256 * s + 15}:{256 * s + 8}] == 8'd{a})" for t, a in addr.items()) + ')')
             here = f"{value('S', r.reg)} == {w}'d{v}"
         pop, push = ["1'b0"] * ns_, ["1'b0"] * ns_
         data, to = {}, 0

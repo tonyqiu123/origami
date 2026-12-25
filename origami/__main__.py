@@ -23,7 +23,8 @@ def as_dict(r, d, files, params, fixed, proof, clock_pin=None):
     hexed = lambda ws: [f'{w.encode():016x}' for w in ws]
     if hasattr(r, 'sheets'):                    # addresses are 256 * sheet + chip address. The second sheet follows the first
         homes, inv, held = r.addr, r.inv, r.held
-        program = {'sheets': [{'words': hexed(ws), 'image': im, 'own': own_masks(r.p, s, r.owner)} for s, (ws, im) in enumerate(zip(r.sheets, r.images))],
+        program = {'pages': None if len(r.parts) == 1 else {'register': r.reg, 'address_of_value': {v: at for v, (at, _, _) in r.parts.items()}},
+                   'sheets': [{'words': hexed(ws), 'image': im, 'own': own_masks(r.p, s, r.owner)} for s, (ws, im) in enumerate(zip(r.sheets, r.images))],
                    'owner': {str(a): s for a, s in sorted(r.owner.items())}, 'links': r.links, 'commit': r.commit, 'longest_pass': r.n}
     else:
         homes, inv, held = r.L.addr, r.L.inv, sorted(set(r.fixed) | set(unit_padding(r)))
@@ -50,7 +51,7 @@ def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, 
     for a in ((False, True) if abc is None else (abc,)):
         d = Design(files, top, params, bool(clock_pin))
         p = Problem(d, fixed, **kw)
-        r = compile_split(p, seed, tries, abc=a, shrinks=shrinks) if sheets == 2 else compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks)
+        r = compile_split(p, seed, tries, abc=a, shrinks=shrinks, page=page) if sheets == 2 else compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks)
         if abc is None: log(f'{top}: {r.n} words a pass {"with" if a else "without"} ABC')
         if best is None or (r.n, total(r)) < (best[0].n, total(best[0])): best = r, d, p
     r, d, p = best

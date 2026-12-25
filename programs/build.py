@@ -1,7 +1,7 @@
 """Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove] [--no-abc] [--publish]
                                                  python programs/build.py --published [NAME ...]
 
-Reads cores/pool.json for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
+Reads cores/pool.json (open cores) and cores/own.json (ours) for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
 With --publish a proved program is also written to programs/NAME.json, which is kept in the repository. A program is made from its core,
 so the file carries the core's own licence text. Only cores with a licence of PERMISSIVE are published; the others are built when needed.
@@ -52,7 +52,7 @@ def published(names, pool):
 
 def main():
     settings = json.load(open(os.path.join(HERE, 'settings.json')))
-    pool = {c['name']: c for c in json.load(open(os.path.join(ROOT, 'cores', 'pool.json')))['cores']}
+    pool = {c['name']: c for f in ('pool', 'own') for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores']}
     names = [a for a in sys.argv[1:] if not a.startswith('-')]
     if '--published' in sys.argv:
         table, failed = published(names, pool)
@@ -75,8 +75,9 @@ def main():
         if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:
             sys.path.insert(0, os.path.join(ROOT, 'cores'))
             import fetch
-            text = open(os.path.join(fetch.repo_dir(core), core['licence_file']), encoding='utf-8').read()
-            about = {'made_from': f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
+            ours = core.get('ours')
+            text = open(os.path.join(ROOT, 'LICENSE') if ours else os.path.join(fetch.repo_dir(core), core['licence_file']), encoding='utf-8').read()
+            about = {'made_from': 'our own core cores/' + core['shell'] if ours else f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
             json.dump({**about, **j}, open(os.path.join(HERE, n + '.json'), 'w'), indent=1)
         fits = 'unknown' if not need else 'yes' if need * r.n <= CLOCK_HZ else 'NO'
         rows.append(f'| {n} | {r.n} | {total(r)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')

@@ -41,7 +41,7 @@ def main():
     names = sys.argv[1:] or tested
     if len(names) > 1:          # one process each, so that one bad core cannot stop the rest
         return max(subprocess.call([sys.executable, __file__, name]) for name in names)
-    core = next(c for c in fetch.load_pool() if c["name"] == names[0])
+    core = next(c for c in fetch.load_all() if c["name"] == names[0])
     for extra in ([{"READ": "0"}, {"READ": "1"}] if "read" in core["pins"] else [{}]):
         what = " ".join([names[0], *(f"{k}={v}" for k, v in extra.items())])
         try:

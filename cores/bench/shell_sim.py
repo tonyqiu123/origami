@@ -18,7 +18,7 @@ from checkers.models import (CanNode, Eeprom, I2cController, I2sClock, I2sReceiv
                              OneWireThermometer, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice, Ws2812Chain)
 from checkers.trace import Trace, bits_lsb, from_lsb, from_msb      # noqa: E402
 
-CORE = next(c for c in fetch.load_pool() if c["name"] == os.environ["CORE"])
+CORE = next(c for c in fetch.load_all() if c["name"] == os.environ["CORE"])
 STEPS = 8       # the models are called this many times in each virtual clock
 
 

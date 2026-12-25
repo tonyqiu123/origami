@@ -33,7 +33,7 @@ def main():
     name = sys.argv[1]
     lo, hi = map(int, option('--seeds', '1-4').split('-'))
     end = time.time() + 60 * float(option('--minutes', '30'))
-    core = next(c for c in json.load(open(os.path.join(ROOT, 'cores', 'pool.json')))['cores'] if c['name'] == name)
+    core = next(c for f in ('pool', 'own') for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores'] if c['name'] == name)
     known = json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {})
     need = known.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
     if option('--sheets', ''): known['sheets'] = int(option('--sheets', ''))
@@ -57,7 +57,7 @@ def main():
     except Exception as e: regs, out['why'] = None, f'{type(e).__name__}: {str(e).strip()[-300:]}'
     if regs is not None:
         run([{**known, 'seed': s, 'abc': a} for s in range(lo, hi + 1) for a in (False, True)])
-        if not fits() and 'page' not in known and known.get('sheets', 1) == 1 and time.time() < end:
+        if not fits() and 'page' not in known and time.time() < end:
             run([{**known, 'page': n, 'seed': 1, 'abc': False} for n, b in regs.items() if 2 <= len(b) <= 5])
         if good():
             config, n, words, _ = best()
