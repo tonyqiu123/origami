@@ -15,6 +15,7 @@ env:
   PDK_VERSION: e73adb4045731ddec21634146d536380057f6a26
 jobs:
   check:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -38,7 +39,7 @@ jobs:
         run: |
           bash check.sh $STEP/state_in.json checked
           cat checked/irdrop.rpt
-          test $(grep -c 'All shapes on net' checked/*.log) -ge 2
+          test "$(grep -c 'All shapes on net .* are connected' checked/irdrop.rpt)" = 2
       - name: The layout with the VPWR stripes over the SRAMs cut out must be rejected, for that reason
         run: |
           if bash check.sh cut/state_in.json rejected > rejected.txt 2>&1; then cat rejected.txt; echo 'a layout without power was accepted'; exit 1; fi
