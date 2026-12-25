@@ -303,8 +303,8 @@ def variants(p, seed, tries, say, best, shrinks):
     """Several ways to express the pass as operations: the best registers-as-bytes choice, mapped to tables differently."""
     out = [best.prog]
     for k in range(shrinks):
-        for e in (1, 2):
-            try: out.append(Program(p, layout(p, best.units, best.in_flags, (), True), best.sel, e, best.units, seed + k))
+        for e, t in ((1, False), (2, False), (1, True), (2, True)):
+            try: out.append(Program(p, layout(p, best.units, best.in_flags, (), True), best.sel, e, best.units, seed + k, t))
             except CompileError: pass
     out.sort(key=lambda g: max(g.counts()))
     say('  operations of the variants', [g.counts() for g in out])

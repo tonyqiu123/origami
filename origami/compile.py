@@ -138,6 +138,7 @@ class Problem:
             self.assume.append(g.any_([self.value_is(bits, v) for v in vals]))
         for a in self.assume: self.sat.add([a])
         self.samples = self.make_samples(random.Random(1))
+        self.tests = {}                         # literal of a comparison -> the input that stands for it, see map_tests
 
     def successors(self):
         """[(value, literal that is true when it comes next)] for the register this page is about."""
@@ -488,7 +489,8 @@ def layout(p, units, in_flags, skip=(), far=False):
 class Program:
     """The operations of one pass, before scheduling."""
 
-    def __init__(self, p, L, units, effort=1, homes_of=None, small=None):
+    def __init__(self, p, L, units, effort=1, homes_of=None, small=None, tests=False):
+        """tests: comparisons of bytes with constants are byte operations from the start, and not only where resub.py finds a use for one."""
         g = p.g
         self.p, self.L, self.ops = p, L, []
         node_addr = dict(p.addr_of_pi)
@@ -521,11 +523,10 @@ class Program:
         for u in homes_of or units:
             if isinstance(u, Crc): self.image.update({8 * Crc.POLY + i: u.poly >> i & 1 for i in range(32)} | {8 * u.home + i: 0 for i in range(u.pad)})
         self.targets = [l for l, _ in want]
-        luts, outs = g.map_luts([l for l, _ in want], 3, effort)
-        extras = []
+        nbytes = sum(len(u.choices) for u in units)
+        extras = compares(p, homes_of or units) + bit_reads(p, homes_of or units) if tests or small is not None else []
+        luts, outs = map_tests(p, self.targets, effort, [l for l, _ in extras], nbytes) if tests else g.map_luts(self.targets, 3, effort)
         if small is not None:
-            extras = compares(p, homes_of or units) + bit_reads(p, homes_of or units)
-            nbytes = sum(len(u.choices) for u in units)
             luts, outs = shrink(p, self.targets, luts, outs, small, extras=[l for l, _ in extras], nbytes=nbytes)
         self.nlut_logic = len(luts)
         # ---- tables
@@ -964,6 +965,27 @@ def compares(p, units):
     return out
 
 
+def map_tests(p, lits, effort, extras, nbytes):
+    """Tables for lits, where the literals of `extras` can be inputs. Each of these costs a byte operation, so there are not more operations of that kind
+    than tables. The small ones, that a table or two could do as well, go first."""
+    g = p.g
+    here = set(g.cone(lits))
+    use = [k for k, l in enumerate(extras) if l >> 1 in here and not g.is_pi(l)]
+    use.sort(key=lambda k: (-len(g.support([extras[k]])), k))
+    while True:
+        for k in use:
+            if extras[k] not in p.tests: p.tests[extras[k]] = g.pi(('test', extras[k]))
+        pi = {k: p.tests[extras[k]] for k in use}
+        luts, outs = g.map_luts(g.subst(lits, {extras[k] >> 1: x ^ (extras[k] & 1) for k, x in pi.items()}), 3, effort)
+        back = {x >> 1: k for k, x in pi.items()}
+        ref = lambda r: ('x', back[r[1]], *r[2:]) if r[0] == 'pi' and r[1] in back else r
+        luts, outs = [(i, [ref(x) for x in ins], tt) for i, ins, tt in luts], [ref(o) for o in outs]
+        used = {r[1] for r in [x for _, ins, _ in luts for x in ins] + outs if r[0] == 'x'}
+        over = nbytes + len(used) - max(len(luts), nbytes)
+        if over <= 0: return luts, outs
+        use = [k for k in use if k in used][:-max(1, over // 2)]
+
+
 def port_bytes(p):
     b = {}
     for n in ('uio_in', 'in_data'):
@@ -976,9 +998,9 @@ class Result:
     pass
 
 
-def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, small=None):
-    """small: a seed for resub.shrink, or None to use the mapper's tables as they are."""
-    prog = Program(p, L, units, effort, homes_of, small)
+def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, small=None, tests=False):
+    """small: a seed for resub.shrink, or None to use the mapper's tables as they are. tests: see Program."""
+    prog = Program(p, L, units, effort, homes_of, small, tests)
     r = None
     if commits is None: commits = [None] if not prog.commit_needed or p.after else [0] if not prog.port_ops else COMMITS
     # with `level`, every page has to be as long as the word in which the slowest one shows its pins, so an early commit saves words in all of them
@@ -1017,14 +1039,16 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
         need = {u.name for u in sel} | {par if op == 'mov' else par[0] for u in sel for _, op, par, _ in u.choices if op in ('mov', 'bput')}
         return [u for u in cand if u.name in need]
 
-    def attempt(sel, fl, tries, effort=1, small=None):
+    def attempt(sel, fl, tries, effort=1, small=None, tests=None):
         for all_ in (True, False):
             h = homes(sel, all_)
-            try: return solve(p, layout(p, h, fl, skip, far), sel, rng, tries, effort if abc else -1, homes_of=h, small=small)
+            try: return solve(p, layout(p, h, fl, skip, far), sel, rng, tries, effort if abc else -1, homes_of=h, small=small, tests=way if tests is None else tests)
             except CompileError: pass
-    sel, fl = list(ok), set()
+    sel, fl, way = list(ok), set(), False
     best = attempt(sel, fl, tries)
-    if best: say('  all bytes', best.n, best.counts)
+    r = attempt(sel, fl, tries, tests=True)
+    if r and (best is None or r.size < best.size): best, way = r, True
+    if best: say('  all bytes', best.n, best.counts, 'with tests' * way)
     improved = True
     while improved:
         improved = False
@@ -1041,12 +1065,14 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
         r = attempt(sel, fl | {q}, tries // 2)
         if r and r.size < best.size: best = r; fl |= {q}; say('  flag', p.d.name.get(q), r.n, r.counts)
     for e in (2, 1) if abc else ():
-        r = attempt(sel, fl, tries * 4, e)
-        if r and r.size < best.size: best = r; say('  effort', e, r.n, r.counts)
+        for t in (False, True):
+            r = attempt(sel, fl, tries * 4, e, tests=t)
+            if r and r.size < best.size: best = r; say('  effort', e, r.n, r.counts, 'with tests' * t)
     for k in range(shrinks):
-        r = attempt(sel, fl, tries * 4, 1 + k % 2, seed + k)
-        if r: say('  shrink', k, r.n, r.counts)
-        if r and r.size < best.size: best = r
+        for t in (False, True):
+            r = attempt(sel, fl, tries * 4, 1 + k % 2, seed + k, t)
+            if r: say('  shrink', k, r.n, r.counts, 'with tests' * t)
+            if r and r.size < best.size: best = r
     best.p, best.sel, best.in_flags = p, sel, fl
     return best
 
@@ -1084,17 +1110,20 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             q.index = {n: ix for n, ix in index_units(q, mine).items() if can_index(next(w.home for w in mine if w.name == n))}
             for w in mine: w.choices = w.analyse(srcs)
             sel = [w for w in mine if w.choices is not None]
-            best = solve(q, L, sel, rng, tries, effort, [commit], mine)
+            best, way = solve(q, L, sel, rng, tries, effort, [commit], mine), False
+            r = solve(q, L, sel, rng, tries, effort, [commit], mine, tests=True)
+            if r and (best is None or r.size < best.size): best, way = r, True
             for w in list(sel):
                 if not w.choices: continue
                 s2 = [x for x in sel if x is not w]
-                r = solve(q, L, s2, rng, tries // 2, effort, [commit], mine)
+                r = solve(q, L, s2, rng, tries // 2, effort, [commit], mine, tests=way)
                 if r and (best is None or r.size < best.size): best, sel = r, s2
             if best is None: return None
             before = best.counts
             for k in range(shrinks if commit == last_commit else 0):
-                r = solve(q, L, sel, rng, tries * 2, 1 + k % 2 if abc else -1, [commit], mine, seed + k)
-                if r and r.size < best.size: best = r
+                for t in (False, True):
+                    r = solve(q, L, sel, rng, tries * 2, 1 + k % 2 if abc else -1, [commit], mine, seed + k, t)
+                    if r and r.size < best.size: best = r
             best.p = q; out[v] = best
             say('  page', v, best.n, best.counts, 'operations before', before)
         return out

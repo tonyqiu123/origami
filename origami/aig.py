@@ -73,12 +73,16 @@ class Aig:
         return self.or_(self.and_(s ^ 1, a), self.and_(s, b))
 
     def all_(self, xs):
-        xs = sorted(set(xs)); r = 1
+        xs = sorted(set(xs) - {1}); r = 1
         while len(xs) > 1: xs = [self.and_(*xs[i:i + 2]) if len(xs[i:i + 2]) == 2 else xs[i] for i in range(0, len(xs), 2)]
         return xs[0] if xs else r
 
     def any_(self, xs): return self.all_([x ^ 1 for x in xs]) ^ 1
-    def eq(self, A, B): return self.all_([self.xor(a, b) ^ 1 for a, b in zip(A, B)])
+    def every(self, xs):
+        """all_, byte by byte, so that a wide test contains the tests of its bytes."""
+        xs = list(xs); return self.all_([self.all_(xs[i:i + 8]) for i in range(0, len(xs), 8)])
+
+    def eq(self, A, B): return self.every([self.xor(a, b) ^ 1 for a, b in zip(A, B)])
     def add(self, A, B, c=0):
         out = []
         for a, b in zip(A, B):
@@ -88,8 +92,16 @@ class Aig:
         return out, c
 
     def ult(self, A, B):
+        """A < B, byte by byte: a wide comparison contains those of its bytes with a constant, always as `byte < number`."""
         lt = 0
-        for a, b in zip(A, B): lt = self.mux(self.xor(a, b), lt, b)
+        for i in range(0, len(A), 8):
+            a, b, new, turned = A[i:i + 8], B[i:i + 8], 0, 0
+            if all(x < 2 for x in a):                   # number < byte is not (byte < number + 1)
+                n = sum(x << k for k, x in enumerate(a)) + 1
+                a, b, turned = b, [n >> k & 1 for k in range(len(a))], 1
+                if n >> len(a): a, b = [0] * len(a), [1] + [0] * len(a)
+            for x, y in zip(a, b): new = self.mux(self.xor(x, y), new, y)
+            lt = self.or_(new ^ turned, self.and_(lt, self.all_([self.xor(x, y) ^ 1 for x, y in zip(A[i:i + 8], B[i:i + 8])])))
         return lt
 
     # ---- cones
@@ -117,12 +129,13 @@ class Aig:
         return [v[l >> 1] ^ (ones if l & 1 else 0) for l in lits]
 
     def subst(self, lits, repl):
-        """Rebuild lits with some input nodes replaced: node -> literal."""
+        """Rebuild lits with some nodes replaced: node -> literal."""
         new = {0: 0}
         for n in self.cone(lits):
             f = self.fan[n]
-            if f: new[n] = self.and_(new[f[0] >> 1] ^ (f[0] & 1), new[f[1] >> 1] ^ (f[1] & 1))
-            elif n: new[n] = repl.get(n, 2 * n)
+            if n in repl: new[n] = repl[n]
+            elif f: new[n] = self.and_(new[f[0] >> 1] ^ (f[0] & 1), new[f[1] >> 1] ^ (f[1] & 1))
+            elif n: new[n] = 2 * n
         return [new[l >> 1] ^ (l & 1) for l in lits]
 
     # ---- SAT
