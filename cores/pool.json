@@ -879,9 +879,9 @@
     "ID_PARTNUM": "0x0A11"
    },
    "shell": "shells/jtaglet_chrispville.v",
-   "virtual_clock_hz": 1500000,
+   "virtual_clock_hz": 500000,
    "clock_pin": "ui_in[2]",
-   "speed": "TCK up to 375 kHz",
+   "speed": "TCK up to 125 kHz",
    "clocks": 1,
    "edges": "posedge and negedge",
    "pins": {
@@ -895,7 +895,7 @@
     "files": [],
     "how": "The repository has no test bench for this module."
    },
-   "notes": "clk is TCK, an edge of a pin. On the chip that pin is clock_pin, and the program looks at it in each virtual clock. TCK is a quarter of the virtual clock at most, so that each level lasts for two. TDO uses the falling edge. Asynchronous reset.",
+   "notes": "clk is TCK, an edge of a pin. On the chip that pin is clock_pin, and the program looks at it in each virtual clock. TCK is a quarter of the virtual clock at most, so that each level lasts for two. JTAG has no lowest TCK, so the virtual clock is only as high as the program allows. TDO uses the falling edge. Asynchronous reset.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 67 flip-flops. Needs two-clock support in the compiler (both edges of TCK)"
   },
   {

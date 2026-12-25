@@ -25,7 +25,7 @@ protocol you load a different design. That design can be one that somebody else 
 | Every program passes its protocol bench on the chip's RTL | `on_chip` jobs of the `prove` workflow | A simulation, with models of the other devices. Nothing has run on silicon or on a board |
 | Two designs run at the same time | `test/test_together.py`, through the pins only | The host has to keep up with both. A design that needs two sheets has the chip for itself |
 | The layout passes the Tiny Tapeout flow, and its gates are proved equal to the RTL | `gds` workflow: layout, precheck, gate-level test, viewer, netlist | Two sheets. We planned four, and three did not come out reliably either |
-| The checks can fail | planted faults at every level, see below | They show that a check sees the faults we thought of |
+| The checks can fail | faults planted in the RTL, the gates, the programs and the source cores, see below | They show that a check sees the faults we thought of. 22 of the 39 protocol benches have no planted faults of their own, most of them for UART and SPI |
 
 Every number has its command or its run in [VERIFIED.md](../VERIFIED.md).
 
