@@ -29,7 +29,8 @@ OUTPUTS = {'uio_out': 8, 'uio_oe': 8, 'uo_out': 6, 'in_ready': 1, 'out_data': 8,
 
 def netlist(d, files, top, folder):
     """The netlist as Verilog, with the module name gate. Its flip-flops on the virtual clock get clk.
-    Yosys writes a register under one of its names, so its starting value is put on all of them. With -noattr it would be missing."""
+    Yosys writes a register under one of its names, so its starting value is put on all of them. With -noattr it would be missing.
+    A register without a starting value starts at 0, as on the chip."""
     j = json.loads(yosys_json(d.script, files))
     mod = j['modules'][top]
     for c in mod['cells'].values():
@@ -38,7 +39,8 @@ def netlist(d, files, top, folder):
         c['parameters']['CLK_POLARITY'] = 1
         c['connections']['CLK'] = mod['ports']['clk']['bits']
         c['port_directions']['CLK'] = 'input'
-    init = {b: v for n in mod['netnames'].values() if 'init' in n['attributes'] for b, v in zip(n['bits'], reversed(n['attributes']['init'])) if v in '01'}
+    init = {b: '0' for c in mod['cells'].values() if c['type'] == '$dff' for b in c['connections']['Q']}
+    init |= {b: v for n in mod['netnames'].values() if 'init' in n['attributes'] for b, v in zip(n['bits'], reversed(n['attributes']['init'])) if v in '01'}
     for n in mod['netnames'].values():
         if any(b in init for b in n['bits']): n['attributes']['init'] = ''.join(init.get(b, 'x') for b in reversed(n['bits']))
     j['modules'] = {'gate': mod}
