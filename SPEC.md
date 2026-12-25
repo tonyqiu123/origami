@@ -318,7 +318,7 @@ measured 62,851 um2.
 | Sheets | Wiring used, of all there is | Metal2 | Metal3 | Result |
 |---|---|---|---|---|
 | 1 | 11.28% | | | routed, 0 violations, precheck passes |
-| 2 | 32.74% | | | routed, 0 violations, precheck and gate-level test pass |
+| 2 | 30.61% to 32.74% | | | routed, 0 violations, precheck and gate-level test pass |
 | 3 | 52.47% to 54.95% | | | 753 to 2,331 places with more wires than room. One of the runs so far drew all wires, and it broke the hold time twice |
 | 4 | 92.21% | 93.93% | 109.64% | routing failed, 40,090 places with more wires than room |
 
