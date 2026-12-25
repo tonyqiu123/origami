@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 648" width="1180" height="648" role="img" aria-label="Verilog is folded into a list of words, and the chip runs the list once for each clock of the design">
+<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#59636e"/></marker></defs>
+<defs><marker id="tail" viewBox="0 0 8 8" refX="1" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M8 0L0 4L8 8z" fill="#59636e"/></marker></defs>
+<rect x="0.5" y="0.5" width="1179" height="647" rx="8" fill="#ffffff" stroke="#c4ccd4"/>
+<text x="24" y="34" font-size="16" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">1. A design in Verilog</text>
+<text x="24" y="54" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Pulse dialling for old telephones.</text>
+<text x="24" y="71" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">It knows nothing about the chip.</text>
+<rect x="24" y="88" width="352" height="290" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<text x="32" y="110" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">always @(posedge clk)</text>
+<text x="32" y="128" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">  if (rst) begin</text>
+<text x="32" y="146" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">    left &lt;= 0;</text>
+<text x="32" y="164" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">    ms   &lt;= 0;</text>
+<text x="32" y="182" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">  end else if (in_ready) begin</text>
+<text x="32" y="200" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">    if (in_valid) begin</text>
+<text x="32" y="218" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">      left &lt;= in_data[3:0] == 0 ? 4&#x27;d10 : in_data[3:0];</text>
+<text x="32" y="236" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">      ms   &lt;= 99;</text>
+<text x="32" y="254" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">    end</text>
+<text x="32" y="272" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">  end else if (ms != 0) begin</text>
+<text x="32" y="290" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">    ms &lt;= ms - 1;</text>
+<text x="32" y="308" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">  end else begin</text>
+<text x="32" y="326" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">    left &lt;= left - 1;</text>
+<text x="32" y="344" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">    ms   &lt;= left == 1 ? 10&#x27;d699 : 10&#x27;d99;</text>
+<text x="32" y="362" font-size="10" fill="#1f2328" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">  end</text>
+<path d="M378 230L400 230" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)"/>
+<text x="406" y="34" font-size="16" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">2. One clock of it becomes 16 words</text>
+<text x="406" y="54" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Each word has a slot for one bit and a slot for one byte.</text>
+<text x="406" y="71" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">A SAT solver proves that the list does what the Verilog does.</text>
+<rect x="406" y="88" width="410" height="322" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<text x="440" y="106" font-size="11" fill="#0b5cad" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">bit slot: table(inputs)</text>
+<text x="645" y="106" font-size="11" fill="#a34a00" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">byte slot: one operation</text>
+<text x="430" y="126" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">0</text>
+<text x="440" y="126" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b5.0 = 11(b3.0, b3.1)</text>
+<text x="645" y="126" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">f2 = (B2 == 0x00)</text>
+<text x="430" y="144" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">1</text>
+<text x="440" y="144" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b5.1 = 10(b26.2, b26.3, b25.5)</text>
+<text x="645" y="144" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">f7 = (B4 &lt; 0x28)</text>
+<text x="430" y="162" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">2</text>
+<text x="440" y="162" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b30.0 = ec(b5.0, b0.2, b0.7)</text>
+<text x="645" y="162" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">f1 = (B4 == 0x00)</text>
+<text x="430" y="180" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">3</text>
+<text x="440" y="180" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b5.2 = 11(b26.0, b26.1)</text>
+<text x="645" y="180" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">f1 &amp;= (B3 == 0x00)</text>
+<text x="430" y="198" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">4</text>
+<text x="440" y="198" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b5.3 = 88(b0.1, b0.2)</text>
+<text x="645" y="198" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">f3 = (B2 &lt; 0x02)</text>
+<text x="430" y="216" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">5</text>
+<text x="440" y="216" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b0.6 = 80(b25.5, b0.1, b0.2)</text>
+<text x="645" y="216" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if !f1 B4 = B4 add -1</text>
+<text x="430" y="234" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">6</text>
+<text x="440" y="234" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b0.4 = 44(b0.2, b0.1)</text>
+<text x="645" y="234" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if !f1 B3 = B3 adc -1</text>
+<text x="430" y="252" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">7</text>
+<text x="440" y="252" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b2.2 = d8(b0.6, b26.2, b2.2)</text>
+<text x="645" y="252" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if f6 B2 = B2 shr fill 0</text>
+<text x="430" y="270" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">8</text>
+<text x="440" y="270" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b0.5 = 51(b0.6, b0.4, b0.3)</text>
+<text x="645" y="270" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if f4 B2 = B2 add -1</text>
+<text x="430" y="288" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">9</text>
+<text x="440" y="288" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b2.0 = d8(b0.6, b26.0, b2.0)</text>
+<text x="645" y="288" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if !f5 B3 = 0x00</text>
+<text x="430" y="306" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">10</text>
+<text x="440" y="306" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b2.1 = d8(b0.6, b26.1, b2.1)</text>
+<text x="645" y="306" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if !f5 B4 = 0x63</text>
+<text x="430" y="324" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">11</text>
+<text x="440" y="324" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b0.7 = 20(b0.1, b5.3, b0.3)</text>
+<text x="645" y="324" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve"></text>
+<text x="430" y="342" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">12</text>
+<text x="440" y="342" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b0.2 = 80(b5.1, b5.3, b5.2)</text>
+<text x="645" y="342" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if f7 B3 = 0x02</text>
+<text x="430" y="360" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">13</text>
+<text x="440" y="360" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b2.3 = d8(b0.6, b26.3, b2.3)</text>
+<text x="645" y="360" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if f7 B4 = 0xbb</text>
+<text x="430" y="378" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">14</text>
+<text x="440" y="378" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">b30.6 = aa(b5.3)</text>
+<text x="645" y="378" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve">if f2 B2 = 0x0a</text>
+<text x="430" y="396" font-size="11" fill="#59636e" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="end" xml:space="preserve">15</text>
+<text x="440" y="396" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">end of the pass</text>
+<text x="440" y="396" font-size="11" fill="#0b5cad" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve"></text>
+<text x="645" y="396" font-size="11" fill="#a34a00" font-family="ui-monospace,Menlo,Consolas,monospace" font-weight="400" text-anchor="start" xml:space="preserve"></text>
+<path d="M818 230L842 230" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)"/>
+<text x="850" y="34" font-size="16" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">3. The chip runs the list</text>
+<text x="850" y="54" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">One word in each clock of 60 MHz.</text>
+<text x="850" y="71" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Two sheets: two designs, or one large one.</text>
+<rect x="850" y="88" width="306" height="322" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<rect x="866" y="104" width="274" height="30" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="1003" y="124" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">host port (SPI): programs, bytes, settings</text>
+<path d="M926 134L926 156" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)"/>
+<rect x="866" y="158" width="120" height="44" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="926" y="177" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">program memory 0</text>
+<text x="926" y="193" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">256 words of 64 bits</text>
+<path d="M926 202L926 224" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)"/>
+<rect x="866" y="226" width="120" height="98" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<text x="926" y="245" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">sheet 0</text>
+<text x="926" y="263" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">24 bytes of state</text>
+<text x="926" y="281" font-size="11" fill="#0b5cad" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">bit slot</text>
+<text x="926" y="297" font-size="11" fill="#a34a00" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">byte slot</text>
+<text x="926" y="314" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">virtual clock</text>
+<path d="M926 326L926 350" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)" marker-start="url(#tail)"/>
+<path d="M1080 134L1080 156" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)"/>
+<rect x="1020" y="158" width="120" height="44" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="1080" y="177" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">program memory 1</text>
+<text x="1080" y="193" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">256 words of 64 bits</text>
+<path d="M1080 202L1080 224" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)"/>
+<rect x="1020" y="226" width="120" height="98" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<text x="1080" y="245" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">sheet 1</text>
+<text x="1080" y="263" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">24 bytes of state</text>
+<text x="1080" y="281" font-size="11" fill="#0b5cad" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">bit slot</text>
+<text x="1080" y="297" font-size="11" fill="#a34a00" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">byte slot</text>
+<text x="1080" y="314" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">virtual clock</text>
+<path d="M1080 326L1080 350" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)" marker-start="url(#tail)"/>
+<path d="M988 275L1018 275" stroke="#59636e" stroke-width="1.5" fill="none" marker-end="url(#tip)" marker-start="url(#tail)"/>
+<rect x="866" y="354" width="274" height="40" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="1003" y="371" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">pins</text>
+<text x="1003" y="387" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">5 in, 6 out, 8 both ways</text>
+<text x="24" y="452" font-size="16" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">In time</text>
+<text x="24" y="472" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">An open UART at 115,200 baud, unchanged. Every 65 clocks of the chip start one pass, and that takes 25 words.</text>
+<text x="24" y="489" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">The program has no branches. So its pins always change in word 0 of a pass, whatever the data is.</text>
+<rect x="24" y="512" width="283" height="34" rx="0" fill="#f3f5f7" stroke="#c4ccd4"/>
+<rect x="24.00" y="512" width="3.55" height="34" fill="#a34a00" opacity="1"/>
+<rect x="28.35" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="32.71" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="37.06" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="41.42" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="45.77" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="50.12" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="54.48" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="58.83" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="63.18" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="67.54" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="71.89" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="76.25" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="80.60" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="84.95" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="89.31" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="93.66" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="98.02" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="102.37" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="106.72" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="111.08" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="115.43" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="119.78" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="124.14" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="128.49" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<text x="140.84615384615384" y="533" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">waits for the next tick</text>
+<path d="M24 504V554" stroke="#1f2328" stroke-width="1.5"/>
+<rect x="307" y="512" width="283" height="34" rx="0" fill="#f3f5f7" stroke="#c4ccd4"/>
+<rect x="307.00" y="512" width="3.55" height="34" fill="#a34a00" opacity="1"/>
+<rect x="311.35" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="315.71" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="320.06" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="324.42" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="328.77" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="333.12" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="337.48" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="341.83" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="346.18" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="350.54" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="354.89" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="359.25" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="363.60" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="367.95" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="372.31" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="376.66" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="381.02" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="385.37" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="389.72" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="394.08" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="398.43" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="402.78" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="407.14" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="411.49" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<text x="423.8461538461538" y="533" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">waits for the next tick</text>
+<path d="M307 504V554" stroke="#1f2328" stroke-width="1.5"/>
+<rect x="590" y="512" width="283" height="34" rx="0" fill="#f3f5f7" stroke="#c4ccd4"/>
+<rect x="590.00" y="512" width="3.55" height="34" fill="#a34a00" opacity="1"/>
+<rect x="594.35" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="598.71" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="603.06" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="607.42" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="611.77" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="616.12" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="620.48" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="624.83" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="629.18" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="633.54" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="637.89" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="642.25" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="646.60" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="650.95" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="655.31" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="659.66" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="664.02" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="668.37" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="672.72" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="677.08" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="681.43" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="685.78" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="690.14" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="694.49" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<text x="706.8461538461538" y="533" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">waits for the next tick</text>
+<path d="M590 504V554" stroke="#1f2328" stroke-width="1.5"/>
+<rect x="873" y="512" width="283" height="34" rx="0" fill="#f3f5f7" stroke="#c4ccd4"/>
+<rect x="873.00" y="512" width="3.55" height="34" fill="#a34a00" opacity="1"/>
+<rect x="877.35" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="881.71" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="886.06" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="890.42" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="894.77" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="899.12" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="903.48" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="907.83" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="912.18" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="916.54" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="920.89" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="925.25" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="929.60" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="933.95" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="938.31" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="942.66" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="947.02" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="951.37" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="955.72" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="960.08" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="964.43" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="968.78" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="973.14" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<rect x="977.49" y="512" width="3.55" height="34" fill="#0b5cad" opacity="0.35"/>
+<text x="989.8461538461538" y="533" font-size="11" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">waits for the next tick</text>
+<path d="M873 504V554" stroke="#1f2328" stroke-width="1.5"/>
+<path d="M24 574H24.0V574H307.0V598H590.0V598H873.0V574H1156" stroke="#a34a00" stroke-width="2" fill="none"/>
+<text x="24" y="626" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Black lines: ticks of the virtual clock. Blue: words. Orange: the word that changes the pins, and one pin.</text>
+</svg>

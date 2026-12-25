@@ -109,6 +109,11 @@ one with the link, and only the proof saw it. The proof also rejected programs t
 Both rules are now written down and part of the proof. The last one is of the kind that a proof cannot see: for a design whose clock is a
 pin, compiler and proof both let a byte move in every virtual clock, and not once in each period of the pin. On the chip an open JTAG core gave each byte four times, and its bench noticed.
 
+**The limits we had written down were limits of our compiler.** In the first survey 18 of 36 open cores fitted, and this text said that many do not. A closer look at the misfits showed the same thing in most of them:
+counters of 16 bits or more. The compiler used the byte unit for the lowest byte of a counter and built the others bit by bit from tables. The hardware had been able to hand the carry from one word to the next from
+the start, and nothing used it. Now a chain of byte operations handles counters, shift registers and comparisons of any width. A servo controller went from 54 slots to 16, a UART transmitter from 45 to 27, and a UART receiver for which
+no program had been found fits on one sheet. No line of the RTL changed. The numbers for all 36 cores are in [VERIFIED.md](../VERIFIED.md).
+
 **An open core that is wrong once in four times.** An open SPI controller passed its bench, in the simulator and on the chip, and stood in our table. Then the second agent read its source and predicted
 a fault. The divider for its clock never stops, so a byte that comes after a pause can find it in any phase, and in one of four the select and the clock change in the same instant. The bench had always
 sent all bytes in one go. With single bytes after pauses the core fails, in the simulator and in the same way on the chip. Its program is still proved: it does what the source does, and that is all a proof can say.

@@ -9,6 +9,8 @@ Claude Code designed and wrote this project, at tonyqiu123's request.
 Protocol designs are slow: most need a clock of 1 or 2 MHz, and this chip runs at 60. So the chip runs an ordinary synchronous Verilog design by folding it in time. The compiler
 turns one clock of the design into a list of up to 256 small operations, and the chip runs the list once for each clock.
 
+![A Verilog design becomes a list of 16 words, and the chip runs the list once for each clock of the design](docs/fold.svg)
+
 - **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip.
 - **Timing is exact.** A program has no branches, so a pin always changes the same number of clocks after a tick.
 - **Every program is proved.** A SAT solver shows that one pass of the program does what one clock of the Verilog does, for every state and every input. The proof uses the chip's own datapath.
@@ -47,7 +49,7 @@ reasons for the failures. The rules are in [cores/draw.py](cores/draw.py) and do
 | [docs/WRITEUP.md](docs/WRITEUP.md) | what we built, how we checked it, and what went wrong |
 | [VERIFIED.md](VERIFIED.md) | every number, with the command or the run behind it, and the faults we found |
 | `src/` | the RTL |
-| `origami/` | the compiler, the proof, the packer and the host code |
+| `origami/` | the compiler, the proof, the assembler, the packer and the host code |
 | `programs/` | compiled programs, each with its proof report |
 | `cores/` | the list of open cores with their shells, and our own cores |
 | `checkers/` | protocol checkers and device models |
