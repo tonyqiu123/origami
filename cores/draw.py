@@ -1,47 +1,82 @@
 #!/usr/bin/env python3
-"""Draw open-source protocol cores by lot, for a test with cores that nobody picked.
+"""Draw five open-source cores by lot, for a test with protocols that we have never tried and cores that we have never opened.
 
-    draw.py list                          search GitHub by the fixed rules below, write draws/candidates.json
-    draw.py draw --seed TEXT --count N    take the first N that elaborate, in the order that the seed gives
+    draw.py list      search GitHub by the fixed rules below, write draws/candidates.json with the round of the seed
+    draw.py draw      after that round: draw COUNT cores, each of another protocol, write draws/drawn.json
+
+The chip and its compiler were made while we looked at the cores in pool.json. So those say little about a core that comes later.
+This test does. The rules were written down before any of us opened a core of these protocols, so nobody knew what fits.
+What we had seen: when pool.json was made, on 2026-12-24, one search on GitHub also had the words midi, lin bus, dmx512, sent protocol, hdlc,
+wiegand, dht11, rc5, dshot and modbus. It showed the ten repositories with the most stars for each, 54 lines in all, with the name, the licence
+and the first 70 letters of the description. One of them was opened, a UART for the link of a pocket calculator. It is in OPENED. Under the other
+words of that search a few more names came up that belong here, such as four for IRIG-B. None of those was opened.
 
 Order of events, so that nobody can steer the result:
   1. The rules in this file are committed.
-  2. The RTL and the compiler are frozen, both of them, and their commit is written down in draws/ and committed. So neither can be
-     changed to suit the candidates.
-  3. `list` runs once. The list and its SHA-256 are committed. It has every repository that the search found, with the reason if a
-     rule leaves it out. Nothing is chosen yet.
-  4. The seed is one round of a public randomness beacon. Which beacon, the number of the round and its time are written down in
-     draws/ and committed before that round exists. So nobody knows the seed at steps 1 to 3.
-  5. After that round `draw` runs with its value. The order is the SHA-256 of "seed:repository id", smallest first. Anyone can
-     repeat it.
-The list and the result both have the SHA-256 of this file ("script"), so a reader can see if the code changed between the two.
+  2. The RTL, the compiler and the ladder of compile steps (programs/sweep.py NAME --ladder) are frozen, and their commit is written down in
+     draws/ and committed. None of them changes to suit a core.
+  3. `list` runs once, and the list is committed. It has every repository that the search found, with the reason if a rule leaves it out.
+     Nothing is chosen yet. The list also names the round of the public random beacon drand that will be the seed: the first one that
+     comes LEAD seconds after the list was made. Until then nobody can know its value, and nobody chooses it.
+  4. After that round `draw` runs once. It asks the beacon for the value and takes no seed from us. Anyone can repeat it.
+Both files have the SHA-256 of this file ("script"), so a reader can see if the code changed between the two.
 
-Search: every word of WORDS in the name or description of a repository, with the main language LANGUAGE, not a fork, created before
+The lot: the SHA-256 of "seed:name of the protocol" gives the order of the protocols, smallest first. In a protocol the SHA-256 of
+"seed:repository id" gives the order of its repositories, and the first one that has a core by the rules below is taken. Then the next
+protocol follows, until there are COUNT cores of COUNT protocols. If a protocol has no such core, the next one moves up and the log says so.
+
+Protocols (PROTOCOLS): serial ones, with a normal speed of at most 10 Mbit/s. That is the speed of 10BASE-T, the fastest protocol that we had in mind
+for this chip, and one that it does not reach. Left out is
+  - what is in pool.json or own.json, or has a checker or a model in checkers/: UART, SPI, I2C, I2S, S/PDIF, CAN, 1-Wire, PS/2, USB, JTAG, SWD,
+    WS2812, MDIO, infrared NEC, differential Manchester, TM1637, 10BASE-T, servo pulses and quadrature,
+  - what is almost the same on the wire as one of these: RS232 and RS485 (UART), plain Manchester (10BASE-T), SMBus and SCCB (I2C), TM1638
+    (TM1637), SK6812 (WS2812), and the many chips with SPI under another name, such as Microwire, MAX7219, APA102, DS1302 and SD cards in SPI mode,
+  - what is normally faster: I3C, SD cards with their own bus, AC'97, ADAT, SoundWire, RFFE, SPMI, full-speed USB and all video,
+  - parallel buses and displays.
+The list is from general knowledge, nobody searched for cores to make it longer or shorter. A protocol that is missing was forgotten.
+
+Not all of these protocols are far from the ones that we tried. "like" says which are close, and a result has to say it too:
+  - UART: LIN, DMX512, MIDI, Modbus RTU, KNX, Profibus, ISO 7816, IrDA SIR and UPDI send bytes with a start bit and a stop bit, as a UART
+    does. What is new in them is what lies around the bytes: breaks, gaps, parity, check sums, short pulses.
+  - Manchester: RC-5, DALI, MIL-STD-1553 and EM4100 have the line code of 10BASE-T, at another speed and with other frames.
+  - SPI: SSI encoders and the controllers of NES and SNES are shift registers with a clock.
+
+Search: every word of a protocol in the name or description of a repository, with the main language LANGUAGE, not a fork, created before
 CUTOFF. All results count, not only the first pages. Stars, age and quality do not matter.
-Repository rules: a licence of LICENCES as GitHub detects it, at most MAX_KB, not in pool.json (those were picked by hand), and not an
-entry to the competition that this chip is made for, as far as its name or description says so (EXCLUDE).
-Core rules: the state of the repository is its last commit before CUTOFF. A module counts if its name has a mark of the word that found
-the repository, it has ports, and it is no test bench. Names are compared by whole parts, so "ir" is in ir_decoder and not in first or
-direct. If one such module uses another, only the outer one counts. A piece of a core (PIECES) does not count. If several are left, the
-seed gives the order, and the first one that elaborates in Icarus Verilog is taken. One core for each repository.
+Repository rules: a licence of LICENCES as GitHub detects it, at most MAX_KB, not in pool.json and not in OPENED, which are the others that one of us
+has opened. We also looked through the entries to the competition that this chip is made for, all of them created after 2026-09-08. CUTOFF is
+before that day, so none of them can be drawn.
+Core rules: the state of the repository is its last commit before CUTOFF. A module counts if its name has a mark of the protocol, it has
+ports, and it is no test bench. Names are compared by whole parts, so "lin" is in lin_master and not in line or inline. If one such module
+uses another, only the outer one counts. A piece of a core (PIECES) does not count. If several are left, the seed gives the order, and the
+first one that elaborates in Icarus Verilog is taken. One core for each repository.
 Every repository that was reached and every module that was tried is in the log with the reason why it was left out.
+Speed, size on the chip, number of clocks and inout ports are never a reason to leave a core out. They are a result.
+
+What happens with the five cores, also fixed now:
+  1. The shell and the bench of all five are written and committed before anyone gives one of them to the compiler of the chip. For the shell the
+     ports, parameters and documentation of the core are read. The bench is written from the standard, or from the best public description
+     if the standard is not public, and never from the core. It names what it was written from. It has to reject at least one planted wrong core.
+     What starts a pass of the chip belongs to the shell and is committed with it: the fields virtual_clock_hz (see 2), same_pass, ticks, tick_edges,
+     lock_on and clock_pin of the core's entry, SPEC.md section 5. They follow from the standard and from the interface of the core, never from a try:
+     ticks, tick_edges and clock_pin if the other side makes the clock, lock_on if the clock has to be found in the edges of a line, and same_pass if
+     the core answers a clock made by somebody else, or makes a clock on its pins and reads the answer only one virtual clock after the edge.
+  2. The bench runs at the speed that PROTOCOLS has. The virtual clock is the lowest one that the documentation or the parameters of the core
+     allow for that speed. If they give no limit, it is the lowest with which the core passes its bench in an ordinary simulator.
+  3. Each core is compiled with the frozen ladder, the same steps for all with nothing chosen for one core, and proved, and its bench runs on the
+     RTL of the chip. One attempt.
+  4. If the shell or the bench turns out to be wrong it may be corrected, only from the standard or the documentation. The README says what
+     was corrected and when. The core, the RTL, the compiler and the ladder stay as they are.
+  5. All five results are published in the README, with one of RESULTS for each. If a core fails its bench, the result says if it also fails in an
+     ordinary simulator: then the core is wrong, and the chip runs it as it is.
 
 What these rules leave out, so the result says nothing about it:
   - Repositories whose main language on GitHub is SystemVerilog or VHDL, or anything else but Verilog.
   - Repositories with no licence that GitHub detects, and those with a licence that is not in LICENCES.
-  - Repositories that do not say the protocol in their name or description, and modules that do not say it in their name. A mark at
-    the end of a longer part, as in simpleuart, is missed too.
-  - Servo, PWM, quadrature encoders, plain LEDs and ultrasonic distance sensors. They are pulses and levels, not communication
-    protocols, and they are easy. A good result with them would say little.
+  - Repositories that do not say the protocol in their name or description, and modules that do not say it in their name.
+  - Cores that Icarus Verilog does not elaborate, for example because they need the primitives of one vendor. The log counts them.
 
-The result has the search words of every core that was drawn: "words" found the repository, "fits" are those whose marks are in the
-name of the module. "by_word" counts the cores by "fits". The list has the number of repositories for every word. So the result can be
-given for each protocol, a total alone hides which ones failed.
-
-Speed, size on the chip, number of clocks and inout ports are no reason to leave a core out. The result says what is known of them.
 Nothing that is downloaded is run. Icarus Verilog only elaborates it (-t null).
-A core that was drawn still needs a shell, which is written by hand.
-
 GitHub allows 10 searches a minute without a login, so `list` takes a while. GITHUB_TOKEN in the environment makes it faster.
 """
 import argparse
@@ -65,67 +100,118 @@ DRAWS = HERE / "draws"
 API = "https://api.github.com"
 
 # The rules. A change after step 3 of the order above makes the list invalid, `draw` checks that.
+COUNT = 5
 LANGUAGE = "Verilog"
-CUTOFF = "2026-12-01"
+CUTOFF = "2026-09-01"
 MAX_KB = 20_000                 # size of the repository as GitHub gives it
 MAX_SOURCE = 200_000            # bytes of the files that one core needs
 LICENCES = [
     "MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "CC0-1.0", "Unlicense", "Zlib", "BSL-1.0", "MPL-2.0",
     "GPL-2.0", "GPL-3.0", "LGPL-2.1", "LGPL-3.0", "AGPL-3.0", "CERN-OHL-P-2.0", "CERN-OHL-W-2.0", "CERN-OHL-S-2.0",
 ]
-# Search word: the marks of its protocol, one of them has to be in the name of a module. See fits() for how they are compared.
-WORDS = {
-    "uart": ["uart"],
-    "rs232": ["rs232", "uart"],
-    "rs485": ["rs485", "uart"],
-    "spi": ["spi", "spimaster", "spislave"],
-    "i2c": ["i2c", "iic"],
-    "smbus": ["smbus", "smb", "i2c"],
-    "i2s": ["i2s"],
-    "spdif": ["spdif"],
-    "can bus": ["can", "canfd", "canbus"],
-    "lin bus": ["lin", "linbus"],
-    "1-wire": ["onewire", "one_wire", "1wire", "owm", "w1", "ds18b20"],
-    "onewire": ["onewire", "one_wire", "1wire", "owm", "w1", "ds18b20"],
-    "ps2": ["ps2"],
-    "usb": ["usb"],
-    "10base-t": ["10base", "tenbase", "manch", "ethernet", "eth"],
-    "manchester": ["manch"],
-    "mdio": ["mdio", "smi"],
-    "jtag": ["jtag", "tap"],
-    "swd": ["swd"],
-    "ws2812": ["ws28", "neopixel"],
-    "midi": ["midi"],
-    "dmx512": ["dmx"],
-    "infrared": ["infrared", "ir", "irda", "nec", "rc5"],
-    "hdlc": ["hdlc"],
-    "modbus": ["modbus"],
-    "dht11": ["dht"],
-    "wiegand": ["wiegand"],
-    "sent protocol": ["sent"],
+# The beacon: the default chain of drand, api.drand.sh. Round n comes at GENESIS + (n - 1) * PERIOD in seconds since 1970.
+CHAIN = "8990e7a9aaed2ffed73dbd7092123d6f289930540d7651336225dc172e51b2ce"
+GENESIS, PERIOD = 1595431050, 30
+LEAD = 2 * 3600
+
+# words: what is searched on GitHub. marks: one of them has to be in the name of a module, fits() says how they are compared. A name is cut where
+# small letters turn into capitals, so FlexRay needs the mark flex_ray too.
+# speed: at which the bench runs, the normal one of the protocol. like: the protocol that we tried and that is close to it on the wire.
+PROTOCOLS = {
+    "LIN": {"words": ["lin bus", "lin controller", "lin master", "lin slave", "lin protocol"], "marks": ["lin", "linbus"], "speed": "19.2 kbit/s", "like": "UART"},
+    "DMX512": {"words": ["dmx512", "dmx"], "marks": ["dmx"], "speed": "250 kbit/s", "like": "UART"},
+    "MIDI": {"words": ["midi"], "marks": ["midi"], "speed": "31.25 kbit/s", "like": "UART"},
+    "Modbus RTU": {"words": ["modbus"], "marks": ["modbus", "mod_bus"], "speed": "19.2 kbit/s", "like": "UART"},
+    "KNX": {"words": ["knx"], "marks": ["knx"], "speed": "9.6 kbit/s", "like": "UART"},
+    "Profibus": {"words": ["profibus"], "marks": ["profibus", "profi_bus"], "speed": "1.5 Mbit/s", "like": "UART"},
+    "ISO 7816 smart card": {"words": ["iso7816", "iso 7816", "smart card", "smartcard"], "marks": ["iso7816", "smartcard", "smart_card"], "speed": "9.6 kbit/s", "like": "UART"},
+    "IrDA SIR": {"words": ["irda"], "marks": ["irda", "ir_da", "sir"], "speed": "115.2 kbit/s", "like": "UART"},
+    "UPDI": {"words": ["updi"], "marks": ["updi"], "speed": "115.2 kbit/s", "like": "UART"},
+    "RC-5": {"words": ["rc5 infrared", "rc5 ir", "rc5 remote", "rc-5 remote", "philips rc5"], "marks": ["rc5"], "speed": "1.778 ms for a bit", "like": "Manchester"},
+    "DALI": {"words": ["dali"], "marks": ["dali"], "speed": "1.2 kbit/s", "like": "Manchester"},
+    "MIL-STD-1553": {"words": ["1553", "1553b", "mil-std-1553"], "marks": ["1553", "mil1553", "mil_std_1553"], "speed": "1 Mbit/s", "like": "Manchester"},
+    "EM4100": {"words": ["em4100", "em4001", "em4102"], "marks": ["em4100", "em4001", "em4102"], "speed": "125 kHz, 64 periods for a bit", "like": "Manchester"},
+    "SSI encoder": {"words": ["ssi encoder", "ssi interface", "ssi master", "ssi slave"], "marks": ["ssi"], "speed": "1 MHz clock", "like": "SPI"},
+    "NES and SNES controller": {"words": ["nes controller", "snes controller", "nes gamepad", "snes gamepad"],
+                                "marks": ["nes_controller", "snes_controller", "nes_gamepad", "snes_gamepad", "nes_pad", "snes_pad", "nes_joypad", "snes_joypad"],
+                                "speed": "12 us for a bit", "like": "SPI"},
+    "HDLC": {"words": ["hdlc"], "marks": ["hdlc"], "speed": "64 kbit/s", "like": None},
+    "E1 and T1": {"words": ["e1 framer", "t1 framer", "e1 transceiver", "t1 transceiver", "g.703", "g.704"], "marks": ["e1", "t1", "g703", "g704"], "speed": "2.048 Mbit/s for E1, 1.544 Mbit/s for T1", "like": None},
+    "ARINC 429": {"words": ["arinc", "arinc429", "arinc 429"], "marks": ["arinc", "arinc429", "a429"], "speed": "100 kbit/s", "like": None},
+    "SpaceWire": {"words": ["spacewire"], "marks": ["spacewire", "space_wire", "spw"], "speed": "10 Mbit/s", "like": None},
+    "FlexRay": {"words": ["flexray"], "marks": ["flexray", "flex_ray"], "speed": "10 Mbit/s", "like": None},
+    "SAE J1850": {"words": ["j1850"], "marks": ["j1850"], "speed": "10.4 kbit/s", "like": None},
+    "SENT": {"words": ["sent protocol", "j2716", "sent receiver", "sent decoder"], "marks": ["sent", "j2716"], "speed": "3 us for a tick", "like": None},
+    "Sony SIRC": {"words": ["sirc", "sony ir", "sony infrared", "sony remote"], "marks": ["sirc", "sony"], "speed": "600 us for a unit", "like": None},
+    "DCC": {"words": ["dcc decoder", "digital command control", "dcc railway", "model railway"], "marks": ["dcc"], "speed": "116 us for a 1, 200 us for a 0", "like": None},
+    "DShot": {"words": ["dshot"], "marks": ["dshot"], "speed": "300 kbit/s", "like": None},
+    "Wiegand": {"words": ["wiegand"], "marks": ["wiegand"], "speed": "1 ms for a bit", "like": None},
+    "DHT11 and DHT22": {"words": ["dht11", "dht22", "am2302"], "marks": ["dht", "dht11", "dht22", "am2302"], "speed": "about 78 us for a 0, 120 us for a 1", "like": None},
+    "HX711": {"words": ["hx711"], "marks": ["hx711"], "speed": "500 kHz clock", "like": None},
+    "Joybus (N64 and GameCube controller)": {"words": ["joybus", "n64 controller", "gamecube controller"], "marks": ["joybus", "joy_bus", "n64", "gamecube", "game_cube"], "speed": "4 us for a bit", "like": None},
+    "HDMI CEC": {"words": ["hdmi cec", "hdmi-cec", "cec controller", "cec bus"], "marks": ["cec"], "speed": "2.4 ms for a bit", "like": None},
+    "DCF77": {"words": ["dcf77", "dcf-77"], "marks": ["dcf77", "dcf"], "speed": "1 bit/s", "like": None},
+    "IRIG-B": {"words": ["irig", "irig-b"], "marks": ["irig", "irigb"], "speed": "100 bit/s", "like": None},
+    "BiSS": {"words": ["biss", "biss-c"], "marks": ["biss", "bissc", "bi_ss"], "speed": "1 MHz clock", "like": None},
+    "EnDat": {"words": ["endat"], "marks": ["endat", "en_dat"], "speed": "1 MHz clock", "like": None},
+    "ISO 14443": {"words": ["iso14443", "iso 14443"], "marks": ["iso14443"], "speed": "106 kbit/s", "like": None},
+    "PT2262 and EV1527": {"words": ["pt2262", "pt2272", "ev1527", "sc2262"], "marks": ["pt2262", "pt2272", "ev1527", "sc2262"], "speed": "about 1.5 ms for a bit", "like": None},
+    "Apple Desktop Bus": {"words": ["apple desktop bus"], "marks": ["adb"], "speed": "100 us for a bit", "like": None},
 }
-# Marks that say enough on their own: a part of the name may go on after them, as in uartlite or manchester. No other mark may do that.
+# Marks that say enough on their own: a part of the name may go on after them, as in modbusmaster. No other mark may do that.
 SAFE = [
-    "uart", "rs232", "rs485", "i2c", "smbus", "spdif", "canbus", "linbus", "onewire", "ds18b20", "usb", "10base", "tenbase", "manch",
-    "mdio", "jtag", "swd", "ws28", "neopixel", "infrared", "hdlc", "modbus", "wiegand",
+    "linbus", "modbus", "profibus", "iso7816", "smartcard", "em4100", "em4001", "em4102", "hdlc", "arinc", "spacewire", "flexray", "j1850", "j2716",
+    "dshot", "wiegand", "dht11", "dht22", "am2302", "hx711", "joybus", "gamecube", "dcf77", "iso14443", "pt2262", "pt2272", "ev1527", "sc2262",
 ]
-# A module with one of these parts in its name is a piece of a core and too easy to count, such as uart_baud_gen.
-PIECES = ["baud", "baudrate", "prescaler", "divider", "clkdiv", "crc", "debounce", "debouncer"]
-EXCLUDE = ["jane street", "janestreet", "jane-street", "jane_street", "protocol emulator", "protocol-emulator"]
+# A module with one of these parts in its name is a piece of a core and too easy to count, such as modbus_crc.
+PIECES = ["baud", "baudrate", "prescaler", "divider", "clkdiv", "crc", "debounce", "debouncer", "fifo"]
+# Repositories that one of us has opened and that are not in pool.json.
+OPENED = [
+    "adriaanswan/verilog-i2c-slave", "bertoldvdb/spi10m", "bhagwat-rahul/tinyqv-can-bus", "calonso88/tt_1-wire", "deanm1278/fpga_swd", "disdi/swdcap",
+    "dl3yc/twister", "dmitriy0111/eth10base_t", "dudestin/tinyetherdeveloper", "freecores/ps2", "freecores/simple_spi", "jonathanburchmore/etherwav",
+    "lispengineer/ethernetrepeater", "mayukhmali-das-instruct-sota-v1/serial-communication-using-verilog", "megalloid/i2c_master_controller",
+    "mng2/slowwormusb", "n005/ethernet", "no2fpga/no2misc", "olofk/simple_spi", "pbing/usb", "rvalles/dbus_ti_link_uart_verilog", "secworks/uart",
+    "skristiansson/i2s", "smartfoxdata/ps2_ascii", "suoglu/ir-transreceiver", "tejdabhankar/ws2812", "tommydag/can-bus-controller",
+    "www-asics-ws/usb1_device", "xilinx/axi_1wire_host-design", "yz775/ethernet-fpga-direct", "zhelnio/10base_t_sandbox",
+]
 BENCH = re.compile(r"(^|[/_.\-])(tb|tbs|test|tests|testbench|testbenches|bench|sim|simulation|verif|formal)([/_.\-]|$)", re.I)
+# What can be said of a core in the end. The numbers or the reason follow in the README.
+RESULTS = ["runs on the chip", "proved, but fails its bench", "does not fit (words, slots or state)", "does not compile", "no shell possible"]
 
 COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*|\"(?:[^\"\\\n]|\\.)*\"", re.S)
 MODULE = re.compile(r"\bmodule\s+(\w+)(.*?)\bendmodule\b", re.S)       # used after COMMENTS are taken out
 
 
 def rules_hash():
-    rules = [LANGUAGE, CUTOFF, MAX_KB, MAX_SOURCE, LICENCES, WORDS, SAFE, PIECES, EXCLUDE, BENCH.pattern]
+    rules = [COUNT, LANGUAGE, CUTOFF, MAX_KB, MAX_SOURCE, LICENCES, CHAIN, GENESIS, PERIOD, LEAD, PROTOCOLS, SAFE, PIECES, OPENED, BENCH.pattern, RESULTS]
     return hashlib.sha256(json.dumps(rules).encode()).hexdigest()
 
 
 def script_hash():
     """Of this file. It is only recorded, a different one is no reason to stop."""
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
+# the beacon
+
+def round_after(seconds):
+    """The number of the first round at or after a time in seconds since 1970."""
+    return -((GENESIS - int(seconds)) // PERIOD) + 1
+
+
+def seed_of(number):
+    """The value of one round. It is the SHA-256 of the signature of the beacon, which is checked here."""
+    request = urllib.request.Request(f"https://api.drand.sh/{CHAIN}/public/{number}", headers={"User-Agent": "core-draw"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            value = json.load(answer)
+    except urllib.error.HTTPError as err:
+        if err.code == 425:
+            sys.exit(f"Round {number} of the beacon has not come yet.")
+        raise
+    if value["round"] != number or hashlib.sha256(bytes.fromhex(value["signature"])).hexdigest() != value["randomness"]:
+        sys.exit("The beacon gave a wrong answer.")
+    return value["randomness"]
 
 
 # GitHub
@@ -178,11 +264,10 @@ def search(word, first="2008-01-01", last=None):
 def repository_reason(item, by_hand):
     """Why the rules leave a repository out, or None."""
     licence = (item.get("license") or {}).get("spdx_id")
-    text = f"{item['full_name']} {item.get('description') or ''}".lower()
     if item["full_name"].lower() in by_hand:
         return "already in pool.json"
-    if any(word in text for word in EXCLUDE):
-        return "an entry to the same competition"
+    if item["full_name"].lower() in OPENED:
+        return "one of us has opened it"
     if licence not in LICENCES:
         return f"licence: {licence or 'none'}"
     if item["size"] > MAX_KB:
@@ -190,10 +275,14 @@ def repository_reason(item, by_hand):
     return None
 
 
-def tally(entries, word):
-    """How many repositories a word found, and how many of them may be drawn. A repository can count for several words."""
-    mine = [e for e in entries if word in e["words"]]
+def tally(entries, protocol):
+    """How many repositories a protocol has, and how many of them may be drawn. A repository can count for several protocols."""
+    mine = [e for e in entries if protocol in e["protocols"]]
     return {"found": len(mine), "may_be_drawn": sum(e["left_out"] is None for e in mine)}
+
+
+def utc(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def make_list():
@@ -202,22 +291,24 @@ def make_list():
         sys.exit(f"{path.name} is there already. It is made once.")
     by_hand = {"/".join(c["repository"].rstrip("/").split("/")[-2:]).lower() for c in fetch.load_pool()}
     found = {}
-    for word in WORDS:
-        items = search(word)
-        print(f"{word:14} {len(items)} repositories", flush=True)
-        for item in items:
+    for protocol, rule in PROTOCOLS.items():
+        items = {item["id"]: item for word in rule["words"] for item in search(word)}
+        print(f"{protocol:38} {len(items)} repositories", flush=True)
+        for item in items.values():
             entry = found.setdefault(item["id"], {
-                "id": item["id"], "repository": item["html_url"], "words": [], "licence": (item.get("license") or {}).get("spdx_id"),
+                "id": item["id"], "repository": item["html_url"], "protocols": [], "licence": (item.get("license") or {}).get("spdx_id"),
                 "size_kb": item["size"], "left_out": repository_reason(item, by_hand)})
-            entry["words"].append(word)
+            entry["protocols"].append(protocol)
+    number = round_after(time.time() + LEAD)
     out = {"about": "Made by draw.py list, before the seed was known.", "date": str(datetime.date.today()), "rules": rules_hash(),
-           "script": script_hash(),
-           "words": {word: tally(found.values(), word) for word in WORDS}, "repositories": sorted(found.values(), key=lambda e: e["id"])}
+           "script": script_hash(), "beacon": CHAIN, "round": number, "round_comes": utc(GENESIS + (number - 1) * PERIOD),
+           "protocols": {protocol: tally(found.values(), protocol) for protocol in PROTOCOLS}, "repositories": sorted(found.values(), key=lambda e: e["id"])}
     DRAWS.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     good = sum(e["left_out"] is None for e in out["repositories"])
     print(f"{len(found)} repositories, {good} may be drawn")
     print(f"SHA-256 {hashlib.sha256(path.read_bytes()).hexdigest()}")
+    print(f"The seed is round {number} of the beacon, at {out['round_comes']}. Commit the list before that.")
 
 
 # the draw
@@ -312,8 +403,8 @@ def elaborate(root, files, folders, top):
     return next((ln for ln in lines if "error" in ln.lower() or "unknown module" in ln.lower()), lines[0] if lines else "failed")[:200]
 
 
-def draw_from(seed, entry, log):
-    """Try one repository. Returns a pool entry, or None and logs the reason."""
+def draw_from(seed, protocol, entry, log):
+    """Try one repository for one protocol. Returns a pool entry, or None and logs the reason."""
     owner_name = "/".join(entry["repository"].split("/")[-2:])
     commits = ask(f"repos/{owner_name}/commits", until=f"{CUTOFF}T00:00:00Z", per_page=1)
     if not commits:
@@ -329,7 +420,7 @@ def draw_from(seed, entry, log):
     sources = [p for p in paths if p.endswith((".v", ".sv")) and not BENCH.search(p)]
     folders = sorted({str(Path(p).parent) for p in paths if p.endswith((".vh", ".svh", ".h", ".v"))})
     modules = modules_of(root, sources)
-    marks = sorted({mark for word in entry["words"] for mark in WORDS[word]})
+    marks = PROTOCOLS[protocol]["marks"]
     fitting = {}
     for name, places in modules.items():
         for path, text in places:
@@ -339,7 +430,7 @@ def draw_from(seed, entry, log):
     inner = {used for name in fitting for _, text in modules[name] for used in uses(text, set(fitting)) if used != name}
     outer = order(seed, sorted(set(fitting) - inner), lambda name: f"{entry['id']}:{name}")
     if not outer:
-        return log(f"no module of a protocol among {len(modules)}")
+        return log(f"no module of the protocol among {len(modules)}")
     for name in outer:
         if fits(name, PIECES):
             log(f"module {name}: a piece of a core, by its name")
@@ -356,61 +447,66 @@ def draw_from(seed, entry, log):
         text = " ".join(t for f in files for n in modules for p, t in modules[n] if p == f)
         own = next(t for p, t in modules[name] if p == fitting[name])
         return {
-            "name": f"{name}_{owner_name.split('/')[0]}".lower().replace("-", "_"), "words": entry["words"],
-            "fits": [word for word in entry["words"] if fits(name, WORDS[word])], **core,
+            "name": f"{name}_{owner_name.split('/')[0]}".lower().replace("-", "_"), "protocol": protocol, "speed": PROTOCOLS[protocol]["speed"],
+            "like": PROTOCOLS[protocol]["like"], **core,
             "include_dirs": folders, "top": name, "parameters": {}, "shell": None,
             "inout": bool(re.search(r"\binout\b", own)),
             "clock_edges": sorted(set(re.findall(r"\b(?:pos|neg)edge\s+\w+", text))),
             "notes": "Drawn by lot. The licence is what GitHub detects, it still has to be read.", "status": "elaborates in Icarus Verilog",
+            "result": None,
         }
     return log("no module is left")
 
 
-def make_draw(seed, count):
-    path = DRAWS / "candidates.json"
+def make_draw():
+    path, out = DRAWS / "candidates.json", DRAWS / "drawn.json"
     if not path.exists():
         sys.exit("There is no list yet, run draw.py list first.")
+    if out.exists():
+        sys.exit(f"{out.name} is there already. There is one draw.")
     listed = json.loads(path.read_text(encoding="utf-8"))
     if listed["rules"] != rules_hash():
         sys.exit("The rules have changed since the list was made.")
-    result = {"seed": seed, "count": count, "list_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "rules": rules_hash(),
-              "script": script_hash(), "icarus": icarus_version(), "cores": [], "rejected": []}
-    out = DRAWS / f"draw_{hashlib.sha256(seed.encode()).hexdigest()[:12]}.json"
-    if out.exists():
-        sys.exit(f"{out.name} is there already. A seed is drawn once.")
-    entries = order(seed, [e for e in listed["repositories"] if e["left_out"] is None], lambda e: e["id"])
-    for place, entry in enumerate(entries, 1):
-        if len(result["cores"]) == count:
+    seed = seed_of(listed["round"])
+    result = {"beacon": CHAIN, "round": listed["round"], "seed": seed, "list_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "rules": rules_hash(),
+              "script": script_hash(), "icarus": icarus_version(), "protocols": [], "cores": [], "rejected": []}
+    for place, protocol in enumerate(order(seed, PROTOCOLS, lambda name: name), 1):
+        if len(result["cores"]) == COUNT:
             break
+        mine = [e for e in listed["repositories"] if e["left_out"] is None and protocol in e["protocols"]]
+        turn = {"place": place, "protocol": protocol, "may_be_drawn": len(mine), "tried": 0, "core": None}
+        result["protocols"].append(turn)
+        for entry in order(seed, mine, lambda e: e["id"]):
+            turn["tried"] += 1
 
-        def log(reason):
-            result["rejected"].append({"place": place, "repository": entry["repository"], "words": entry["words"], "reason": reason})
-            print(f"{place:4} out   {entry['repository']}: {reason}", flush=True)
+            def log(reason):
+                result["rejected"].append({"protocol": protocol, "repository": entry["repository"], "reason": reason})
+                print(f"{place:3} {protocol}: out   {entry['repository']}: {reason}", flush=True)
 
-        try:
-            core = draw_from(seed, entry, log)
-        except (fetch.FetchError, urllib.error.HTTPError, OSError) as err:
-            core = log(f"could not be read: {type(err).__name__} {err}"[:200])
-        if core:
-            result["cores"].append({"place": place, **core})
-            print(f"{place:4} TAKEN {entry['repository']}: {core['top']}", flush=True)
-    result["by_word"] = {word: sum(word in core["fits"] for core in result["cores"]) for word in WORDS}
+            if any(core["repository"] == entry["repository"] for core in result["cores"]):
+                log("already drawn for another protocol")
+                continue
+            try:
+                core = draw_from(seed, protocol, entry, log)
+            except (fetch.FetchError, urllib.error.HTTPError, OSError) as err:
+                core = log(f"could not be read: {type(err).__name__} {err}"[:200])
+            if core:
+                turn["core"] = core["top"]
+                result["cores"].append(core)
+                print(f"{place:3} {protocol}: TAKEN {entry['repository']}: {core['top']}", flush=True)
+                break
+        else:
+            print(f"{place:3} {protocol}: no core, the next protocol moves up", flush=True)
     out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
-    print(f"{len(result['cores'])} of {count} cores drawn, {len(result['rejected'])} lines of rejections, in {out.name}")
+    print(f"{len(result['cores'])} of {COUNT} cores drawn from {len(result['protocols'])} protocols, {len(result['rejected'])} lines of rejections, in {out.name}")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="what", required=True)
     sub.add_parser("list", help="search and write the list of candidates, once")
-    draw = sub.add_parser("draw", help="draw cores from the list")
-    draw.add_argument("--seed", required=True, help="the value of the beacon round, as it is published")
-    draw.add_argument("--count", required=True, type=int)
-    opts = ap.parse_args()
-    if opts.what == "list":
-        make_list()
-    else:
-        make_draw(opts.seed, opts.count)
+    sub.add_parser("draw", help="draw the cores from the list, once, after the round of the beacon that it names")
+    make_list() if ap.parse_args().what == "list" else make_draw()
 
 
 if __name__ == "__main__":
