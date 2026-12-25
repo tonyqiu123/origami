@@ -84,6 +84,10 @@ All 100 random faults that the proof accepted agree with the core on random stat
 
 A flipped bit can be harmless: an operand that the word does not use, or a state that cannot happen.
 
+Once this test failed and the proof was right ([run](https://github.com/tonyqiu123/origami/actions/runs/51832982068), job `planted (i2c_slave_alexforencich)`). The pins were shown one word before the last write to them, in the page of
+state 7, and the proof accepted that. In state 7 the core never changes a pin, so that write put back what was there. The same fault in all eight pages: rejected in states 2, 3, 5 and 6, which are the ones where the source changes
+a pin, and accepted in 0, 1, 4 and 7. The test now tries every page and wants at least one rejected.
+
 ### Compiler bugs found so far
 
 The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Seven faults of the compiler have been found, all are

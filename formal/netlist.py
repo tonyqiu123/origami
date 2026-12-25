@@ -45,11 +45,11 @@ def yosys(script, folder):
         sys.exit(r.stdout[-2000:] + r.stderr[-2000:])
 
 
-def read_rtl(folder):
+def read_rtl(folder, src=SRC, last=""):
     out = os.path.join(folder, "rtl.json")
-    files = " ".join(os.path.join(SRC, f) for f in FILES)
+    files = " ".join(os.path.join(src, f) for f in FILES)
     yosys(f"read_verilog -sv {files} {BOX}\nhierarchy -check -top {TOP}\nproc\nflatten -noscopeinfo\nopt_clean\nmemory_map\nopt_clean\ndffunmap\n"
-          f"techmap\nopt_clean\nwrite_json {out}\n", folder)
+          f"techmap\nopt_clean\n{last}\nwrite_json {out}\n", folder)
     return Side(json.load(open(out)))
 
 

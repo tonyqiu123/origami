@@ -2,7 +2,7 @@
 
   python test/compiler/planted.py CORE [COUNT]      COUNT random one-bit faults, 24 if not given
 
-First come faults that the proof must reject: a second commit, a commit in the wrong word, a wrong next page, a page byte that is put right
+First come faults that the proof must reject: a second commit, a commit in the wrong word (in a page that changes a pin), a wrong next page, a page byte that is put right
 too late, and a false fact about the core. Then two changes that do no harm, which it must accept. Then random bits of the program words are
 flipped. A flipped bit can be harmless (an operand that is not used, a state that cannot happen), so the proof may accept some of them.
 Those are run against the core on random states: one difference there means that the proof accepted a wrong program, and the test fails.
@@ -30,6 +30,9 @@ def word(op, y=0, a=0, b=0, flag=isa.ALWAYS):
     w = isa.Word.decode(isa.Word().encode())
     w.op, w.Y, w.A, w.B, w.fl = isa.OP[op], y, a, b, flag
     return w
+
+
+PINS = {isa.OUT, isa.OE, isa.UO}
 
 
 def ldi(y, value): return word('ldi', y, value >> 5, value & 31)
@@ -88,10 +91,17 @@ def main(name, count):
     t.trial('unchanged', page, lambda ws: None, True)
     t.trial(f'a second commit in word {other}', page, bit(other, 63), False)
     if after:                                       # pins that are ready may be shown later, but not before they are ready
+        # In a state of the core that changes no pin, the last write to the pins writes what was there, and then too early is right. So every page is tried. At
+        # least one must be rejected, and none may be accepted if the random states see a wrong pin.
+        early = []
+        for v, (ws, *_) in t.good.items():
+            c = next(k for k, w in enumerate(ws) if w.commit)
+            ready = max((k for k, w in enumerate(ws[:c + 1]) if w.d >> 3 in PINS or w.fl != isa.NEVER and w.Y in PINS), default=0)
+            if ready: early.append(t.trial(f'page {v}, the commit in word {ready - 1}, before the last write to the pins in word {ready}', v, lambda ws: (bit(ready - 1, 63)(ws), bit(c, 63)(ws)))[0])
+        if early and all(early):
+            t.wrong += 1
+            print('WRONG  a commit before the last write to the pins was accepted in every page', flush=True)
         end = len(t.good[page][0]) - 1
-        pins = {isa.OUT, isa.OE, isa.UO}
-        ready = max((k for k, w in enumerate(t.good[page][0][:commit + 1]) if w.d >> 3 in pins or w.fl != isa.NEVER and w.Y in pins), default=0)
-        if ready: t.trial(f'the commit in word {ready - 1}, before the pins are ready in word {ready}', page, lambda ws: (bit(ready - 1, 63)(ws), bit(commit, 63)(ws)), False)
         if commit < end: t.trial(f'the commit in the last word and not in word {commit}', page, lambda ws: (bit(end, 63)(ws), bit(commit, 63)(ws)), True)
     else: t.trial(f'the commit in word {other} and not in word {commit}', page, lambda ws: (bit(other, 63)(ws), bit(commit, 63)(ws)), False)
     t.trial('a wrong next page', page, lambda ws: ws.__setitem__(slice(-1, -1), [ldi(1, 3), isa.Word()]), False)
