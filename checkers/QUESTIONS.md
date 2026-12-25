@@ -1,6 +1,6 @@
 # Questions about SPEC.md
 
-Each one has the assumption that the shells and checkers used until it was answered. All eight were answered on 2026-12-24.
+Each one has the assumption that the shells and checkers used until it was answered. The first eight were answered on 2026-12-24.
 
 1. **Starting state (section 5, `rst`).** For how many clocks is `rst` high when the starting state is worked out, and what
    about a register that `rst` does not touch? Many open cores have registers with an `initial` value and no reset, some have
@@ -32,3 +32,14 @@ Each one has the assumption that the shells and checkers used until it was answe
    ports cannot be wrapped in it in plain Verilog. Will the compiler split such pins, for example with the `tribuf` pass of Yosys?
    Assumed: no. Such cores are in the pool with `"shell": null`.
    **Answer:** No. Such cores keep `"shell": null`.
+9. **Two sheets that empty the same link (section 5, setting 10).** Both sheets can name the link out of the same sheet as the source of their
+   link in. Who gets a byte then, one of them, both, or is it not promised? Assumed: not promised, so the test of the chip did not set it.
+   **Answer (2026-12-25):** Now in SPEC.md, setting 10: the byte leaves as soon as one of them has room and goes to each one that has room in that clock.
+   The test `one_link_for_two` holds the chip to it.
+10. **A strobe in the clock of another tick (section 5, setting 11, bit 0).** Does a strobe do anything while the sheet runs, and what if it falls in the
+   same clock as a tick of the free-running clock or an edge? This was not asked before a planted fault showed the gap.
+   **Answer (2026-12-25):** Now in SPEC.md, "Passes and ticks": the strobe is a tick too, and ticks in the same clock make one pass. The test `strobes`
+   holds the chip to it.
+11. **The longest period with a fraction (section 5, settings 1 to 3).** A period of 65535 and a fraction would be 65,537 clocks from one pass to the next, when the
+   fractions carry. The chip gave 2 clocks, with a program of one word and the end mark. Found by the test `far_ticks`.
+   **Answer (2026-12-25):** Now in SPEC.md, setting 3: the fraction must be 0 if the period is set to 65535. The test leaves this one combination out.

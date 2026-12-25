@@ -24,8 +24,9 @@ SWAPS = {"==": ["!="], "!=": ["=="], "&&": ["||"], "||": ["&&"], "+": ["-"], "-"
          "!": [""], ">>": ["<<"], "<<": [">>"], ">=": [">", "<"], "<": [">=", "=="], ">": ["<=", "=="]}
 TOKEN = re.compile(r"""(?P<skip>//[^\n]*|/\*.*?\*/|"[^"\n]*"|`\w+|\(\*.*?\*\)|<=|===|!==|>>>|<<<)|(?P<sized>\d+\s*'s?[bdhoBDHO][0-9a-fA-F_]+)|(?P<name>[A-Za-z_$][\w$]*)
                        |(?P<number>\d+)|(?P<operator>==|!=|&&|\|\||>>|<<|>=|~&|~\||~\^|[+\-&|^~!<>])""", re.S | re.X)
-TESTS = ["fractions", "lock", "interrupt", "links", "random_programs", "clocks", "pairs", "owners", "after_reset", "while_it_runs", "host_speed",
-         "a_follower_alone", "late_and_cleared", "pins_change_hands", "reset_in_a_pass", "cut_off"]              # the quick ones first
+TESTS = ["fractions", "lock", "interrupt", "links", "one_link_for_two", "random_programs", "clocks", "pairs", "owners", "after_reset", "while_it_runs",
+         "host_speed", "a_follower_alone", "late_and_cleared", "strobes", "pins_change_hands", "reset_in_a_pass", "cut_off",
+         "settings_alone", "far_ticks"]                                                                         # the quick ones first
 
 
 def places(text):
