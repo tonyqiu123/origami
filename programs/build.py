@@ -1,9 +1,12 @@
 """Compile and prove programs from the core pool: python programs/build.py [NAME ...] [--no-prove] [--no-abc] [--publish]
+                                                 python programs/build.py --published [NAME ...]
 
 Reads cores/pool.json for the sources (get them first with cores/fetch.py) and settings.json for compiler options.
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
 With --publish a proved program is also written to programs/NAME.json, which is kept in the repository. A program is made from its core,
 so the file carries the core's own licence text. Only cores with a licence of PERMISSIVE are published; the others are built when needed.
+With --published nothing is compiled: the files programs/NAME.json themselves are proved again. So a change in the compiler cannot change or
+break a published program.
 """
 import json
 import os
@@ -25,10 +28,33 @@ def sources(core):
     return os.path.basename(core['shell'])[:-2], [f for f in out.split() if f.endswith(('.v', '.sv'))]
 
 
+def published(names, pool):
+    """Proves the kept files. One of a paged program's words, its starting state, or a register's place being wrong makes the proof fail."""
+    from origami.prove import Held, prove
+    rows, failed = [], []
+    for n in names or sorted(f[:-5] for f in os.listdir(HERE) if f.endswith('.json') and f != 'settings.json'):
+        j = json.load(open(os.path.join(HERE, n + '.json')))
+        top, files = sources(pool[n])
+        try:
+            r = Held(j, files)
+            proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n)), pool[n].get('virtual_clock_hz')
+            if not need or need * r.n > CLOCK_HZ: raise RuntimeError(f'{r.n} words a pass are too slow for {need} Hz')
+            rows.append(f'| {n} | {r.n} | {len(r.words)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
+        except Exception as e:
+            rows.append(f'| {n} | | | | FAILED |'); failed.append(n); print(f'{n}: FAILED: {e}')
+    return '\n'.join(['| Published program | Words a pass | Words in all | Allowed | Proof of the file |', '|---|---|---|---|---|'] + rows), failed
+
+
 def main():
     settings = json.load(open(os.path.join(HERE, 'settings.json')))
     pool = {c['name']: c for c in json.load(open(os.path.join(ROOT, 'cores', 'pool.json')))['cores']}
-    names = [a for a in sys.argv[1:] if not a.startswith('-')] or list(settings)
+    names = [a for a in sys.argv[1:] if not a.startswith('-')]
+    if '--published' in sys.argv:
+        table, failed = published(names, pool)
+        print(table)
+        if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(table + '\n')
+        sys.exit(bool(failed))
+    names = names or list(settings)
     os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
     rows, failed = [], []
     for n in names:

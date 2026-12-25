@@ -48,6 +48,7 @@ class Op:
         self.deps = []          # (Op, least distance in words)
         self.reads = set()      # bit addresses whose old content is needed
         self.writes = set()
+        self.tied = None        # a patch that must share this byte operation's word
         self.note = ''
         self.__dict__.update(k)
 
@@ -513,9 +514,21 @@ class Program:
                     if v[0] == 's' and v[1] != getattr(o, 'cur', None): o.reads.add(v[1])
             for x in (o.guard, o.data):
                 if x and x[0][0] == 's' and x[0][1]: o.reads.add(x[0][1])
+        # A patch that takes its new value from the byte that the operation changes. Only in the same word do both see the old byte.
+        # There is one table in a word, so a second such patch gets its value through a temporary.
+        for o in [x for x in self.ops if x.note == 'patch']:
+            inside = [k for k, (v, _) in enumerate(o.ins[:-1]) if v[0] == 's' and v[1] in o.own.writes]
+            if not inside: continue
+            if o.own.tied is None: o.own.tied = o; continue
+            for k in inside:
+                a = o.ins[k][0][1]
+                c = Op('lut', ('temp',), tt=0b10, ins=[(('s', a), 0)], reads={a}, note='old bit')
+                self.ops.append(c); o.ins[k] = (('o', c), 0); o.reads.discard(a)
         for o in self.ops:
             for v in o.values():
                 if v[0] == 'o': o.deps.append((v[1], 1))
+        for o in self.ops:
+            if o.tied: o.deps += [d for d in o.tied.deps if d[0] is not o]
         # ---- links: the byte must be in place when the strobe is written, and must still be there
         self.push, self.pop = push, pop
         if push:
@@ -574,6 +587,8 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
             seen.add(o.id); prio[o.id] += 100
             st += [d for d, _ in o.deps]
     late = {o.id for o in prog.after_commit}
+    follower = {o.tied.id for o in ops if o.tied}
+    in_flag = {v[1].id for o in ops for v in [x[0] for x in (o.guard, o.data) if x] if v[0] == 'o'}     # read by a byte operation: only flags will do
     ports = {o.id for o in prog.port_ops}
     time, loc = {}, {}
     flags, free = list(prog.L.flags), list(prog.L.free)
@@ -593,18 +608,22 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
             if (a < 8) == (kind == 'flag') and time[i] < t: pool.append(a); del loc[i]
     gone = {}
 
+    def blocked(o):
+        """Someone else still needs the old content of a bit that this operation changes."""
+        mine = (o.id, o.tied.id if o.tied else 0)
+        return any(x not in mine for a in o.writes for x in readers.get(a, ()))
+
     def ready(o):
+        if o.id in follower: return False       # placed together with its byte operation
         for d, w in o.deps:
             if d.id in todo or time[d.id] + w > t: return False
         if o.id in late and commit is not None and t <= commit: return False
-        for a in o.writes:
-            r = readers.get(a)
-            if r and (len(r) > 1 or o.id not in r) and any(x != o.id for x in r): return False
-        return True
+        return not blocked(o)
 
     def clash(o, w):
         """Both halves of a word would write the same bit. The table half wins, and a patch that does not fire writes the old bit back,
         so it may share a word only with the update that it belongs to."""
+        if o.tied and 'lut' in w: return True
         return any(o.writes & x.writes and getattr(o, 'own', None) is not x and getattr(x, 'own', None) is not o for x in w.values())
 
     def put(o, w):
@@ -613,6 +632,7 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
         for v in o.values():
             if v[0] == 'o': left_users[v[1].id].discard(o.id)
         w[o.kind] = o
+        if o.tied: put(o.tied, w)
 
     def reclaim():
         for i in list(loc):
@@ -636,8 +656,7 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
                             # do not take a flag long before it can be used
                             if not pool: continue
                             us = [todo[i] for i in left_users.get(o.id, ()) if i in todo and todo[i].kind == 'byte']
-                            if us and len(pool) <= 2 and not any(all(d is o or d.id not in todo for d, _ in x.deps) and
-                                                                 not any(any(y != x.id for y in readers.get(a, ())) for a in x.writes) for x in us): continue
+                            if us and len(pool) <= 2 and not any(all(d is o or d.id not in todo for d, _ in x.deps) and not blocked(x) for x in us): continue
                         if not pool: continue
                         loc[o.id] = pool.pop(0)
                     put(o, w); did = True
@@ -648,15 +667,15 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
             if idle >= 1 and not (commit is not None and t <= commit and late & set(todo)):
                 # A ring of values that wait for each other. Compute one early, into a temporary.
                 c = [o for o in todo.values() if o.kind == 'lut' and o.dest[0] == 'bit' and o.note == 'q' and o.id not in copies and
-                     all(d.id not in todo and time[d.id] + dw <= t for d, dw in o.deps)]
-                if not c or not free: return None
+                     all(d.id not in todo and time[d.id] + dw <= t for d, dw in o.deps) and (flags if o.id in in_flag else free)]
+                if not c: return None
                 # prefer the one whose inputs block most others
                 c.sort(key=lambda o: -sum(len(readers.get(a, ())) == 1 for a in o.reads) + rng.random())
                 o = c[0]
                 n = Op('lut', o.dest, ins=[(('o', o), 0)], tt=0b10, note='copy', writes=set(o.writes))
                 n.deps = [(o, 1)] + [d for d in o.deps if d[0] is prog.push]
                 copies[n.id] = o; extra[o.id] = n
-                loc[o.id] = free.pop(0); time[o.id] = t; del todo[o.id]
+                loc[o.id] = (flags if o.id in in_flag else free).pop(0); time[o.id] = t; del todo[o.id]
                 for a in o.reads: readers[a].discard(o.id)
                 for v in o.values():
                     if v[0] == 'o': left_users[v[1].id].discard(o.id)

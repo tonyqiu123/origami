@@ -7,7 +7,7 @@ import sys
 import time
 
 from . import isa
-from .compile import Problem, check, compile_design
+from .compile import Problem, check, compile_design, unit_padding
 from .front import Design
 
 
@@ -20,6 +20,7 @@ def as_dict(r, d, files, params, fixed, proof):
         'name': d.top, 'words': [f'{w.encode():016x}' for w in r.words], 'image': r.image, 'commit': r.s.commit, 'longest_pass': r.n,
         'pages': None if len(r.parts) == 1 else {'register': r.reg, 'address_of_value': {v: at for v, (at, _, _) in r.parts.items()}},
         'own': {'uio': own[0], 'uo': own[1]}, 'slots': {'table': r.counts[0], 'byte': r.counts[1]},
+        'held': sorted(set(r.fixed) | set(unit_padding(r))),      # state bits that must keep their starting value
         'registers': {n: [[r.L.addr[b], r.L.inv[b]] if b in r.L.addr else r.p.facts.const.get(b) for b in bits] for n, bits in d.regs.items()},
         'source': {os.path.basename(f): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in files},
         'parameters': params, 'fixed_inputs': fixed, 'proof': proof}
