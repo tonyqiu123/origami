@@ -37,13 +37,14 @@ Two designs run at the same time, one on each sheet. The slots each one needs, w
 |---|---|
 | [SPEC.md](SPEC.md) | the architecture, the instruction set, the host port, the area, the verification, and what the chip cannot do |
 | [docs/programs.md](docs/programs.md) | the example programs: pins, bytes, how to load them on the demo board, how to compile your own |
+| [docs/WRITEUP.md](docs/WRITEUP.md) | what we built, how we checked it, and what went wrong |
 | [VERIFIED.md](VERIFIED.md) | every number, with the command or the run behind it, and the faults we found |
 | `src/` | the RTL |
 | `origami/` | the compiler, the proof, the packer and the host code |
 | `programs/` | compiled programs, each with its proof report |
 | `cores/` | the list of open cores with their shells, and our own cores |
 | `checkers/` | protocol checkers and device models |
-| `test/`, `formal/` | tests on the RTL and on the gates, and the proof of the sheet's control |
+| `test/`, `formal/` | tests on the RTL and on the gates, the proof of the sheet's control, and the proof that the gates of the finished layout equal the RTL |
 
 ## Quick start
 
