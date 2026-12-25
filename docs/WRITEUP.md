@@ -82,7 +82,7 @@ gave one bit back. The other one was the next fault. We then added the compariso
 **Three rules of the chip that were not true.** By then we had a proof of the sheet's control, a proof of every program and all protocol benches passing. The black-box test still found three faults in the RTL. The late
 flag "is never hidden", said our text, and it was lost if the host cleared it in the very clock in which a pass was late. A sheet that had stopped following its neighbour made one pass that nobody had asked for.
 And a pin given to a new program showed, until its first commit, the level that the old program had left there. That last one matters on a chip whose purpose is to be reprogrammed. No protocol bench had seen
-any of them, because a bench starts one program on a fresh chip. Our proof had not either: the author of the RTL wrote it, and it made an exception for exactly the clock in which the flag is cleared.
+any of them: they load their programs into a chip that was just reset, and never replace one. Our proof had not either: the author of the RTL wrote it, and it made an exception for exactly the clock in which the flag is cleared.
 All three are corrected. Two of the rules are part of that proof now, and the third has its own test.
 
 **The late answer.** Our SPI and JTAG targets passed in an ordinary simulator, and on the chip every answer was one bit late. A pass showed the pins as they were before its clock edge. If the design
@@ -94,7 +94,7 @@ every pass, so the host can take it off. The bus then ran at 400.0 kHz.
 
 **Four sheets, then three, then two.** We judged the fit by area: four sheets would fill 64% of the core. The router ran out of wires at 92%, with 40,000 places over capacity. Three sheets use
 about half of the wiring, but hundreds of places are over capacity. We tried thirteen times. One layout drew all wires and broke the hold time, four stopped before the first wire, and eight ran for
-hours with a handful of faults left, at best seven, that only moved around. Two sheets use a third of the wiring, and all six layouts that finished since the power grid was corrected pass everything. We took two: the layout has to be made again after the last
+hours with a handful of faults left, at best seven, that only moved around. Two sheets use a third of the wiring, and all nine layouts since the power grid was corrected, listed in [VERIFIED.md](../VERIFIED.md), were routed without a violation. We took two: the layout has to be made again after the last
 change of the RTL, and it has to come out right then too. Area says little about a design made of wide multiplexers.
 
 **A short that the tools did not show.** In the first layout with two memories the power grid had vias in a gap that was too narrow for them, and they joined both supplies. Our own check of the
