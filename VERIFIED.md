@@ -192,6 +192,35 @@ in step, 5,740 answers at 8 MHz with the shortest pauses, 323 transfers cut off,
 The three old faults of the RTL were then put back, one at a time, before any test was added for them. The tests as they were caught all three. One of them only just: the late flag, by one wrong answer of
 2,480. Each has a test of its own now.
 
+**200 faults that nobody chose.** The three faults above were known, and all faults in our lists were thought of by somebody. `python checkers/chip/mutate.py 1 200` changes one operator or one constant at a random place of the RTL and
+runs all tests of the chip ([run](https://github.com/tonyqiu123/origami/actions/runs/51829004284)):
+
+| 200 random changes | |
+|---|---|
+| rejected by a test | 147 |
+| left out: does not compile, or a test does not come to an end with it | 8 |
+| missed, and proved to change nothing | 28 |
+| missed, and different only where nobody can see it, by our reading | 14 |
+| **missed, and a real fault** | **3** |
+
+`python formal/harmless.py NUMBER` makes the proof: the chip with the change takes the place of the layout's netlist in the proof below, and each register, output and memory pin must get the same value, for every state and input. It ran over the 192 that the tests could run
+([1 to 161, 176 to 182](https://github.com/tonyqiu123/origami/actions/runs/51845409615), [the rest](https://github.com/tonyqiu123/origami/actions/runs/51857557216)), and calls none of the 147 rejected ones harmless; 5 of these could not be compared. The 14 are values that nobody can read: what a register holds in the first clock after reset, when nothing is
+watched and nothing runs, a bit that is shifted in behind the last one that is sent, memory that no pointer reaches, and answers of the two sheets that the chip does not have.
+One of them (177) gives the period counter a 17th bit. That only shows with the one setting that SPEC.md excludes, for the reason below.
+
+The three real ones, and the test that each of them led to:
+
+| Change | What it does | Why nobody noticed | Test that rejects it now |
+|---|---|---|---|
+| 21: writing setting 6 also clears a bit of setting 7 | an edge on `ui[3]` is no longer seen | every test wrote both, 6 first | `settings_alone` |
+| 62: a pass started by hand in the clock of an edge is lost | one pass too few | no test did both at once, and SPEC.md did not say what should happen | `strobes` |
+| 179: the period has 15 bits and not 16 | clocks slower than 1.8 kHz are wrong | the longest period in a test had 600 clocks | `far_ticks` |
+
+All three tests pass on the chip as it is, with three seeds each, and reject their fault ([run](https://github.com/tonyqiu123/origami/actions/runs/51848562884)).
+The one for long periods first found something in the chip as it is. SPEC.md promised a period of 65,537 clocks for the setting 65535 with a fraction. The chip ticked again at once (2 clocks from pass to pass with the
+short program of the test), because the counter has 16 bits. The RTL stays, since our host code never uses that setting, and SPEC.md now says that the fraction must be 0 there. While it wrote these tests the second agent also asked what happens if both sheets
+empty the same link. SPEC.md had no answer, and has one now, which the test confirms.
+
 Not covered: settings other than the run bit that change while a sheet runs, a follower of a follower, and metastability.
 
 ### The gates of the finished layout

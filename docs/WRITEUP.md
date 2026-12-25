@@ -71,6 +71,10 @@ A claim goes from the Verilog to the pins in several steps, and each step has it
 fixed. That has happened several times, mostly with benches. For example, a CAN node that treats a 0 in the last bit of a frame as an error got through, because the fast form of the bench tested each
 fifth bit and never the last one.
 
+**Faults that nobody chose.** A list of faults only has what somebody thought of. So a script also changed 200 random places of the RTL, one at a time. The tests of the chip rejected 147, and 8 could not be run. Of the 45 that
+got through, 28 change nothing, by a proof, and 14 change a value that nobody can read, by our reading. The other 3 were gaps in the tests: a setting that also changed its neighbour, a tick lost if two came in the same clock, and
+periods above 32,767 clocks. Each has a test now. The test for long periods then failed on the chip as it is: SPEC.md promised a period of 65,537 clocks that a counter of 16 bits cannot give.
+
 ## What went wrong
 
 This is the part we would want to read in somebody else's write-up.
