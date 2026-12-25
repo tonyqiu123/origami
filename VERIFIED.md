@@ -123,14 +123,16 @@ The simulation was then run over the rest of the pool too ([17](https://github.c
 Icarus Verilog refuses two, the `ben_marshall` UARTs, which use a parameter before its declaration. The first run showed differences in three cores, and the fault was in our bench: it left inputs at 0 from the start, so an
 `always @(*)` that copies them never ran and its output stayed unknown, and it did not start registers without a starting value at 0, as the chip does.
 
-It found one thing. In `opendap_sw_dp_wren6991` an `always` block and the output of a submodule drive the same register, which Verilog does not allow. The two readers made two different circuits of it,
+The second reader found one thing. In `opendap_sw_dp_wren6991` an `always` block and the output of a submodule drive the same register, which Verilog does not allow. The two readers made two different circuits of it,
 and neither said a word. Our compiler took the first one. Now it refuses a register with two drivers.
 
 Once the proof rejected a program that was right: that of the open core `i2c_master_alexforencich`. The core reads a bit past the end of a vector, which Verilog leaves unknown. The compiler took 0 and
 the proof took any value. Both now take 0, and SPEC.md section 5 says so.
 
-The proof also rejects programs whose shell uses a link byte while the chip does not vouch for it. That is a fault of the shell, not of the compiler. It was found in
-`spi_module_janschiefer`, fixed there, and in `spireg_opensatellite`, not fixed yet.
+Twice more it rejected a program that was right, for one reason. An empty link promises no byte, and the proof let the chip see one byte and the source another. `spireg_opensatellite` and
+`uart_tx_wangxuan` load such a byte and never use it, so a register was different without any effect. Now the source gets the byte that the program saw in the word that reads it. If a program
+reads a bit twice and depends on both, it is still rejected: `python test/compiler/empty_link.py` proves a design that loads the byte once, and must reject one that loads it into two registers.
+@@EMPTY@@
 
 ## The chip
 
@@ -138,12 +140,39 @@ The proof also rejects programs whose shell uses a link byte while the chip does
 |---|---|---|
 | `src/exec.v` against the Python model written from SPEC.md | 500,000 random words, 0 differences | `python test/lockstep/run.py 500000 1` |
 | `src/sheet.v` runs the words of a pass in order, once per tick, whatever the program and the inputs are | proved by induction | `sby -f sheet_fetch.sby` in formal/ |
-| The same check on 20 planted faults in `src/sheet.v` | @@PLANTED@@ | `python formal/planted_rtl.py` |
+| The same check on 20 planted faults in `src/sheet.v` | 20 of 20 rejected, the sheet itself passes ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) | `python formal/planted_rtl.py` |
 | Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
 | Whole chip: the pass after an edge comes exactly the lock delay later, for delays of 100, 255, 256 and 1,500 clocks | passes | the same command |
+| Whole chip: full links in both directions lose nothing | passes | the same command |
+| Whole chip: a `uio` pin that changes its owner, for all four pairs of sheets, is not driven before the new owner commits | passes ([run](https://github.com/tonyqiu123/origami/actions/runs/51784693201)). The RTL before 4b49603 fails: the pin showed what the old program had left | the same command |
+| Whole chip: a sheet that follows makes no pass of its own, also afterwards, and gets a new program while its neighbour runs | passes (same run). The RTL before 4b49603 makes one pass too many, and the host code before it wrote the program into a running sheet | the same command |
 | Whole chip, the demo board's script `tools/board/origami_board.py` as it is: loads a packed UART with moved pins, 14 bytes each way | passes | the same command |
 | Whole chip, the proved UART loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | the same command |
 | Lint, one to four sheets | no warnings | `verilator --lint-only -Wall`, full line in `.github/workflows/prove.yaml` |
+
+### A test of the whole chip by somebody who has not seen it
+
+`python checkers/chip/run.py` drives the chip through its 24 pins and compares every change of the pins and every answer of the host port with a model. The second agent wrote both from SPEC.md, and has not opened
+`src/`. Random programs run on both sheets with random clocks, owners, links and neighbours. While it was being written it showed five places where the text and the chip differed:
+
+| Text of SPEC.md at that time | The chip | Decided |
+|---|---|---|
+| An edge at a pin takes 2 or 3 clocks to arrive | 1 to 2 | text corrected |
+| The interrupt "link in has room" | goes away at 15 bytes, not at 16 | text corrected. The level that the host reads stops at 15 too |
+| A sheet that follows ignores its own ticks | one tick waited, and the sheet made a pass when it stopped following | RTL corrected |
+| The late flag is never hidden | lost if the host cleared it in the same clock | RTL corrected |
+| A pin changes only when its owner commits | a new owner drove what the last one had left, until its first commit | RTL corrected |
+
+A remark in the same report led to a sixth: the host code wrote a new program into a follower that was still running.
+
+With the corrected RTL all 16 tests pass (4b49603): 6,329 changes at the pins and 2,349 answers of the host port in the random programs, 8,191 changes with 120 random settings of the clock, 1,411 with two sheets
+in step, 5,740 answers at 8 MHz with the shortest pauses, 323 transfers cut off, 6 resets in the middle of a pass.
+
+The three old faults of the RTL were then put back, one at a time, before any test was added for them. The tests as they were caught all three. One of them only just: the late flag, by one wrong answer of
+2,480. Each has a test of its own now.
+@@BLIND@@
+
+Not covered: settings other than the run bit that change while a sheet runs, a follower of a follower, and metastability.
 
 ### The gates of the finished layout
 
@@ -154,6 +183,7 @@ the RTL, for every state and input, from reset on. The memories are the same box
 |---|---|---|---|
 | 509ce24, two sheets with links of 16 bytes, 35,018 two-input gates and multiplexers | 1,619 and 1,606 | proved | 40 of 40 changed gates rejected. Another value in reset, no reset, a reset the wrong way round and another clock: rejected |
 | 48e2d6d, the same RTL with other layout settings | 1,619 and 1,606 | proved | 40 of 40 changed gates rejected, and the five others too ([run](https://github.com/tonyqiu123/origami/actions/runs/51773369335)) |
+| 4b49603, with three rules of the chip corrected, 35,136 gates and multiplexers | 1,619 and 1,606 | proved | 40 of 40 changed gates rejected, and the five others too ([run](https://github.com/tonyqiu123/origami/actions/runs/51784696567)) |
 
 [Run](https://github.com/tonyqiu123/origami/actions/runs/51767705780). 13 registers of the RTL are copies: each sheet keeps the last value of the pins, and synthesis makes one of the two. The proof found that pairing by
 itself. Four bits of the interrupt mask belong to sheets that this chip does not have, and nothing depends on them.
@@ -296,6 +326,7 @@ All runs use LibreLane 3.1.0 through the Tiny Tapeout action. "Wiring used" is t
 | 2, the same with `phase` kept as written for the proof of the gates | 509ce24 | 35.00%, no place over capacity | 1.34 m | layout, viewer and the proof of the gates pass. Setup slack 1.20 ns, hold slack 0.021 ns, 8.7 mW | [gds](https://github.com/tonyqiu123/origami/actions/runs/51767705780) |
 | 2, the same with 1 ns of setup margin asked for | branch x2-timing | 34.23%, no place over capacity | 1.31 m | layout passes. Setup slack 1.39 ns, hold slack 0.171 ns, 8.7 mW, 44 slow edges instead of 75 | [gds](https://github.com/tonyqiu123/origami/actions/runs/51767862910) |
 | 2, the same with more hold margin too | 48e2d6d | 34.35%, no place over capacity | 1.32 m | **all five jobs pass**: layout, precheck, gate-level test, viewer and the proof of the gates. All 57 jobs of [prove](https://github.com/tonyqiu123/origami/actions/runs/51773372438) pass on the same commit. Setup slack 0.44 ns, hold slack 0.277 ns, 8.7 mW, no net breaks the antenna rule | [gds](https://github.com/tonyqiu123/origami/actions/runs/51773369335) |
+| 2, three rules of the chip corrected | 4b49603 | 35.68%, no place over capacity | 1.36 m | layout, precheck, viewer and the proof of the gates pass, @@GL2@@. Setup slack 1.41 ns, hold slack 0.293 ns, 8.7 mW, supply drop 0.18 mV, no net breaks the antenna rule | [gds](https://github.com/tonyqiu123/origami/actions/runs/51784696567) |
 | 3 | d4ab411 | 52.47%, 753 over capacity | 1.80 m | routed, 0 violations, 0 shorts, setup slack 0.87 ns. Failed: 2 hold violations of 0.030 and 0.014 ns in the fast corner | [gds](https://github.com/tonyqiu123/origami/actions/runs/51721218253) |
 | 3, more hold margin | branch x3-hold | 53.16%, 1,010 over capacity | | failed: 7 wiring violations left after 2.3 hours | [gds](https://github.com/tonyqiu123/origami/actions/runs/51729198184) |
 | 3, four variants of margin, density and antenna repair | branches x3-mid, x3-a, x3-b, x3-d | 54.80 to 54.95%, 2,238 to 2,331 over capacity | | failed before the wires were drawn: the router found the guide of one net in two parts (DRT-0218) | [1](https://github.com/tonyqiu123/origami/actions/runs/51742175401) [2](https://github.com/tonyqiu123/origami/actions/runs/51743618494) [3](https://github.com/tonyqiu123/origami/actions/runs/51743640085) [4](https://github.com/tonyqiu123/origami/actions/runs/51745353580) |

@@ -7,6 +7,10 @@ state, the pins at the commit, and the bytes moved on the links. Every pass comm
 the file says "after": then the pins must be those that the source has after this clock and not before it, and each page has its own word.
 "Reachable" means the facts listed in the report, and those are proved here as well: they hold after reset, and one clock keeps them.
 
+A link promises a byte only while in_valid is 1. While it is 0 the chip may see any byte, and another one in every word. Many designs load it all the same
+and never use it. So the source gets such a byte too: each bit is the one that the program saw where it reads that bit for the first time. A program that reads
+a bit twice and depends on both is not proved.
+
 Yosys builds the miter and its SAT solver answers. None of the compiler's own logic code is used.
 """
 import hashlib
@@ -126,6 +130,12 @@ def run(script, d, name, count):
     return x.returncode == 0 and x.stdout.count('SAT proof finished - no model found: SUCCESS!') == count, x.stdout + x.stderr
 
 
+def first_reads(words):
+    """For each bit of link in: the number of the first word that reads it, or 0 if none does."""
+    reads = lambda w, i: w.d and isa.IN_DATA * 8 + i in (w.a, w.b, w.c) or isa.IN_DATA in w.byte_reads()
+    return [next((k for k, w in enumerate(words) if reads(w, i)), 0) for i in range(8)]
+
+
 class Held:
     """A finished program from its file, in the shape that prove() reads. The compiler's search is not run."""
 
@@ -189,11 +199,13 @@ def prove(r, files, top, params=None, keep=None):
         if dr == 'input' and n != 'clk':
             if n in p.fixed: conn.append(f'.{n}({w}\'d{p.fixed[n]})')
             else:
-                given.append(f'input [{w - 1}:0] i_{n}'); conn.append(f'.{n}(i_{n})')
-                for i in range(w): chip[p.inputs[n][i]] = f'i_{n}[{i}]'
+                given.append(f'input [{w - 1}:0] i_{n}')
+                # two ports at one pin, the clock and an input, always have the same level
+                see = [chip.setdefault(p.inputs[n][i], f'i_{n}[{i}]') for i in range(w)]
+                conn.append(f'.{n}(i_{n})' if see == [f'i_{n}[{i}]' for i in range(w)] else f'.{n}({{{", ".join(reversed(see))}}})')
             if n == 'rst': con_rst.append(".rst(1'b1)")
             elif n in p.fixed: con_rst.append(f'.{n}({w}\'d{p.fixed[n]})')
-            else: con_rst.append(f'.{n}(i_{n})')
+            else: con_rst.append(conn[-1])
         elif dr == 'output': conn.append(f'.{n}(o_{n})')
     if 'clk' in ports: conn.append(".clk(1'b0)"); con_rst.append(".clk(1'b0)")
     outs = '\n'.join(f'  wire [{w - 1}:0] o_{n};' for n, (dr, w) in ports.items() if dr == 'output')
@@ -276,17 +288,25 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
         valid = [f'other[{s}]' for s in range(ns_)]; ready = [f'other[{2 + s}]' for s in range(ns_)]
         valid[r.links[0] if pair else 0] = chip.get(isa.IN_VALID, "1'b0"); ready[r.links[1] if pair else 0] = chip.get(isa.OUT_READY, "1'b1")
         bad += [f'pop[{s}] != ({x} & in_valid[{s}])' for s, x in enumerate(pop)] + [f'push[{s}] != ({x} & out_ready[{s}])' for s, x in enumerate(push)]
+        # what the source sees on link in: the byte, or without one what the program saw in the word that reads it
+        seen, src = '', source
+        if '.in_data(i_in_data)' in conn:
+            at_ = 16 * n * (r.links[0] if pair else 0)
+            bits = [f'junk[{at_ + 16 * k + 8 + i}]' for i, k in enumerate(first_reads(sheets[r.links[0] if pair else 0]))]
+            seen = f"  wire [7:0] seen = {valid[r.links[0] if pair else 0]} ? i_in_data : {{{', '.join(reversed(bits))}}};"
+            src = source.replace('.in_data(i_in_data)', '.in_data(seen)')
         bad += ['|twice', '!(&shape_ok)'] + [f'(push[{to}] & (push_data[{8 * to + i}] != {x}))' for i, x in data.items()]
         bus = lambda b, w: '{' + ', '.join(chip.get(b + i, f'other[{(b + i) & 31}]') for i in reversed(range(w))) + '}'
         # the source once more, in the state that this clock leads to, for pins that are shown after it
-        again = '' if not p.after else outs.replace(' o_', ' next_o_') + '\n  source_cut later(.S__(D), .D__(), ' + ', '.join(c.replace('(o_', '(next_o_') for c in conn) + ');'
+        again = '' if not p.after else outs.replace(' o_', ' next_o_') + '\n  source_cut later(.S__(D), .D__(), ' + ', '.join(c.replace('(o_', '(next_o_').replace('(i_in_data)', '(seen)') for c in conn) + ');'
         open(d + '/proof.v', 'w').write(f"""module proof({head},
     input [{256 * ns_ - 1}:0] free, input [31:0] other, input [{16 * n * ns_ - 1}:0] junk, output bad);
 {outs}
   wire [{ns - 1}:0] D; wire [{256 * ns_ - 1}:0] m1; wire [{22 * ns_ - 1}:0] pins; wire [{ns_ - 1}:0] pop, push, twice, shape_ok; wire [{8 * ns_ - 1}:0] push_data;
   wire [{256 * ns_ - 1}:0] m0 = {{{', '.join(reversed(m0))}}};
   wire [{ns_ - 1}:0] in_valid = {{{', '.join(reversed(valid))}}}, out_ready = {{{', '.join(reversed(ready))}}};
-  {source}
+{seen}
+  {src}
 {again}
   program_chain chip(.m0(m0), .uio_in({bus(192, 8)}), .ui_in({bus(200, 5)}), .in_valid(in_valid), .out_ready(out_ready),
     .in_data({bus(208, 8)}), .junk(junk), .m1(m1), .pins(pins), .pop(pop), .push(push), .push_data(push_data), .twice(twice), .shape_ok(shape_ok));

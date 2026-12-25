@@ -1,0 +1,37 @@
+name: chip
+# The black-box test of the whole chip (checkers/chip), written from SPEC.md alone: long random runs, and faults planted blindly in the RTL.
+# A fault that all tests accept is printed as MISSED. Then either no test can see it, because it changes nothing that SPEC.md promises, or a test is missing.
+on:
+  workflow_dispatch:
+    inputs:
+      seeds: { description: 'Seeds of the long runs, a JSON list', default: '[2, 3, 4, 5]' }
+      faults: { description: 'Groups of 25 faults, a JSON list: 0 is 1 to 25, 1 is 26 to 50', default: '[0, 1, 2, 3, 4, 5, 6, 7]' }
+permissions: { contents: read }
+jobs:
+  long:
+    if: inputs.seeds != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: { seed: "${{ fromJSON(inputs.seeds) }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - run: SEED=${{ matrix.seed }} LONG=5 python checkers/chip/run.py random_programs clocks pairs interrupt owners
+
+  faults:
+    if: inputs.faults != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: { group: "${{ fromJSON(inputs.faults) }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - run: python checkers/chip/mutate.py $((25*${{ matrix.group }}+1)) 25

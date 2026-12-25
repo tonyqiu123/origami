@@ -1,6 +1,16 @@
 name: test
 on: [push, workflow_dispatch]
 jobs:
+  # a test of the whole chip through its 24 pins, written from SPEC.md without a look at the RTL
+  black_box:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - run: python checkers/chip/run.py
+
   test:
     runs-on: ubuntu-26.04
     steps:

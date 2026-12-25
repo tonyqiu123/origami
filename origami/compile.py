@@ -96,13 +96,16 @@ class Problem:
             elif q in held: self.src[q] = held[q]
             else:
                 l = g.pi(('q', q)); self.src[q] = l; self.q_pi[q] = l >> 1
+        at_pin = {}                             # the clock of a design can be a pin that it also reads. That is one input
         for n, (dr, bits) in design.ports.items():
             if dr != 'input' or n == 'clk': continue
             for i, b in enumerate(bits):
                 v = self.fix(n, i)
                 if v is not None: self.src[b] = v; continue
                 if n not in self.inputs: raise CompileError(f'input {n} is not a port of the shell')
-                l = g.pi(('i', n, i)); self.src[b] = l; self.addr_of_pi[l >> 1] = self.inputs[n][i]
+                a = self.inputs[n][i]
+                if a in at_pin: self.src[b] = at_pin[a]; continue
+                l = at_pin[a] = g.pi(('i', n, i)); self.src[b] = l; self.addr_of_pi[l >> 1] = a
         self.lit = design.blast(g, self.src)
         # what is visible, and what that depends on
         self.out = {}                           # static bit address -> literal

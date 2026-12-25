@@ -294,7 +294,8 @@ class Split:
         r.owner = {a: side_item(a, None) for a in prog.p.out}
         r.image = {at(a, None): v for a, v in prog.image.items()}
         r.unit_bits = [at(8 * u.home + i, None) for u in self.units for i in range(8)]
-        r.links = [side_item(isa.IN_VALID, 0) if isa.IN_VALID in self.item else None, side_item(isa.PUSH, 0) if isa.PUSH in self.item else None]
+        # the sheet that has each link, whichever part of the link the design uses: some read in_data and never look at in_valid
+        r.links = [next((side_item(a, 0) for a, x in self.item.items() if x == end), None) for end in (IN, OUT)]
         return r
 
 

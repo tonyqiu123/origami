@@ -52,8 +52,8 @@ main thing being judged. A small **FPGA fabric** was ruled out on area: at rough
 for a 4-input LUT with its routing and configuration latches (estimate), the whole die would hold about 240 LUTs.
 
 C moves the risk out of the silicon and into software. The chip is a few copies of one small unit. The
-compiler can keep improving after the layout is frozen, and a compiler mistake cannot pass silently because the
-proof fails.
+compiler can keep improving after the layout is frozen, and the proof finds its mistakes. Section 9 says which
+step the proof does not cover, and what checks that one.
 
 ## 3. Architecture
 
@@ -70,7 +70,7 @@ proof fails.
 ```
 
 ### Sheet
-A sheet runs one design. It has 24 bytes of state (192 flip-flops), a 256 word program, and its own virtual clock.
+A sheet runs one design. It has 24 bytes of state (191 flip-flops, because one bit always reads 1), a 256 word program, and its own virtual clock.
 Two sheets run two designs at once and cannot disturb each other. The RTL takes the number of sheets as a setting, one to four; section 6 says why this chip has two.
 
 Each 64 bit word does up to two things in one clock:
@@ -178,8 +178,8 @@ cores in the pool read a bit of a register by index and 6 write one. Without `bg
 
 **Pages without a table.** The next pass starts at the address in byte 1. It is read while the last word but one of
 the pass runs, and a change by that word counts. A change by the last word comes too late if the next pass starts at once, so the last word must not change byte 1.
-In a pass of one word, that is the only word. The address counts from 255 to 0. A program without an end mark never ends, and only `rst_n` stops it. So the compiler can store a state machine's state as the
-address of the code for that state. Going to another state is one constant load.
+In a pass of one word, that is the only word. So the compiler can store a state machine's state as the address of the code for that state. Going to another state is one constant load.
+The address counts from 255 to 0. A program without an end mark never ends, and only `rst_n` stops it.
 
 The set will be tuned by compiling a pool of open-source cores, then frozen with the RTL (section 11).
 
@@ -194,7 +194,8 @@ The set will be tuned by compiling a pool of open-source cores, then frozen with
 | ui[3..7] | 5 protocol inputs |
 | uo[2..7] | 6 protocol outputs |
 
-Any sheet can read any protocol input. Each output pin has one owner. Pin names are set in a small constraints file, as for an FPGA.
+Any sheet can read any protocol input. Each output pin has one owner. The ports of the shell name the pins, and `python -m origami pack` can move them when it puts
+two programs together.
 
 ### The shell
 A design for one sheet is a Verilog module with any of these ports, by these names. This is the contract between a protocol and the chip.
@@ -224,6 +225,8 @@ Details that a design may depend on:
 - **Starting state.** Registers start at their `initial` value, or at 0 if they have none. Then `rst` is 1 for two clocks and stays 0.
 - **Bytes nobody takes.** If `out_valid` is 1 while `out_ready` is 0, no byte moves, as in Verilog. `out_valid` may fall again: that byte is lost.
   On the chip each link holds 16 bytes, so `out_ready` is 0 only while 16 bytes wait for the host or for the other sheet.
+- **An empty link.** While `in_valid` is 0, `in_data` has no meaning, as in Verilog. It can be any byte, and each bit of it can be another one in the next clock. A design may load it, if it
+  does not use it. If it loads the same bit twice in one clock, for example into two registers, the proof can fail, because on the chip the two need not be equal.
 - **`uio_in` shows the level of the pin**, also while the design drives it, late by two chip clocks.
 - **A clock that comes from a pin.** The host can make a pin edge the virtual clock. The shell then uses `clk` as that pin, and the pin
   needs no other name.
@@ -391,8 +394,7 @@ The guesses assumed that logic can move freely between the two slots, and they i
 
 We tried 22 open-source modules. By size alone 19 fit one sheet and 2 do not: one has a memory and 236 flip-flops, one needs 354 slots. The
 last uses a vendor output pad and did not synthesise. Of the 19, 16 have one clock and one edge. The other 3 use both clock edges or
-two clocks. Yosys can turn such clocks into data, at the cost of a virtual clock about 4 times faster than the design's own. That is the
-second step for the compiler.
+two clocks. The compiler folds such clocks into the virtual clock now, by the rules in section 5.
 
 Two lessons for the instruction set: most of the work is comparing small fields with constants, and larger state machines spend most
 slots on states they are not in. The first needs a cheap compare. The second is what pages are for.
@@ -431,7 +433,7 @@ The RTL does not change afterwards.
 
 ### What it cannot do
 - Latches, or asynchronous paths from pin to pin. Several clocks in one module only at low speed, and by the rules in section 5.
-- More than 192 bits of state or 256 words in one sheet, or twice that in a pair. Larger designs must be split by hand over links.
+- More than 191 bits of state or 256 words in one sheet, or twice that in a pair. Larger designs must be split by hand over links.
 - Full-speed USB (12 Mbit/s): five chip clocks a bit is too few.
 - A target on a bus answers a clock edge after the synchroniser and the first slots of its pass, and its pass must end before the next edge. That limits
   the speed of the bus.
@@ -448,9 +450,13 @@ The claim to prove is: **what the pins do is what the Verilog says.** It is spli
 | 3 | When a slot runs does not depend on data: word k of a page runs k + 2 clocks after the tick, and a page copies the pins in one known word | the first half: SymbiYosys, for every program, state and input (`formal/sheet_fetch.sv`, claim 1). The second half: part of the proof of step 1 |
 | 4 | The gates of the finished layout equal the RTL | proof for the whole chip, every state and input, from reset on (`formal/netlist.py`, a job after each layout). Also gate-level simulation in the Tiny Tapeout flow |
 
+"Every input" in step 1 has one exception. While `in_valid` is 0 a link promises no byte, and the program may see another one in every word. The source then gets the byte that the program saw, bit
+by bit, in the first word that reads it. A program for which that is not enough is rejected.
+
 Then checks that share nothing with the design:
 - The test benches that come with the open cores, run against the chip instead of the core.
-- Protocol decoders and device models written by others (sigrok, cocotb extensions), and by a second Claude Code agent that sees only this document.
+- Device models by others (cocotbext-uart, cocotbext-i2c, cocotbext-axi) in those benches, and protocol checkers and device models by a second Claude Code agent, from the protocol
+  standards and this document only.
 - Planted bugs in the compiler, the model and the RTL. Every one must be caught, and we list which check caught it.
 
 Step 1 matters most for how this was built. An AI wrote the compiler, and compilers have bugs. The proof means a bug costs us a

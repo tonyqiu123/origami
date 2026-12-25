@@ -168,6 +168,8 @@ jobs:
       - run: $(cat python_path) test/upstream/run_uart.py --make uart_rx uart_tx
       - name: States that an earlier compiler got wrong
         run: $(cat python_path) test/compiler/counterexamples.py
+      - name: The proof lets a design load a byte from an empty link, and rejects one that depends on it
+        run: $(cat python_path) test/compiler/empty_link.py
       - uses: actions/upload-artifact@v7
         with: { name: upstream-uart, path: 'test/upstream/build/*' }
 
