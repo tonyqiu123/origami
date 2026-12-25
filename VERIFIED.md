@@ -31,6 +31,10 @@ level of the inputs (SPEC.md section 9, step 1). It is about the program words t
 
 Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
 
+The commands of README.md and the example of `docs/programs.md` run as they are written, taken out of the two files, in the `quick_start` job of the `prove` workflow. It is a design that the compiler had not seen:
+16 words a pass, proved, and on the chip's RTL 14 pulses for the digits 3, 0 and 1. All of it takes less than ten minutes, with the open UART and the tests of the chip
+([first run](https://github.com/tonyqiu123/origami/actions/runs/51815717248)).
+
 The kept files `programs/NAME.json` are also proved as they are, without compiling: `python programs/build.py --published`. So a later change in the compiler
 cannot change or break them. The same command moves pins as in `programs/together.json` and proves the moved programs. `python test/compiler/planted_file.py` damages
 a kept file in 8 ways, and all 8 are rejected.

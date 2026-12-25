@@ -1,10 +1,10 @@
 """Looks for a program that is short enough, with fixed steps that are the same for every design. `python -m origami build --search` and programs/sweep.py use it.
 
   1. one sheet, 4 seeds, both table mappers
-  2. one sheet, split into pages by each register of 2 to 5 bits
+  2. one sheet, split into pages by each register of 2 to 5 bits, then the two best of these registers with 4 seeds and both table mappers
   3. the best page register of step 2, and the CRC operation for each register of 5 to 16 bits
   4. two sheets, 4 seeds, both table mappers
-  5. two sheets, split into pages by each register of 2 to 5 bits
+  5. two sheets, split into pages as in step 2
 
 It stops at the first step with a program that is fast enough, and proves that one, or if that fails the next best, up to four.
 """
@@ -50,13 +50,20 @@ class Search:
         """The steps above, each with so many minutes."""
         both = [{'seed': s, 'abc': a} for s in range(1, 5) for a in (False, True)]
         paged = lambda: next((t[0]['page'] for t in self.good() if 'page' in t[0]), None)
-        steps = [('one sheet', lambda: both),
-                 ('one sheet, in pages', lambda: [{'page': n, 'seed': 1, 'abc': False} for n in self.pages()]),
-                 ('one sheet, with the CRC operation', lambda: [{**({'page': paged()} if paged() else {}), 'crc': n, 'seed': 1, 'abc': False} for n, b in self.regs.items() if 5 <= len(b) <= 16]),
-                 ('two sheets', lambda: [{'sheets': 2, **c} for c in both]),
-                 ('two sheets, in pages', lambda: [{'sheets': 2, 'page': n, 'seed': 1, 'abc': False} for n in self.pages()])]
-        for self.step, (name, step) in enumerate(steps, 1):
-            self.run(step(), minutes)
+
+        def again(sheets):
+            """The two best page registers, with all that was not tried for them."""
+            names = list(dict.fromkeys(t[0]['page'] for t in self.good() if 'page' in t[0] and t[0].get('sheets', 1) == sheets))[:2]
+            return [{'page': n, **c, **({'sheets': 2} if sheets == 2 else {})} for c in both[1:] for n in names]
+        steps = [('one sheet', [lambda: both]),
+                 ('one sheet, in pages', [lambda: [{'page': n, 'seed': 1, 'abc': False} for n in self.pages()], lambda: again(1)]),
+                 ('one sheet, with the CRC operation', [lambda: [{**({'page': paged()} if paged() else {}), 'crc': n, 'seed': 1, 'abc': False} for n, b in self.regs.items() if 5 <= len(b) <= 16]]),
+                 ('two sheets', [lambda: [{'sheets': 2, **c} for c in both]]),
+                 ('two sheets, in pages', [lambda: [{'sheets': 2, 'page': n, 'seed': 1, 'abc': False} for n in self.pages()], lambda: again(2)])]
+        for self.step, (name, parts) in enumerate(steps, 1):
+            end = time.time() + 60 * minutes
+            for part in parts:
+                if not self.fits() and time.time() < end: self.run(part(), (end - time.time()) / 60)
             g = self.good()
             self.log(f'{self.top}: step {self.step} of 5, {name}: ' + (f'{g[0][1]} words a pass, {self.allowed or "any number"} allowed' if g else 'no program'))
             if self.fits(): break
