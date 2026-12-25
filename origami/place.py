@@ -3,8 +3,9 @@
 A pin is a bit address in the program's words, so moving it is a change of numbers, as in a linker. The result is a new program: prove it
 again with programs/build.py --published, which knows the moved pins.
 
-Moves: {'uo_out[0]': 'uo_out[2]', ...}. A pin moves only within its group, uio (in, out and enable together), ui_in or uo_out. The pin
-whose place is taken goes to the free place.
+Moves: {'uo_out[0]': 'uo_out[2]', ...}. A pin moves within its group, uio (in, out and enable together), ui_in or uo_out. The pin
+whose place is taken goes to the free place. An input may also move from ui_in to a pin of uio that the program never drives:
+{'ui_in[2]': 'uio[5]'}. The two input bits then change places.
 """
 import copy
 import re
@@ -19,14 +20,37 @@ BYTES = {'uio': (isa.PIN_UIO, isa.OUT, isa.OE), 'ui_in': (isa.PIN_UI,), 'uo_out'
 class PlaceError(Exception): pass
 
 
+def pairs(moves):
+    """[((group, pin), (group, pin))]"""
+    out = []
+    for a, b in (moves or {}).items():
+        (g, i), (h, k) = [(m[1], int(m[2])) for m in (re.fullmatch(r'(uio|ui_in|uo_out)\[(\d)\]', x) for x in (a, b))]
+        if (g, h) not in ((g, g), ('ui_in', 'uio')) or i >= WIDTH[g] or k >= WIDTH[h]: raise PlaceError(f'{a} cannot go to {b}')
+        out.append(((g, i), (h, k)))
+    return out
+
+
+def crossed(moves):
+    """[(place among ui_in that becomes free, pin of uio)] for the inputs that leave ui_in."""
+    o, out = orders(moves), [(i, k) for (g, i), (h, k) in pairs(moves) if g != h]
+    taken = [k for (g, _), (h, k) in pairs(moves) if h == 'uio']
+    if len(set(taken)) < len(taken): raise PlaceError('two pins go to the same place of uio')
+    return [(o['ui_in'][i], k) for i, k in out]
+
+
+def where(moves):
+    """{'ui_in[0]': 'ui_in[3]', ...}: where every pin of the program is on the chip, counted from the first protocol pin of its group."""
+    out = {f'{g}[{i}]': f'{g}[{k}]' for g, o in orders(moves).items() for i, k in enumerate(o)}
+    over = {f'ui_in[{p}]': f'uio[{k}]' for p, k in crossed(moves)}
+    return {a: over.get(b, b) for a, b in out.items()}
+
+
 def orders(moves):
     """{group: [new place of pin 0, of pin 1, ...]}"""
     out = {g: list(range(w)) for g, w in WIDTH.items()}
     fixed = {}
-    for a, b in (moves or {}).items():
-        (g, i), (h, k) = [re.fullmatch(r'(uio|ui_in|uo_out)\[(\d)\]', x).groups() for x in (a, b)]
-        if g != h or int(i) >= WIDTH[g] or int(k) >= WIDTH[g]: raise PlaceError(f'{a} cannot go to {b}')
-        fixed.setdefault(g, {})[int(i)] = int(k)
+    for (g, i), (h, k) in pairs(moves):
+        if g == h: fixed.setdefault(g, {})[i] = k
     for g, m in fixed.items():
         if len(set(m.values())) < len(m): raise PlaceError(f'two pins of {g} go to the same place')
         rest = [k for k in range(WIDTH[g]) if k not in m.values()]
@@ -38,7 +62,10 @@ def orders(moves):
 
 def addresses(moves):
     """{old bit address: new one}, only for bits that move."""
-    return {8 * b + i: 8 * b + k for g, o in orders(moves).items() for b in BYTES[g] for i, k in enumerate(o) if i != k}
+    swap = {}
+    for p, k in crossed(moves): a, b = 8 * isa.PIN_UI + p, 8 * isa.PIN_UIO + k; swap[a], swap[b] = b, a
+    to = {8 * b + i: 8 * b + k for g, o in orders(moves).items() for b in BYTES[g] for i, k in enumerate(o)}
+    return {a: swap.get(b, b) for a, b in to.items() if a != swap.get(b, b)}
 
 
 def ports(moves, clock_pin=None):
@@ -63,6 +90,9 @@ def place(j, moves):
     """A copy of the program j (a dict from its file) with the pins moved."""
     if j.get('pins'): raise PlaceError('the pins of this program have moved already')
     j, to = copy.deepcopy(j), addresses(moves)
+    for _, k in crossed(moves):
+        i = orders(moves)['uio'].index(k)
+        if any(s['own']['uio'] >> i & 1 for s in j.get('sheets', [j])): raise PlaceError(f'the program drives uio[{i}], so no input can move to its place')
     moved = {a >> 3 for a in to}
     at = lambda a: a & ~255 | to.get(a & 255, a & 255)      # above 255: the second sheet of a design
     o = orders(moves)
@@ -79,5 +109,8 @@ def place(j, moves):
     if 'owner' in j: j['owner'] = {str(at(int(a))): s for a, s in j['owner'].items()}
     j['held'] = sorted(map(at, j['held']))
     j['registers'] = {n: [[at(v[0]), v[1]] if isinstance(v, list) else v for v in r] for n, r in j['registers'].items()}
+    to_pin = where(moves)
+    if j.get('ticks'): j['ticks'] = [to_pin[p] for p in j['ticks']]
+    if j.get('lock_on'): j['lock_on']['pin'] = to_pin[j['lock_on']['pin']]
     j['pins'], j['proof'] = dict(moves or {}), None
     return j

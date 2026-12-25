@@ -1,7 +1,7 @@
 // What the per-program proof takes for granted about src/sheet.v, proved here for every program and every input:
 //   1. After a tick is taken, the words at page, page + 1, ... execute in consecutive clocks, up to the end mark, and then nothing.
 //   2. A tick that arrives during a pass is not lost, and `late` shows it.
-//   3. Inputs stay as sampled for the whole pass.
+//   3. Inputs are those of the clock in which the pass was started, and stay so for the whole pass.
 //   4. State changes only when a word executes.
 //   5. A sheet that follows its neighbour takes its pass in the same clock as the neighbour, so word k of both executes in the same clock.
 //      If its own pass is not over by then, `late` shows it.
@@ -57,7 +57,10 @@
         if (f_past && $past(f_take)) assert (f_ra == st[7:0]);
         // sampled inputs change only when word 0 is at the memory output
         if (f_past && !$past(first)) assert (pin_s == $past(pin_s) && inv_s == $past(inv_s) && outr_s == $past(outr_s));
-        if (f_past && $past(first)) assert (pin_s == $past(pins) && x_v);
+        if (f_past && $past(first)) assert (pin_s == $past(pin_q) && x_v);
+        if (f_past) assert (pin_q == $past(pins));
+        // a clock that follows an edge never ticks in the clock of that edge
+        if (lock_en && pedge && !event_en && !step) assert (!tick);
         if (f_past && !$past(irv)) assert (st == $past(st) && flags == $past(flags) && so == $past(so));
         assert (!(commit | pop | push) | irv);
         // the fetch and the datapath, which the program proof uses, agree on what the end mark is

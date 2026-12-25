@@ -17,8 +17,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
-from origami.__main__ import as_dict, build, total
+sys.path.insert(0, ROOT)                    # the compiler is imported where it is needed: test/pool/run.py only wants the lists
 
 CLOCK_HZ = 60_000_000
 PERMISSIVE = {'MIT', 'MIT-0', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0'}
@@ -35,6 +34,11 @@ def cores():
     return out
 
 
+def options(core, settings):
+    """How to compile it. A core that answers a bus clock must show its pins in the same pass."""
+    return {**settings, **({'after': True} if core.get('same_pass') else {})}
+
+
 def sources(core):
     """The shell first, then the core's own files."""
     out = subprocess.run([sys.executable, os.path.join(ROOT, 'cores', 'fetch.py'), '--files', core['name']], capture_output=True, text=True, check=True).stdout
@@ -43,6 +47,7 @@ def sources(core):
 
 def published(names, pool):
     """Proves the kept files. One of a paged program's words, its starting state, or a register's place being wrong makes the proof fail."""
+    from origami.__main__ import total
     from origami.place import place
     from origami.prove import Held, prove
     rows, failed = [], []
@@ -72,17 +77,19 @@ def main():
         print(table)
         if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(table + '\n')
         sys.exit(bool(failed))
+    from origami.__main__ import as_dict, build, total
     names = names or list(settings)
     os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
     rows, failed = [], []
     for n in names:
         core = pool[n]
         top, files = sources(core)
-        options = dict(settings.get(n, {})); need = options.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
-        try: r, d, proof = build(files, top, params=core['parameters'], do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **options)
+        how = options(core, settings.get(n, {})); need = how.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
+        try: r, d, proof = build(files, top, params=core['parameters'], do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **how)
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
-        j = as_dict(r, d, files, core['parameters'], {}, proof, options.get('clock_pin'))
+        j = as_dict(r, d, files, core['parameters'], {}, proof, how.get('clock_pin'))
+        j.update({k: core[k] for k in ('ticks', 'lock_on') if k in core})
         j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
         json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
         if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:

@@ -66,19 +66,23 @@ class Op:
         return [v for v, _ in self.ins] + [x[0] for x in (self.guard, self.data) if x]
 
 
+def is_pin(a): return 224 <= a < 246          # an output that a commit shows
+
+
 # ---------------------------------------------------------------- the design as logic
 
 class Problem:
-    def __init__(self, design, fixed=None, keep_rst=False, outputs=None, inputs=None, whole=None, page=None):
+    def __init__(self, design, fixed=None, keep_rst=False, outputs=None, inputs=None, whole=None, page=None, after=False):
         """fixed: {input port: constant}. inputs and outputs rename ports of designs that do not use the shell.
-        whole, page: a view of the Problem `whole` in which the register page[0] has the value page[1]."""
+        whole, page: a view of the Problem `whole` in which the register page[0] has the value page[1].
+        after: a pass shows the pins as they are after its clock edge, as soon as they are ready. Otherwise as they are before it."""
         self.d = design
         self.fixed = dict(fixed or {})
         if not keep_rst: self.fixed.setdefault('rst', 0)
         self.inputs = inputs or {p: [a + i for i in range(8)] for p, a in IN_PORTS.items()}
         self.outputs = outputs or {p: [a + i for i in range(8)] for p, a in OUT_PORTS.items()}
         self.whole, self.page = whole, page
-        self.args = dict(fixed=fixed, keep_rst=keep_rst, outputs=outputs, inputs=inputs)
+        self.args, self.after = dict(fixed=fixed, keep_rst=keep_rst, outputs=outputs, inputs=inputs, after=after), after
         self.facts, self.init, self.unset = (whole.facts, whole.init, whole.unset) if whole else find(design, self.fix)
         held = {b: page[1] >> i & 1 for i, b in enumerate(design.regs[page[0]])} if page else {}
         g = self.g = Aig()
@@ -105,6 +109,11 @@ class Problem:
             if n not in self.outputs: raise CompileError(f'output {n} is not a port of the shell')
             for i, l in enumerate(self.lit(bits)): self.out[self.outputs[n][i]] = l
         d_of = design.d_of()
+        self.show = dict(self.out)              # what each output must be when the pass shows it
+        if after:
+            later = design.blast(g, {**self.src, **{q: self.facts.const[q] if q in self.facts.const else self.lit([d_of[q]])[0] for q in design.q}})
+            for n, (dr, bits) in design.ports.items():
+                if dr == 'output': self.show.update({a: l for a, l in zip(self.outputs[n], later(bits)) if is_pin(a)})
         live, todo = set(), g.support(self.out.values())
         node_q = {n: q for q, n in self.q_pi.items()}
         while todo:
@@ -383,7 +392,8 @@ class Program:
         self.port_ops = []
         for a, l in p.out.items():
             if a in homes: continue
-            always = l < 2 and (not p.whole or p.whole.out[a] == l)
+            l = p.show[a]
+            always = l < 2 and (not p.whole or p.whole.show[a] == l)
             if always and a not in (isa.POP, isa.PUSH): self.image[a] = l     # the strobes clear themselves in every word
             if not always or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
         self.targets = [l for l, _ in want]
@@ -549,8 +559,8 @@ class Program:
                     else: push.deps.append((o, 0))
         if pop: pop.writes |= {8 * isa.IN_DATA + i for i in range(8)}
         # pins held in flip-flops must be shown before they change
-        self.after_commit = [o for o in self.ops if any(224 <= a < 246 and a in homes and a in p.out for a in o.writes)]
-        self.commit_needed = any(224 <= a < 246 for a in p.out)
+        self.after_commit = [] if p.after else [o for o in self.ops if any(is_pin(a) and a in homes and a in p.out for a in o.writes)]
+        self.commit_needed = any(map(is_pin, p.out))
         self.pools = [(L.flags, L.free, [])]    # for each sheet: flags, temporaries, bits that the neighbour can see
 
     def counts(self):
@@ -589,9 +599,10 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
         for v in o.values():
             if v[0] == 'o': left_users.setdefault(v[1].id, set()).add(o.id)
     prio = {o.id: height[o.id] + noise * rng.random() + (0.6 if o.kind == 'lut' and o.dest[0] == 'temp' else 0) for o in ops}
-    if commit is not None:
+    pins = {256 * getattr(prog, 'owner', {}).get(a, 0) + a for a in prog.p.out if is_pin(a)} if prog.p.after else set()
+    if commit is not None or pins:
         # everything that a pin output needs goes first
-        st = list(prog.port_ops)
+        st = [o for o in ops if pins & o.writes] or list(prog.port_ops)
         seen = set()
         while st:
             o = st.pop()
@@ -699,6 +710,7 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
     if any(k == 'byte' for _, k in words[-1]): words.append({}); n += 1
     while (commit is not None and commit >= len(words)) or any(time[o.id] > len(words) - 2 for o in ops if o.note == 'page'): words.append({})
     s = Schedule()
+    if prog.p.after: commit = max([t for t, w in enumerate(words) if any(pins & o.writes for o in w.values())], default=0)
     s.words, s.loc, s.commit = words, {**gone, **loc}, commit
     s.split = set(extra)
     return s
@@ -825,12 +837,12 @@ def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, sma
     """small: a seed for resub.shrink, or None to use the mapper's tables as they are."""
     prog = Program(p, L, units, effort, homes_of, small)
     r = None
-    if commits is None: commits = [None] if not prog.commit_needed else [0] if not prog.port_ops else COMMITS
+    if commits is None: commits = [None] if not prog.commit_needed or p.after else [0] if not prog.port_ops else COMMITS
     for c in commits:
         if c and c >= 14 and r: break
         for _ in range(tries):
             s = schedule(prog, rng, c, limit=(r.n if r else 250), noise=rng.choice((0.5, 1.5, 4)))
-            if s and (r is None or len(s.words) < r.n):
+            if s and (r is None or len(s.words) < r.n or p.after and (len(s.words), s.commit) < (r.n, r.s.commit)):
                 r = Result(); r.n, r.s, r.prog, r.L, r.units = len(s.words), s, prog, L, homes_of or units
         if r and len(commits) > 1 and r.n <= max(prog.counts()) + 1: break
     if r: r.counts = prog.counts(); r.size = (r.n, sum(r.counts))
@@ -932,8 +944,8 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             say('  page', v, best.n, best.counts, 'operations before', before)
         return out
     L = layout(p, units, set(), skip, far)
-    need = any(224 <= a < 246 for a in p.out)
-    ported = any(224 <= a < 246 and a not in L.addr.values() and l > 1 for a, l in p.out.items())
+    need = any(map(is_pin, p.out)) and not p.after
+    ported = any(is_pin(a) and a not in L.addr.values() and l > 1 for a, l in p.out.items())
     res, last_commit = None, -1
     for c in ([None] if not need else [0] if not ported else COMMITS):
         if pages(L, max(4, tries // 4), c, 1 if abc else -1): last_commit = c; break
@@ -998,7 +1010,7 @@ def check_part(r, value, at, words, p, n, seed):
     v = p.make_samples(rng, n)
     outs = list(p.out)
     qs = list(r.L.addr)
-    res = g.sim(v, [p.d_lit[q] for q in qs] + [p.out[a] for a in outs], n)
+    res = g.sim(v, [p.d_lit[q] for q in qs] + [p.show[a] for a in outs], n)
     img = r.image
     pads = unit_padding(r)
     if value is not None:

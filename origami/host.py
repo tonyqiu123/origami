@@ -62,15 +62,32 @@ def free_run(sheet, clock_hz, virtual_hz):
     return [config(sheet, PERIOD, p & 255, p >> 8, f), config(sheet, MODE, RUNNING | TIMER)]
 
 
-def lock_settings(clock_hz, virtual_hz, pin):
-    """(watch, lock_at) for a virtual clock that follows the edges of a pin, 'ui_in[k]' or 'uio[k]', and ticks in the middle between them.
-    The edge comes through two flip-flops, and so does the level that the tick samples. Setting the counter and starting the pass take 3 clocks."""
-    group, bit = pin.rstrip(']').split('[')
-    return 1 << int(bit) + {'uio': 0, 'ui_in': 8}[group], round(clock_hz / virtual_hz / 2) - 3
+def watch(pins):
+    """The mask of watched pins for ['ui_in[0]', 'uio[3]', ...]."""
+    return sum(1 << int(bit) + {'uio': 0, 'ui_in': 8}[group] for group, bit in (p.rstrip(']').split('[') for p in pins))
 
 
-def recovered(sheet, clock_hz, virtual_hz, pin):
-    """Run on a clock that is recovered from a line: free running at virtual_hz, and pulled into step by every edge of the pin."""
+def on_edges(sheet, pins):
+    """Run one pass now, so that the design sees the levels at rest, and then one for every edge of these pins."""
+    w = watch(pins)
+    return [config(sheet, WATCH, w & 255, w >> 8), config(sheet, MODE, RUNNING | EVENT | RISE | FALL), config(sheet, STROBE, STEP)]
+
+
+def lock_settings(clock_hz, virtual_hz, lock):
+    """(watched pins, mode bits, lock_at) for a virtual clock that restarts at edges of a pin. lock: {'pin': 'ui_in[0]', 'edges': 'rise' or 'both',
+    'after': the part of a virtual clock from an edge to the next tick}. A tick samples the pins lock_at + 1 clocks after the edge."""
+    return watch([lock['pin']]), RISE | FALL * (lock['edges'] == 'both'), round(clock_hz / virtual_hz * lock['after']) - 1
+
+
+def locked(sheet, clock_hz, virtual_hz, lock):
+    """Run on a clock that is free running at virtual_hz and restarts at every such edge of a pin."""
     p, f = divider(clock_hz, virtual_hz)
-    watch, at = lock_settings(clock_hz, virtual_hz, pin)
-    return [config(sheet, PERIOD, p & 255, p >> 8, f, at, 0xFF, watch & 255, watch >> 8), config(sheet, MODE, RUNNING | TIMER | LOCK | RISE | FALL)]
+    w, edges, at = lock_settings(clock_hz, virtual_hz, lock)
+    return [config(sheet, PERIOD, p & 255, p >> 8, f, at, 0xFF, w & 255, w >> 8), config(sheet, MODE, RUNNING | TIMER | LOCK | edges)]
+
+
+def start(j, sheet, clock_hz):
+    """Give a loaded program the clock that its file asks for: the edges of `ticks`, a clock that restarts at edges of a pin (`lock_on`), or a free one."""
+    if j.get('ticks'): return on_edges(sheet, j['ticks'])
+    if j.get('lock_on'): return locked(sheet, clock_hz, j['virtual_clock_hz'], j['lock_on'])
+    return free_run(sheet, clock_hz, j['virtual_clock_hz'])

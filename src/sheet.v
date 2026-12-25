@@ -3,7 +3,7 @@
 // Timing, all fixed:
 //   clock t      start: the address of word 0 goes to the program memory
 //   clock t+1    word 0 comes out of the memory
-//   clock t+2    word 0 executes. Inputs were sampled at the clock edge just before
+//   clock t+2    word 0 executes. It sees the pins as they were in clock t
 //   clock t+2+k  word k executes
 //
 // Copyright (c) 2026 tonyqiu123. SPDX-License-Identifier: Apache-2.0
@@ -79,7 +79,9 @@ module origami_sheet (
     wire         snap   = lock_en & pedge & near;
     wire         wrap   = (cnt == 16'd0);
     wire [8:0]   fsum   = {1'b0, facc} + {1'b0, frac};
-    wire         tick   = (run & timer_en & wrap) | (run & event_en & pedge) | step;
+    // An edge that moves the counter also takes the place of a tick in the same clock. With inputs from clock t, a pass that sees the new level
+    // of a locked pin therefore always starts lock_at + 1 clocks after the edge, or later.
+    wire         tick   = (run & timer_en & wrap & ~(lock_en & pedge)) | (run & event_en & pedge) | step;
 
     always @(posedge clk or negedge rst_n)
         if (!rst_n) begin
@@ -159,7 +161,7 @@ module origami_sheet (
             st <= st_n; flags <= flags_n; carry <= carry_n; so <= {so_n[31:24], so_n[21:0]};
             if (irv & ~run) peek <= a_byte;
             if (first) begin
-                pin_s <= pins; inv_s <= in_valid; outr_s <= out_ready;
+                pin_s <= pin_q; inv_s <= in_valid; outr_s <= out_ready;
             end
         end
 

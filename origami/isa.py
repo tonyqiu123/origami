@@ -19,6 +19,7 @@ POP, PUSH = 8 * UO + 6, 8 * UO + 7
 
 NEVER = 8          # flag field: flag 0 inverted
 ALWAYS = 0
+AFTER = 'after'    # what a program file says of its commit if a pass shows the pins as they are after its clock edge
 BIT_NOP = dict(tt=0xFF, a=0, b=0, c=0, d=0)
 
 

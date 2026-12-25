@@ -11,7 +11,10 @@
  "spi_target_MODE2": {},
  "spi_target_MODE3": {},
  "jtag_target": {},
- "usb_receiver": {},
+ "usb_receiver": {"page": "state"},
  "sockit_owm_freecores": {"sheets": 2},
- "i2c_master_alexforencich": {"sheets": 2}
+ "i2c_master_alexforencich": {"sheets": 2},
+ "swd_target": {"page": "state"},
+ "i2c_controller": {"page": "state"},
+ "i2c_controller_FAST0": {}
 }

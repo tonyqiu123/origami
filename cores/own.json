@@ -1,5 +1,5 @@
 {
- "about": "Our own cores, written for this chip in ordinary Verilog. They are not part of the pool of open cores (pool.json) and never count in a result about it. The module has the ports of a shell, so there is no separate shell. variants: the parameter sets that are simulated and compiled, the first is the default.",
+ "about": "Our own cores, written for this chip in ordinary Verilog. They are not part of the pool of open cores (pool.json) and never count in a result about it. The module has the ports of a shell, so there is no separate shell. variants: the parameter sets that are simulated and compiled, the first is the default. ticks: on the chip the sheet makes one pass for every edge of these pins. lock_on: its clock restarts at edges of this pin, and the next tick comes `after` clocks later. same_pass: the pass shows the pins as they are after its clock edge.",
  "cores": [
   {
    "name": "i2c_controller",
@@ -10,7 +10,7 @@
    "sources": [],
    "top": "i2c_controller",
    "shell": "own/i2c_controller.v",
-   "virtual_clock_hz": 2800000,
+   "virtual_clock_hz": 1200000,
    "speed": "400 kHz SCL with FAST 1, 100 kHz with FAST 0",
    "clocks": 1,
    "edges": "posedge",
@@ -28,9 +28,16 @@
     }
    ],
    "variant_hz": [
-    2800000,
-    1000000
-   ]
+    1200000,
+    400000
+   ],
+   "same_pass": true,
+   "lock_on": {
+    "pin": "uio[0]",
+    "edges": "rise",
+    "after": 1
+   },
+   "clock_from": "free running, and restarted by every rising edge of scl: the next clock edge comes one clock later"
   },
   {
    "name": "spi_target",
@@ -65,7 +72,12 @@
     {
      "MODE": 3
     }
-   ]
+   ],
+   "ticks": [
+    "ui_in[0]",
+    "ui_in[2]"
+   ],
+   "same_pass": true
   },
   {
    "name": "jtag_target",
@@ -89,7 +101,11 @@
    "variants": [
     {}
    ],
-   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults"
+   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults",
+   "ticks": [
+    "ui_in[0]"
+   ],
+   "same_pass": true
   },
   {
    "name": "swd_target",
@@ -111,7 +127,11 @@
    "variants": [
     {}
    ],
-   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults"
+   "status": "passes its bench in an ordinary simulator, and the bench rejects all planted faults",
+   "ticks": [
+    "ui_in[0]"
+   ],
+   "same_pass": true
   },
   {
    "name": "usb_receiver",
@@ -135,7 +155,11 @@
     {}
    ],
    "status": "no simulation yet",
-   "lock_on": "ui_in[0]"
+   "lock_on": {
+    "pin": "ui_in[0]",
+    "edges": "both",
+    "after": 0.5
+   }
   }
  ]
 }

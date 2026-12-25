@@ -35,7 +35,7 @@ FAULTS = {
     'a word is missing': lambda j: first(j)['words'].pop(3),
     'a register starts with a wrong bit': lambda j: first(j)['image'].__setitem__(place(j) >> 3, first(j)['image'][place(j) >> 3] ^ 1 << (place(j) & 7)),
     'two registers have changed places': swap_places,
-    'the pins are copied in another word': lambda j: j.update(commit=j['commit'] + 1),
+    'the pins are said to be shown at another time': lambda j: j.update(commit=0 if j['commit'] == isa.AFTER else j['commit'] + 1),
     'the source is another version': lambda j: j['source'].update({k: '0' * 64 for k in j['source']}),
     'a held bit is one that changes': lambda j: j['held'].append(place(j)),
     'the pass is said to be shorter': lambda j: j.update(longest_pass=j['longest_pass'] - 1),

@@ -55,6 +55,74 @@ always @(posedge clk) begin
     end
 end"""
 
+# Reads what the USB receiver puts out: `last` is an end byte, `count` the number of bytes of the packet before this one, `head` the first
+# seven bits, `pid` whether both halves of the PID agree.
+USB_BYTES = """
+reg [6:0] head = 0;
+reg [4:0] count = 0;
+reg agree = 0;
+wire last = o_out_data[7];
+wire half = head[6:4] == ~head[2:0] && o_out_data[0] != head[3];
+wire pid = count == 1 ? half : agree;
+always @(posedge clk) if (!rst && o_out_valid) begin
+    count <= last ? 0 : count + 1;
+    if (count == 0) head <= o_out_data[6:0];
+    if (count == 1) agree <= half;
+end"""
+
+# Follows the pins of the USB receiver: how many clocks SE0 has lasted, and how many J or K since then.
+USB_PINS = """
+reg [14:0] se0s = 0;
+reg [7:0] since = 255;
+reg lone = 0;                   // this SE0 has no packet before it
+wire se0 = ui_in[1:0] == 0;
+always @(posedge clk) begin
+    se0s <= !se0 ? 0 : se0s == 32767 ? 32767 : se0s + 1;
+    since <= se0 ? 0 : since == 255 ? 255 : since + 1;
+    if (se0 && se0s == 0) lone <= !o_uo_out[0];
+end"""
+
+
+# Takes a byte at the end of a select in which SCK did not move.
+EMPTY_SELECT = {"extra": """
+reg sck = 0, cs = 1, clocked = 0;
+always @(posedge clk) begin
+    sck <= ui_in[0];
+    cs <= ui_in[2];
+    clocked <= !ui_in[2] && !cs && (clocked || ui_in[0] != sck);
+end""", "in_ready": "o_in_ready || ui_in[2] && !cs && !clocked"}
+
+TWICE = {"extra": "reg again = 0; always @(posedge clk) again <= o_out_valid && !again;", "out_valid": "o_out_valid || again"}
+
+
+def usb_ok(when, ok=1):
+    """The receiver gives this ok bit when that is true."""
+    return {"extra": USB_BYTES, "out_data": f"last && count != 0 && ({when}) ? {{1'b1, 1'b{ok}, o_out_data[5:0]}} : o_out_data"}
+
+
+def usb_false_end(when):
+    """The receiver puts out an end when that is true."""
+    return {"extra": USB_PINS, "out_valid": f"o_out_valid || {when}", "out_data": f"{when} ? 8'h80 : o_out_data"}
+
+
+# The link of the chip, SPEC.md section 5: a buffer of four bytes, one for each way. A change with "link" puts the core behind two of them
+# and tells the bench with LINK=4.
+LINK = """
+module link4 (input clk, input rst, input [7:0] in_data, input in_valid, output in_ready, output [7:0] out_data, output out_valid, input out_ready);
+reg [7:0] held [0:3];
+reg [2:0] count = 0;
+reg [1:0] first = 0;
+wire [1:0] last = first + count[1:0];
+wire put = in_valid && in_ready, take = out_valid && out_ready;
+assign in_ready = count != 4, out_valid = count != 0, out_data = out_valid ? held[first] : 8'd0;
+always @(posedge clk) if (rst) begin count <= 0; first <= 0; end else begin
+    if (put) held[last] <= in_data;
+    first <= first + take;
+    count <= count + put - take;
+end
+endmodule
+"""
+
 # core: {fault: (which variant, what must be in the message of the bench, what is changed)}
 FAULTS = {
     "i2c_controller": {
@@ -77,6 +145,11 @@ FAULTS = {
     "spi_target": {
         "none": (0, None, {}),
         "none, MODE 3": (3, None, {}),
+        "none, behind the link": (0, None, {"link": True}),
+        "none, MODE 3, behind the link": (3, None, {"link": True}),
+        "uses up a byte in a select without a clock": (0, r"a byte is used up without a clock edge in a select", EMPTY_SELECT),
+        "uses up a byte in a select without a clock, behind the link": (0, r"the next answer is \[\[0\]\], need \[\[195\]\]",
+                                                                         {**EMPTY_SELECT, "link": True}),
         "wrong phase": (0, r"went back", {"parameters": "MODE = 1"}),
         "wrong polarity": (1, r"spi\.phase", {"parameters": "MODE = 3"}),
         # Modes 0 and 3 sample on the rising edge, 1 and 2 on the falling one. This core has its first bit out before the first edge in
@@ -114,7 +187,9 @@ always @(posedge clk) if (o_out_valid) begin held <= o_out_data; full <= 1; end 
             "extra": """reg tck = 0; reg [2:0] ones = 0;
 always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_in[1] ? 0 : ones == 7 ? 7 : ones + 1; end""",
             "c_ui_in": "{ui_in[4:2], ui_in[1] && ones != 4, ui_in[0]}"}),
+        "none, behind the link": (0, None, {"link": True}),
         "takes bytes that no scan asked for": (0, r"used up without Capture-DR", {"in_ready": "1'b1"}),
+        "takes bytes that no scan asked for, behind the link": (0, r"the scan read 0x0, need 0x96", {"in_ready": "1'b1", "link": True}),
         "puts each byte out twice": (0, r"\[60, 60", {"extra": "reg again = 0; always @(posedge clk) again <= o_out_valid && !again;",
                                              "out_valid": "o_out_valid || again"}),
         "highest bit of the data first": (0, r"\[60, 1\]", {"out_data": "{" + ", ".join(f"o_out_data[{n}]" for n in range(8)) + "}"}),
@@ -129,9 +204,79 @@ always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_i
                                           "uio_out": "{7'd0, late[1]}"}),
         "holds SWDIO into the turnaround": (0, r"SWDIO is driven by the target at clock", {"extra": "reg [2:0] on = 0; always @(posedge clk) on <= {on[1:0], o_uio_oe[0]};",
                                                     "uio_oe": "{7'd0, o_uio_oe[0] || on != 0}"}),
+        "none, behind the link": (0, None, {"link": True}),
         "takes a byte for each request": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1"}),
-        "puts each byte out twice": (0, r"\[79, 79", {"extra": "reg again = 0; always @(posedge clk) again <= o_out_valid && !again;",
-                                             "out_valid": "o_out_valid || again"}),
+        "takes a byte for each request, behind the link": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1", "link": True}),
+        "puts each byte out twice": (0, r"\[79, 79", TWICE),
+    },
+    "usb_receiver": {
+        "none": (0, None, {}),
+        # The pins one clock later change nothing: every bit is still there once.
+        "none, pins one clock late": (0, None, {"extra": "reg [4:0] pins = 1; always @(posedge clk) pins <= ui_in;", "c_ui_in": "pins"}),
+        "does not check CRC5": (0, r"one wrong bit: packet \d+, SETUP with bit 8 wrong, ok is 1, need 0", usb_ok("pid && head[1:0] == 1")),
+        "does not check CRC16": (0, r"one wrong bit: packet \d+, DATA0 with bit 8 wrong, ok is 1, need 0", usb_ok("pid && head[1:0] == 3")),
+        "does not compare the halves of the PID": (0, r"one wrong bit: packet \d+, SETUP with bit 1 wrong, ok is 1, need 0",
+                                                   usb_ok("!pid && head[1:0] != 0")),
+        "takes a special PID": (0, r"every PID: packet \d+, PID byte 0x[0-9a-f]+, ok is 1, need 0", usb_ok("pid && head[1:0] == 0")),
+        # Turns the level round at a seventh 1 in a packet, so that the core sees the 0 that should be there.
+        "does not notice a seventh 1": (0, r"seven 1s in a row: packet 0, .* ok is 1, need 0", {"extra": """
+reg old = 1, turned = 0, busy = 0;
+reg [2:0] ones = 0;
+wire seventh = busy && ones == 6 && ui_in[0] == old;
+wire turn = turned ^ seventh;
+always @(posedge clk) begin
+    old <= ui_in[0];
+    busy <= ui_in[1:0] != 0 && (busy || ui_in[1]);
+    ones <= seventh || ui_in[0] != old ? 0 : ones == 7 ? 7 : ones + 1;
+    turned <= ui_in[1:0] != 0 && turn;
+end""", "c_ui_in": "ui_in[1:0] != 0 && turn ? ~ui_in : ui_in"}),
+        # With 6 bits left over, one more makes a byte of the first kind, and the count is 7.
+        "counts one more bit in the check sum": (0, r"one more bit before SE0: packet 0, .* ok is 0, need 1",
+                                                 usb_ok("count[2:0] == 7 || count[2:0] != 6 && o_out_data[count[2:0]]", 0)),
+        "takes two more bits": (0, r"one more bit before SE0: packet \d+, SETUP with two more bits, ok is 1, need 0",
+                                usb_ok("count[2:0] < 5 && o_out_data[count[2:0]] && o_out_data[count[2:0] + 1]")),
+        "forgets the bits that are left over": (0, r"every kind of packet: packet 1, IN .* bits [01]+, need",
+                                                {"out_data": "o_out_data[7] ? o_out_data & 8'hC0 : o_out_data"}),
+        "highest bit first": (0, r"every kind of packet: packet 0, .* bits [01]+, need",
+                              {"out_data": "o_out_data[7] ? o_out_data : {1'b0, " + ", ".join(f"o_out_data[{n}]" for n in range(7)) + "}"}),
+        "fills an unused place": (0, r"every kind of packet: packet 0, .* unused places are \[0, 0, 1\]",
+                                  {"out_data": "o_out_data[7] ? o_out_data | 8'h20 : o_out_data"}),
+        "puts each byte out twice": (0, r"every kind of packet: packet 0, .* bits [01]+, need", TWICE),
+        "needs two clocks of SE0": (0, r"short and long SE0: packet 0, ", {
+            "extra": "reg [4:0] now = 1, old = 1; always @(posedge clk) begin now <= ui_in; old <= now; end",
+            "c_ui_in": "now[1:0] == 0 && old[1:0] != 0 && ui_in[1:0] != 0 ? old : now"}),
+        "is blind after a packet for nine bits": (0, r"every kind of packet: packet 1, IN ",
+                                                  {"extra": USB_PINS, "c_ui_in": "since < 9 && !se0 ? 5'd1 : ui_in"}),
+        "is blind after a reset of 10 ms": (0, r"keep-alive, reset and resume: packet 2, IN ", {"extra": USB_PINS + """
+reg [6:0] blind = 0;
+always @(posedge clk) blind <= se0s > 14000 ? 127 : blind == 0 ? 0 : blind - 1;""", "c_ui_in": "blind != 0 && !se0 ? 5'd1 : ui_in"}),
+        "is blind if it starts at K": (0, r"switched on 0 bits behind the start of a packet", {"extra": """
+reg [6:0] blind = 0;
+reg started = 0;
+always @(posedge clk) begin
+    started <= !rst;
+    blind <= rst ? 0 : !started && ui_in[1] ? 120 : blind == 0 ? 0 : blind - 1;
+end""", "c_ui_in": "blind != 0 ? 5'd1 : ui_in"}),
+        "takes a keep-alive for a packet": (0, r"enumeration: packet \d+, .* an end came at \d+ ns, too early",
+                                            usb_false_end("lone && !se0 && since == 0 && se0s < 4")),
+        "takes a reset for a packet": (0, r"enumeration: packet 0, .* an end came at \d+ ns, too early", usb_false_end("lone && se0s == 100")),
+        "takes a resume for a packet": (0, r"keep-alive, reset and resume: packet 7, .* an end came at \d+ ns, too early", {"extra": """
+reg [7:0] k = 0;
+always @(posedge clk) k <= !ui_in[1] ? 0 : k == 255 ? 255 : k + 1;""",
+                                        "out_valid": "o_out_valid || k == 200", "out_data": "k == 200 ? 8'h80 : o_out_data"}),
+        "keeps a byte until the host takes it": (0, r"with out_ready at 0 the bytes from number 1 on.* it gave \[\(46, 45\), \(47, 45\)", {"extra": """
+reg waits = 0;
+reg [7:0] kept = 0;
+always @(posedge clk) begin
+    waits <= !rst && !out_ready && (o_out_valid || waits);
+    if (o_out_valid) kept <= o_out_data;
+end""", "out_valid": "o_out_valid || waits", "out_data": "o_out_valid ? o_out_data : kept"}),
+        "offers a byte only to a host that is ready": (0, r"every kind of packet: with out_ready at 0 .* gave \[\]",
+                                                        {"out_valid": "o_out_valid && out_ready"}),
+        "does not show that a packet runs": (0, r"every kind of packet: uo_out\[0\] is 0 at", {"uo_out": "0"}),
+        "shows a packet for four clocks too long": (0, r"every kind of packet: uo_out\[0\] is 1 at", {
+            "extra": "reg [3:0] on = 0; always @(posedge clk) on <= rst ? 0 : {on[2:0], o_uo_out[0]};",
+            "uo_out": "{5'd0, o_uo_out[0] || on != 0}"}),
     },
 }
 
@@ -147,6 +292,15 @@ def wrapper(name, change, parameters):
     lines += [f"assign c_{p} = {change.get('c_' + p, p)};" for p in INTO] + [f"assign {p} = {change.get(p, 'o_' + p)};" for p in OUT]
     links = ", ".join([".clk(clk)", ".rst(rst)", *(f".{p}(c_{p})" for p in INTO), *(f".{p}(o_{p})" for p in OUT)])
     lines += [f"{name}_inside{' #(' + inner + ')' if inner else ''} core ({links});", "endmodule", ""]
+    if change.get("link"):
+        given = "".join(f", .{n}({n})" for n in names)[2:]
+        lines[0] = lines[0].replace(f"module {name}", f"module {name}_linked", 1)
+        lines += [LINK, f"module {name}" + (" #(parameter " + ", ".join(f"{n} = 0" for n in names) + ")" if names else "") + f" (\n    {PORTS}\n);",
+                  "wire [7:0] to_data, from_data;", "wire to_valid, to_ready, from_valid, from_ready;",
+                  "link4 to_core (clk, rst, in_data, in_valid, in_ready, to_data, to_valid, to_ready);",
+                  "link4 from_core (clk, rst, from_data, from_valid, from_ready, out_data, out_valid, out_ready);",
+                  f"{name}_linked{' #(' + given + ')' if given else ''} linked (clk, rst, uio_in, uio_out, uio_oe, ui_in, uo_out,",
+                  "    to_data, to_valid, to_ready, from_data, from_valid, from_ready);", "endmodule", ""]
     return "\n".join(lines)
 
 
@@ -163,7 +317,8 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "core.v").write_text(text)
         (folder / "wrapper.v").write_text(wrapper(name, change, parameters))
-        passed, why = run.judge(core, {"VARIANT": str(variant)}, parameters, folder / "build", [folder / "wrapper.v", folder / "core.v"])
+        extra = {"VARIANT": str(variant), "LINK": "4" if change.get("link") else "0"}
+        passed, why = run.judge(core, extra, parameters, folder / "build", [folder / "wrapper.v", folder / "core.v"])
         good = passed if reason is None else not passed and "Error" in why.split(":")[0] and re.search(reason, why) is not None
         bad += not good
         print(f"{'ok   ' if good else 'WRONG'} {name}, {fault}: {'passes' if passed else 'rejected'}{'' if passed else ', ' + ' '.join(why.split())[:300]}",

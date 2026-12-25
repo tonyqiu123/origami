@@ -46,8 +46,8 @@ RULES = {
     "usb.length": "Tokens have 3 bytes, handshakes 1, data packets 3 to 11 whole bytes. 8.4.1, 8.4.4, 8.4.5",
     "usb.crc5": "The CRC of a token is right. 8.3.5.1",
     "usb.crc16": "The CRC of a data packet is right. 8.3.5.2",
-    "usb.gap": "At least two bit times between the end of a packet and the next one. 7.1.18.1",
-    "usb.late": "An answer starts at most 7.5 bit times after the packet it answers. 7.1.18.1",
+    "usb.gap": "At least two bit times of its sender between the end of a packet and the next one. 7.1.18.1",
+    "usb.late": "An answer starts at most 7.5 bit times of its sender after the packet it answers. 7.1.18.1",
     "usb.wait": "The host waits at least 18 bit times for an answer before it starts a new transaction. 7.1.19.1",
     "usb.order": "Packets follow the order of a transaction: token, data, handshake. 8.5",
     "usb.ignore": "Nobody answers a packet that was corrupted. 8.7.1",
@@ -358,7 +358,8 @@ class _Transactions:
         self.previous = packet
         gap = None if before is None else (packet.time - before.end) / BIT
         slack = self.slack / BIT
-        if gap is not None and gap < GAP - slack:
+        rate = RATE[packet.sender]          # the bit times are those of the packet that follows, 7.1.18.1
+        if gap is not None and gap * (1 + rate) < GAP - slack:
             out.flag(packet.time, "usb.gap", f"{packet.name} starts {gap:.2f} bit times after the packet before")
         is_data, is_handshake = packet.name in DATA.values(), packet.name in HANDSHAKES.values()
         expected = self.expects()
@@ -384,7 +385,7 @@ class _Transactions:
         if expected is None:
             out.flag(packet.time, "usb.order", f"{packet.name} without a token before it")
             return
-        if gap is not None and gap > self.answer_bits + slack:
+        if gap is not None and gap * (1 - rate) > self.answer_bits + slack:
             out.flag(packet.time, "usb.late", f"{packet.name} starts {gap:.1f} bit times after the packet before")
         if not self.token.good and packet.sender == "device":
             out.flag(packet.time, "usb.ignore", f"{packet.name} answers a corrupted token")

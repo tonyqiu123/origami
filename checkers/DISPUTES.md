@@ -136,3 +136,14 @@ Standard says: IHI 0031G, table B4-3: in version 1 the register is reserved, the
 is set. Only version 2 has TARGETSEL there, which nobody answers.
 
 Result: the checker was wrong and is corrected. It has an argument for the protocol version. Version 2 is judged as before.
+
+## 11. Whose bit times the gap between packets has (2026-12-24, settled)
+Design says: the device model, with a clock 1 % fast, answers after two of its own bit times.
+
+Checker says: `usb.gap`, 1.98 bit times.
+
+Standard says: USB 2.0, 7.1.18.1: the delay of a device is measured "with a bit time defined in terms of the response", and the bit times are
+referenced to the data rate of the packet. A device may be 1.5 % off, 7.1.11.
+
+Result: the checker was wrong and is corrected. Both limits, 2 and 7.5 bit times, allow for the clock of the sender: 1.5 % for a device, 0.05 %
+for a host.

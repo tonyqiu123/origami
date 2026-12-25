@@ -80,24 +80,24 @@ def wrapper(r, name, ports, inputs, outputs, clock_ps, params=None, fixed=None, 
     return '\n'.join(v)
 
 
-def shell_wrapper(j, clock_hz, virtual_hz, lock_on=None):
+def shell_wrapper(j, clock_hz, virtual_hz):
     """A module with the name and ports of a shell, with one sheet of the chip inside, or two for a program that is spread over two.
     j: a program made by `origami build`.
 
-    The sheet runs at clock_hz with its own free-running virtual clock, as on the chip. The byte ports go through the sheet's
+    The sheet runs at clock_hz with its own virtual clock, as on the chip and as host.start() sets it: free running, or from `ticks` or `lock_on` in j. The byte ports go through the sheet's
     links, used the way the host uses them. The bench's `clk` only times those transfers.
-    lock_on: a pin, 'ui_in[k]' or 'uio[k]'. The virtual clock then follows its edges, as host.recovered() sets it.
 
     One difference from the chip: here the pins have the program's starting levels from time 0. On the chip the uo pins are 0 from
     chip reset until the program's first commit (SPEC.md section 5), so a bench on this wrapper says nothing about that time.
     """
-    from .host import divider, lock_settings
+    from .host import divider, lock_settings, watch
     period, frac = divider(clock_hz, virtual_hz)
     half = round(5e11 / clock_hz)
     mode = "slot0.mode = 6'b000011;"
-    if lock_on:
-        watch, at = lock_settings(clock_hz, virtual_hz, lock_on)
-        mode = f"slot0.lock_at = 8'd{at}; slot0.lock_win = 8'hff; slot0.watch = 13'h{watch:x}; slot0.mode = 6'b111011;"
+    if j.get('ticks'): mode = f"slot0.watch = 13'h{watch(j['ticks']):x}; slot0.mode = 6'b110101; slot0.step = 1;"
+    elif j.get('lock_on'):
+        pins, edges, at = lock_settings(clock_hz, virtual_hz, j['lock_on'])
+        mode = f"slot0.lock_at = 8'd{at}; slot0.lock_win = 8'hff; slot0.watch = 13'h{pins:x}; slot0.mode = 6'd{edges | 11};"
     sheets = j.get('sheets', [j]); ns = len(sheets); link_in, link_out = j.get('links', [0, 0])
     out_of = lambda img: (img[30] & 63) << 16 | img[29] << 8 | img[28]
     own = [x['own']['uio'] | x['own']['uo'] << 8 for x in sheets]
@@ -160,6 +160,7 @@ module {j['name']} (
     end
     always @(negedge rst) begin
         @(negedge fclk) rst_n = 1;
+        repeat (4) @(negedge fclk);     // the pins have passed the synchroniser, as they have long before a host starts a sheet
         #1;
 {nl.join(start)}
         slot0.period = 16'd{period}; slot0.frac = 8'd{frac}; {mode}

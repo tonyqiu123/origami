@@ -3,8 +3,9 @@
 The left side is the source Verilog, read by Yosys with no other change than cutting its flip-flops.
 The right side is the chip's own datapath, src/exec.v, once per program word, with the word as a constant.
 For every reachable state, every input and every content of the unused bits, the two must agree on the next
-state, the pins at the commit, and the bytes moved on the links. Every pass commits once, in the same word. "Reachable" means the facts listed in the
-report, and those are proved here as well: they hold after reset, and one clock keeps them.
+state, the pins at the commit, and the bytes moved on the links. Every pass commits once, in the same word. Its number is in the program's file, or
+the file says "after": then the pins must be those that the source has after this clock and not before it, and each page has its own word.
+"Reachable" means the facts listed in the report, and those are proved here as well: they hold after reset, and one clock keeps them.
 
 Yosys builds the miter and its SAT solver answers. None of the compiler's own logic code is used.
 """
@@ -19,6 +20,7 @@ import time
 from . import isa
 from .aig import tool
 from .front import YOSYS, yosys_json
+from .isa import AFTER
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
 
@@ -79,6 +81,7 @@ def chain(sheets, d, commit):
     """The program as hardware: one copy of the chip's datapath per word. sheets: the words of one sheet, or of two that run in step.
     commit: the word that must copy the pins, and no other."""
     v, n, ns = [], len(sheets[0]), len(sheets)
+    if commit == AFTER: commit = next((k for k, w in enumerate(sheets[0]) if w.commit), None)
     for s, words in enumerate(sheets):
         for k, w in enumerate(words):
             v.append(f"""module word_{s}_{k}(input [183:0] st, input [6:0] fl, input c, input [31:0] si, so,
@@ -134,7 +137,7 @@ class Held:
         for f in files:
             if hashlib.sha256(open(f, 'rb').read()).hexdigest() != j['source'].get(os.path.basename(f)): raise RuntimeError(f'{f} is not the source of this program')
         d = Design(files, j['name'], j['parameters'], bool(j.get('clock_pin')))
-        self.p = Problem(d, j['fixed_inputs'], **ports(j.get('pins'), j.get('clock_pin')))
+        self.p = Problem(d, j['fixed_inputs'], after=j['commit'] == AFTER, **ports(j.get('pins'), j.get('clock_pin')))
         if set(j['registers']) != set(d.regs): raise RuntimeError('the registers in the file are not those of the source')
         home = {b: a for n, bits in d.regs.items() for b, a in zip(bits, j['registers'][n], strict=True) if isinstance(a, list)}
         self.L = Space(addr={b: a[0] for b, a in home.items()}, inv={b: a[1] for b, a in home.items()})
@@ -195,6 +198,8 @@ def prove(r, files, top, params=None, keep=None):
     if 'clk' in ports: conn.append(".clk(1'b0)"); con_rst.append(".clk(1'b0)")
     outs = '\n'.join(f'  wire [{w - 1}:0] o_{n};' for n, (dr, w) in ports.items() if dr == 'output')
     source = f'source_cut source(.S__(S), .D__(D), {", ".join(conn)});'
+    commit = r.commit if pair else r.s.commit if isinstance(r, Held) else AFTER if p.after else r.s.commit
+    if (commit == AFTER) != p.after: raise RuntimeError('the file does not say when the pins are shown')
     nl = ',\n    '
 
     # ---- facts: true after reset, and kept by every clock
@@ -243,7 +248,7 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
     for v, at, sheets in passes:
         name = 'program' if v is None else f'page{v}'
         ns_, n = len(sheets), len(sheets[0])
-        chain(sheets, d, r.commit if pair else r.s.commit)
+        chain(sheets, d, commit)
         m0 = [f'free[{a}]' for a in range(256 * ns_)]
         for a in held: m0[a] = f"1'b{img_bit(a)}"
         for s in range(ns_):
@@ -266,13 +271,15 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
                 if a == isa.POP: pop[owner(a)] = x
                 elif a == isa.PUSH: push[owner(a)] = x; to = owner(a)
                 elif a >= 248: data[a - 248] = x
-                else: bad.append(f'pins[{22 * owner(a) + a - 224}] != {x}')
+                else: bad.append(f'pins[{22 * owner(a) + a - 224}] != {"next_" * p.after}{x}')
         # a sheet without the design's link has a link too. Whatever it says must not matter
         valid = [f'other[{s}]' for s in range(ns_)]; ready = [f'other[{2 + s}]' for s in range(ns_)]
         valid[r.links[0] if pair else 0] = chip.get(isa.IN_VALID, "1'b0"); ready[r.links[1] if pair else 0] = chip.get(isa.OUT_READY, "1'b1")
         bad += [f'pop[{s}] != ({x} & in_valid[{s}])' for s, x in enumerate(pop)] + [f'push[{s}] != ({x} & out_ready[{s}])' for s, x in enumerate(push)]
         bad += ['|twice', '!(&shape_ok)'] + [f'(push[{to}] & (push_data[{8 * to + i}] != {x}))' for i, x in data.items()]
         bus = lambda b, w: '{' + ', '.join(chip.get(b + i, f'other[{(b + i) & 31}]') for i in reversed(range(w))) + '}'
+        # the source once more, in the state that this clock leads to, for pins that are shown after it
+        again = '' if not p.after else outs.replace(' o_', ' next_o_') + '\n  source_cut later(.S__(D), .D__(), ' + ', '.join(c.replace('(o_', '(next_o_') for c in conn) + ');'
         open(d + '/proof.v', 'w').write(f"""module proof({head},
     input [{256 * ns_ - 1}:0] free, input [31:0] other, input [{16 * n * ns_ - 1}:0] junk, output bad);
 {outs}
@@ -280,6 +287,7 @@ sat -verify -show S,bad -prove bad 0 -set-def-inputs proof_start
   wire [{256 * ns_ - 1}:0] m0 = {{{', '.join(reversed(m0))}}};
   wire [{ns_ - 1}:0] in_valid = {{{', '.join(reversed(valid))}}}, out_ready = {{{', '.join(reversed(ready))}}};
   {source}
+{again}
   program_chain chip(.m0(m0), .uio_in({bus(192, 8)}), .ui_in({bus(200, 5)}), .in_valid(in_valid), .out_ready(out_ready),
     .in_data({bus(208, 8)}), .junk(junk), .m1(m1), .pins(pins), .pop(pop), .push(push), .push_data(push_data), .twice(twice), .shape_ok(shape_ok));
   wire [{len(bad) - 1}:0] why = {{{', '.join(f'({b})' for b in reversed(bad))}}};

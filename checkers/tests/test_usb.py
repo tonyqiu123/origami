@@ -171,6 +171,16 @@ def test_limits_that_are_still_good():
         assert report.ok, report.violations
 
 
+def test_the_gap_counts_in_bits_of_the_sender():
+    """7.1.18.1. A device may be 1.5 % off, a host 0.05 %."""
+    nak, setup = lsb([NAK]), data(DATA0, *request(0, 9, 1))
+    for gap, bit, rules in ((2 / 1.0145, BIT / 1.0145, set()), (7.5 * 1.0145, BIT * 1.0145, set()), (1.95, BIT / 1.0145, {"usb.gap"}),
+                            (7.63, BIT * 1.0145, {"usb.late"})):
+        assert check(Bus().packet(token(IN), gap).packet(nak, 9, bit=bit).trace).rules == rules, gap
+    for gap, rules in ((2.0, set()), (1.98, {"usb.gap"})):
+        assert check(Bus().packet(token(SETUP), gap).packet(setup, 3).packet(lsb([ACK]), 9).trace).rules == rules, gap
+
+
 def test_edges_that_are_not_quite_together():
     # D+ falls 150 ns before D- rises and the other way round: less than TLST, so this is one edge.
     moved = sorted(((c.time + (150 if c.value and c.time else 0), c.signal, c.value)

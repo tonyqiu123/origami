@@ -28,7 +28,7 @@ def as_dict(r, d, files, params, fixed, proof, clock_pin=None):
                    'owner': {str(a): s for a, s in sorted(r.owner.items())}, 'links': r.links, 'commit': r.commit, 'longest_pass': r.n}
     else:
         homes, inv, held = r.L.addr, r.L.inv, sorted(set(r.fixed) | set(unit_padding(r)))
-        program = {'words': hexed(r.words), 'image': r.image, 'commit': r.s.commit, 'longest_pass': r.n,
+        program = {'words': hexed(r.words), 'image': r.image, 'commit': isa.AFTER if r.p.after else r.s.commit, 'longest_pass': r.n,
                    'pages': None if len(r.parts) == 1 else {'register': r.reg, 'address_of_value': {v: at for v, (at, _, _) in r.parts.items()}},
                    'own': own_masks(r.p)}
     return {
@@ -44,6 +44,7 @@ def total(r): return sum(map(len, r.sheets)) if hasattr(r, 'sheets') else len(r.
 
 def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, clock_pin=None, sheets=1, **kw):
     """abc: map tables with ABC (True) or with aig.py alone (False). None tries both and keeps the shorter program: neither is always better.
+    after=True: a pass ends with the pins as they are after its clock edge (compile.Problem). For a design whose virtual clock ticks on bus edges.
     sheets: 2 spreads the design over two sheets that run in step. clock_pin: 'ui_in[k]' if the port clk of the design is a pin, for example TCK. The virtual clock then only looks at it."""
     t = time.time()
     best = None

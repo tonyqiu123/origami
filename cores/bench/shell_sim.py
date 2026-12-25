@@ -15,6 +15,7 @@ from cocotb.triggers import Timer
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2])]
 
 import fetch                                                        # noqa: E402
+import usb_traffic                                                  # noqa: E402
 from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2812       # noqa: E402
 from checkers.models import (CanNode, ClockStretcher, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter,      # noqa: E402
                              JtagHost, JtagTap, OneWireThermometer, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice,
@@ -27,6 +28,8 @@ PARAMETERS = CORE["variants"][VARIANT] if "variants" in CORE else {}        # ru
 if "variant_hz" in CORE:
     CORE["virtual_clock_hz"] = CORE["variant_hz"][VARIANT]
 STEPS = 8       # the models are called this many times in each virtual clock
+# How many bytes the link between this bench and the design holds, each way. 0 in an ordinary simulator, 4 on the chip, SPEC.md section 5.
+LINK = int(os.environ.get("LINK", "0"))
 
 
 class Bench:
@@ -160,6 +163,11 @@ class Bench:
                 self._settle()
                 await self._wait(slice_ps - (n == 0))
         self.trace.end = self.time / 1000
+
+    def unused(self, expected):
+        """Whether the design has used up none of the bytes `expected`. The link takes LINK bytes ahead of the design, so behind it only the
+        rest can be seen here. Each test that asks this also needs the next answer on the wire, where a byte that was used up is missing."""
+        return self.to_send == expected[LINK:]
 
     async def reset(self, clocks=20):
         dut = self.dut
@@ -513,12 +521,13 @@ async def test_spi_four_modes(dut):
     await bench.clock(2)
     got = await run(BYTES[:3], BYTES[3:4], BYTES[4:9])
     assert got == [back[:3], back[3:4], back[4:9]], f"went back: {got}"
-    assert bench.to_send == back[9:], "a byte whose first bit was not clocked is used up"
+    assert bench.unused(back[9:]), "a byte whose first bit was not clocked is used up"
     queue([])                               # a select without a clock edge
     queue([0x12, 0x34], select=False)       # a clock for another target
     await finish()
-    assert bench.to_send == back[9:], "a byte is used up without a clock edge in a select"
-    assert await run([0x99]) == [back[9:]]
+    assert bench.unused(back[9:]), "a byte is used up without a clock edge in a select"
+    got = await run([0x99])
+    assert got == [back[9:]], f"a byte was used up without need: the next answer is {got}, need {[back[9:]]}"
 
     # A select that ends inside a byte: the bits are dropped, and the next select starts with a whole byte.
     for bits in range(1, 8):
@@ -552,17 +561,19 @@ async def test_spi_four_modes(dut):
     host.half = 500.0
 
     assert bench.got == sent, f"came out: {bench.got[:4]}, need {sent[:4]}"
-    # A host that does not take its bytes: each is offered for one clock and is lost.
+    # A host that does not take its bytes: each is offered for one clock and is lost. Behind a link the first LINK bytes wait for the host.
     bench.accept, valid = False, 0
-    queue([0x01, 0x02, 0x03], taken=False)
-    for _ in range(round(30e3 / clock_ns)):         # 24 bits of 1 us, and some more
+    words = [n + 1 for n in range(LINK + 3)]
+    queue(words, taken=False)
+    sent.extend(words[:LINK])
+    for _ in range(round((8 * len(words) + 6) * 1e3 / clock_ns)):       # bits of 1 us, and some more
         await bench.clock()
         valid += str(dut.out_valid.value) == "1"
     assert len(host.results) == len(selects)
     bench.accept = True
     await run([0x04])
-    assert valid == 3, f"out_valid was 1 for {valid} clocks, for 3 bytes"
-    assert bench.got == sent, "a byte that was not taken came later"
+    assert LINK or valid == 3, f"out_valid was 1 for {valid} clocks, for 3 bytes"
+    assert bench.got == sent, f"after a host that takes nothing: {bench.got[-9:]}, need {sent[-9:]}"
 
     report = spi.check(bench.trace, mode, shared_bus=True)
     cut = [v for v in report.violations if v.rule == "spi.word"]
@@ -728,16 +739,17 @@ async def test_jtag_target(dut):
     host.dr(0, 16)
     host.ir(data, 4)
     await run()
-    assert len(bench.to_send) == 4, "a byte is used up without Capture-DR of the instruction DATA"
+    assert bench.unused([0x96, 0x00, 0xFF, 0x01]), "a byte is used up without Capture-DR of the instruction DATA"
     for pause, write, read in ((0, 0x3C, 0x96), (3, 0x80, 0x00), (0, 0x01, 0xFF), (1, 0xFF, 0x01), (0, 0x00, 0x00)):
         host.pause = pause
         host.dr(write, 8)
-        assert await run() == [read] and bench.got[-1:] == [write], (host.results[-1], bench.got)
+        assert await run() == [read] and bench.got[-1:] == [write], \
+            f"the scan read {host.results[-1]:#x}, need {read:#x}. {write:#x} went in, and {bench.got} came out"
     host.pause = 0
     host.dr(0xA53, 12)                      # longer than the register: the last eight bits stay
     await bench.clock(30)                   # 25 us, which is inside the scan
     bench.to_send = [0x69]
-    assert await run() == [0x300] and bench.got[-1] == 0xA5 and bench.to_send == [0x69], (host.results[-1], bench.got)
+    assert await run() == [0x300] and bench.got[-1] == 0xA5 and bench.unused([0x69]), (host.results[-1], bench.got)
     host.dr(0x11, 8)
     assert await run() == [0x69]
     assert bench.got == [0x3C, 0x80, 0x01, 0xFF, 0x00, 0xA5, 0x11], bench.got
@@ -920,7 +932,7 @@ async def test_swd_target(dut):
     bench.to_send = [0xA5, 0x00, 0xFF]
     await run(((swd.OK, unknown), read, ap, 0x0), ((swd.OK, readok), read, dp, ctrl),
               ((swd.OK, 0x8000_00A5), read, dp, last), ((swd.OK, 0x8000_00A5), read, dp, last))
-    assert bench.to_send == [0x00, 0xFF], bench.to_send
+    assert bench.unused([0x00, 0xFF]), bench.to_send
     await run(((swd.OK, 0x8000_00A5), read, ap, 0x4), ((swd.OK, 0x8000_0000), read, ap, 0x8), ((swd.OK, 0x8000_00FF), read, ap, 0xC),
               ((swd.OK, 0), read, dp, last), (ok, write, dp, last, 5))
     assert not bench.got
@@ -931,7 +943,7 @@ async def test_swd_target(dut):
     bench.to_send = [0x77]
     for value in (0xF0, 0x0100_0000):
         await run((ok, write, dp, select, value), ((swd.OK, unknown), read, ap, 0xC), ((swd.OK, 0), read, dp, last), (ok, write, ap, 0xC, 0x99))
-    assert bench.to_send == [0x77] and len(bench.got) == 4, (bench.to_send, bench.got)
+    assert bench.unused([0x77]) and len(bench.got) == 4, (bench.to_send, bench.got)
     await run((ok, write, dp, select, 0), ((swd.OK, 0), read, ap, 0x0), ((swd.OK, 0x8000_0077), read, dp, last))
 
     # A wrong request has no answer and no effect. Without a line reset the next one has none either.
@@ -946,7 +958,7 @@ async def test_swd_target(dut):
         await run(((swd.OK, 0x8000_0077), read, dp, last))
     await run((nobody, read, dp, select))                                       # RESEND
     await connect()
-    assert bench.to_send == [0x55]
+    assert bench.unused([0x55])
 
     # A write with a wrong data parity does nothing but set WDATAERR. Until that is cleared, FAULT for all but three requests. B4.2.4
     await run((ok, write, ap, 0x0, 0x12, True), ((swd.OK, error | readok), read, dp, ctrl),
@@ -956,7 +968,7 @@ async def test_swd_target(dut):
               (ok, write, dp, ident, 0x17), ((swd.OK, error), read, dp, ctrl),      # every bit of ABORT but WDERRCLR
               (ok, write, dp, ident, 0x08, True), ((swd.OK, error), read, dp, ctrl),
               (ok, write, dp, ident, 0x08), ((swd.OK, 0), read, dp, ctrl))
-    assert bench.to_send == [0x55] and len(bench.got) == 4, (bench.to_send, bench.got)
+    assert bench.unused([0x55]) and len(bench.got) == 4, (bench.to_send, bench.got)
     await run((ok, write, ap, 0x0, 0x44), ((swd.OK, 0x8000_0077), read, ap, 0x0), ((swd.OK, 0x8000_0055), read, dp, last),
               (ok, write, dp, ctrl, 0x5000_0000, True), ((swd.OK, error | readok), read, dp, ctrl), (ok, write, dp, ident, 0x08),
               (ok, write, dp, select, 0xF0, True), (ok, write, dp, ident, 0x08), (ok, write, ap, 0x0, 0x45))
@@ -1019,6 +1031,118 @@ async def test_usb_host(dut):
     report_ok(report)
 
 
+async def listen(dut, trace, start=0.0, ready=lambda: 1):
+    """Play the levels of `trace` on the pins from `start` on, with the recovered clock as clk. The levels change when they change on
+    the bus, whatever the clock does. `ready` gives out_ready for each clock.
+    Returns ([(clock number, byte)] of each clock with out_valid, [uo_out[0] just before each clock], times of the clocks)."""
+    clocks = usb_traffic.recovered_clock(trace, start)
+    place = {name: Bench._place(where)[1] for name, where in CORE["pins"].items()}
+    level = {name: trace.wave(name).at(start) for name in place}
+    events = [(t, 0, 1) for t in clocks] + [(t + usb.BIT / 4, 1, 0) for t in clocks]
+    events += [(c.time, 2, c) for c in trace.changes if c.time > start]
+    events.sort(key=lambda e: e[:2])
+    got, busy, count, now, ends = [], [], -2, 0, round((trace.end - start) * 1000)     # ps
+
+    def pins():
+        dut.ui_in.value = sum(level[name] << bit for name, bit in place.items())
+
+    dut.clk.value = dut.in_valid.value = dut.in_data.value = 0
+    dut.uio_in.value = 0xFF
+    dut.rst.value = 1                       # for two clocks before the first one, as in section 5 of SPEC.md
+    dut.out_ready.value = ready()
+    pins()
+    for value in (0, 1, 0, 1, 0):
+        dut.clk.value = value
+        await Timer(100, "ns")
+    dut.rst.value = 0
+    await Timer(1, "ns")
+    count = 0
+    for when, what, value in [*events, (trace.end, 3, None)]:
+        due = round((when - start) * 1000)
+        if due > now:
+            await Timer(due - now, "ps")
+            now = due
+        if what == 0:
+            valid, active = str(dut.out_valid.value), str(dut.uo_out.value[0])
+            assert valid in "01" and active in "01", f"no known value at clock {count}: out_valid {valid}, uo_out[0] {active}"
+            busy.append(int(active))
+            if valid == "1":
+                got.append((count, int(dut.out_data.value)))
+            dut.clk.value = 1
+            await Timer(1, "ps")
+            now += 1
+            count += 1
+            dut.out_ready.value = ready()
+        elif what == 1:
+            dut.clk.value = 0
+        elif what == 2:
+            level[value.signal] = value.value
+            pins()
+    assert now <= ends + 1
+    return got, busy, clocks
+
+
+def judge_packets(name, bus, got, busy, clocks):
+    """Compare what the shell gave with what was on the bus. A failure names the packet, its time and its levels."""
+    found, rest = usb_traffic.unpack(got)
+    for n, sent in enumerate(bus.sent):
+        def fail(text):
+            return f"{name}: packet {n}, {sent.what}, {text}. Levels: {bus.show(sent)}"
+
+        assert n < len(found), fail("nothing came out")
+        clock, bits, free, ok = found[n]
+        at = clocks[clock]
+        after = bus.sent[n + 1].start if n + 1 < len(bus.sent) else bus.trace.end
+        assert at > sent.se0, fail(f"an end came at {at:.0f} ns, too early")
+        assert at < after + 8 * usb.BIT, fail(f"its end came only at {at:.0f} ns")
+        assert ok == sent.ok, fail(f"ok is {int(ok)}, need {int(sent.ok)}, bits {''.join(map(str, bits))}")
+        if sent.bits is not None:
+            assert bits == sent.bits, fail(f"bits {''.join(map(str, bits))}, need {''.join(map(str, sent.bits))}")
+            assert sent.extra or not any(free), fail(f"unused places are {free}")
+    assert len(found) == len(bus.sent), f"{name}: {len(found) - len(bus.sent)} packets that nobody sent, the first ends at {clocks[found[len(bus.sent)][0]]:.0f} ns"
+    assert not rest, f"{name}: {rest} bytes without an end"
+    # uo_out[0]: 1 from two bits behind SYNC to SE0, 0 from one bit behind SE0 to the next packet. In between it may take its time.
+    spans = iter([(s.pid + 2 * usb.BIT, s.se0, s.end + usb.BIT, s) for s in bus.sent])
+    span, idle = next(spans), 0.0
+    for at, active in zip(clocks, busy):
+        while span and at > span[2]:
+            idle, span = span[2], next(spans, None)
+        if span and span[0] < at <= span[1]:
+            assert active, f"{name}: uo_out[0] is 0 at {at:.0f} ns, in {span[3].what}"
+        if at > idle and (not span or at < span[3].start):
+            assert not active, f"{name}: uo_out[0] is 1 at {at:.0f} ns, between packets"
+
+
+async def test_usb_receiver(dut):
+    """The interface is that of own/usb_receiver.v, the rules are those of USB 2.0. usb_traffic.py makes the signals and names the
+    clauses."""
+    count, clocks_run, shortest, chance = 0, 0, 1000, random.Random(1)
+    for name, make in {**usb_traffic.GOOD, **usb_traffic.BAD}.items():
+        bus = make()
+        bus.hold("J", 20 * usb.BIT)
+        got, busy, clocks = await listen(dut, bus.trace)
+        dut._log.info(f"result: {name}, {len(bus.sent)} packets, {len(got)} bytes, {len(clocks)} clocks")
+        judge_packets(name, bus, got, busy, clocks)
+        if name in usb_traffic.GOOD:            # the core never waits: one clock with out_valid for each byte, whatever out_ready is
+            for text, ready in (("at 0", lambda: 0), ("at random", lambda: chance.randrange(2))):
+                offered, _, _ = await listen(dut, bus.trace, ready=ready)
+                n = next((n for n, (a, b) in enumerate(zip(got, offered)) if a != b), min(len(got), len(offered)))
+                assert offered == got, f"{name}: with out_ready {text} the bytes from number {n} on, as (clock, byte), are not the same: " \
+                    f"it gave {offered[n:n + 4]}, need {got[n:n + 4]}"
+        shortest = min([shortest, *(later - clock for (clock, _), (later, _) in zip(got, got[4:]))])
+        count, clocks_run = count + len(bus.sent), clocks_run + len(clocks)
+
+    bus = usb_traffic.two_packets()
+    bus.hold("J", 20 * usb.BIT)
+    first, second = bus.sent
+    for n in range(int((first.end - first.start) / usb.BIT)):       # switched on in each bit of a packet: the next one is right
+        got, _, _ = await listen(dut, bus.trace, first.start + (n + 0.3) * usb.BIT)
+        found, rest = usb_traffic.unpack(got)
+        assert found and found[-1][1:] == (second.bits, [0, 0, 0], True) and not rest, \
+            f"switched on {n} bits behind the start of a packet: the next one gave {found[-1:]}"
+    dut._log.info(f"measured {count} packets right in {clocks_run} clocks, a byte and the fourth one after it are {shortest} clocks apart or more")
+
+
 TESTS = {
     "uart_alexforencich": lambda dut: test_uart(dut, 115200),
     "simpleuart_picorv32": lambda dut: test_uart(dut, 115200),
@@ -1050,6 +1174,7 @@ TESTS = {
     "spi_target": lambda dut: test_spi_four_modes(dut),
     "jtag_target": lambda dut: test_jtag_target(dut),
     "swd_target": lambda dut: test_swd_target(dut),
+    "usb_receiver": lambda dut: test_usb_receiver(dut),
     "i2c_slave_alexforencich": lambda dut: test_i2c_target(dut, "standard"),
     "i2c_master_alexforencich": lambda dut: test_i2c_controller(dut, "standard", int(os.environ.get("READ", "0"))),
 }

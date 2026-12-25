@@ -15,7 +15,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, HERE]
-from build import CLOCK_HZ, cores, sources                                             # noqa: E402
+from build import CLOCK_HZ, cores, options, sources                                             # noqa: E402
 from origami.__main__ import build, total                                              # noqa: E402
 from origami.front import Design                                                # noqa: E402
 
@@ -34,7 +34,7 @@ def main():
     lo, hi = map(int, option('--seeds', '1-4').split('-'))
     end = time.time() + 60 * float(option('--minutes', '30'))
     core = cores()[name]
-    known = {'params': core['parameters'], **json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {})}
+    known = {'params': core['parameters'], **options(core, json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {}))}
     need = known.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
     if option('--sheets', ''): known['sheets'] = int(option('--sheets', ''))
     allowed = CLOCK_HZ // need if isinstance(need, int) else None

@@ -39,7 +39,7 @@ def flipped(w, mask): return isa.Word.decode(w.encode() ^ mask)
 class Trials:
     def __init__(self, name):
         core = programs.cores()[name]
-        settings = dict(json.load(open(os.path.join(ROOT, 'programs', 'settings.json')))[name]); settings.pop('virtual_clock_hz', None)
+        settings = programs.options(core, json.load(open(os.path.join(ROOT, 'programs', 'settings.json')))[name]); settings.pop('virtual_clock_hz', None)
         self.top, self.files = programs.sources(core)
         self.keep = os.path.join(ROOT, 'build', 'planted', name)
         self.params = core['parameters']
@@ -81,12 +81,17 @@ class Trials:
 def main(name, count):
     t = Trials(name)
     page = max(t.r.parts, key=lambda v: t.r.parts[v][0])     # the last one in memory: words added here do not move another page
-    single, commit = len(t.good) == 1, (t.r.commit if t.pair else t.r.s.commit) or 0
+    single, after = len(t.good) == 1, t.r.p.after
+    commit = next((k for k, w in enumerate(t.good[page][0]) if w.commit), 0)
     other = 9 if commit != 9 else 10
     bit = lambda k, b: lambda ws: ws.__setitem__(k, flipped(ws[k], 1 << b))
     t.trial('unchanged', page, lambda ws: None, True)
     t.trial(f'a second commit in word {other}', page, bit(other, 63), False)
-    t.trial(f'the commit in word {other} and not in word {commit}', page, lambda ws: (bit(other, 63)(ws), bit(commit, 63)(ws)), False)
+    if after:                                       # pins that are ready may be shown later, but not before they are ready
+        end = len(t.good[page][0]) - 1
+        if commit: t.trial(f'the commit in word {commit - 1} and not in word {commit}', page, lambda ws: (bit(commit - 1, 63)(ws), bit(commit, 63)(ws)), False)
+        if commit < end: t.trial(f'the commit in the last word and not in word {commit}', page, lambda ws: (bit(end, 63)(ws), bit(commit, 63)(ws)), True)
+    else: t.trial(f'the commit in word {other} and not in word {commit}', page, lambda ws: (bit(other, 63)(ws), bit(commit, 63)(ws)), False)
     t.trial('a wrong next page', page, lambda ws: ws.__setitem__(slice(-1, -1), [ldi(1, 3), isa.Word()]), False)
 
     def late(ws):                                   # the next page is wrong while it is fetched and right after the last word

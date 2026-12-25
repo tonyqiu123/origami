@@ -9,15 +9,15 @@
 // it is taken, and the next command waits for that. After a write that was not acknowledged the controller makes a STOP by itself, asked or
 // not, so the message is over and the next command needs a START.
 //
-// A bit is LOW + HIGH clocks. FAST 1: 4 + 3, give it 2.8 MHz for a 400 kHz bus. FAST 0: 5 + 5, give it 1 MHz for a 100 kHz bus.
-// A target may hold SCL low for as long as it likes. SCL is seen only once a clock, so it may have risen up to one clock before it is seen
-// high: HIGH clocks are counted, and HIGH - 1 of them are certain. With FAST 1 that is 714 ns of the 600 that the standard asks for, with
-// FAST 0 it is 4 us of 4. Before a repeated START there is one clock more, 5 us of 4.7 with FAST 0.
+// clk restarts at every rising edge of SCL: after such an edge the next edge of clk comes one whole clock later. On the chip the sheet's clock does
+// that by itself (LOCK mode). So a target may hold SCL low for as long as it likes, and SCL is still high for a full clock before it is looked at.
+// In each bit SCL is low for two clocks and high for HIGH clocks. SDA moves in the middle of the low time.
+// FAST 1: HIGH is 1, give it 1.2 MHz for a 400 kHz bus. FAST 0: HIGH is 2, give it 400 kHz for a 100 kHz bus.
 // One controller on the bus: there is no arbitration.
 // Pins: scl = uio[0], sda = uio[1], both only ever pulled low.
 `default_nettype none
 
-module i2c_controller #(parameter FAST = 1, parameter LOW = FAST ? 4 : 5, parameter HIGH = FAST ? 3 : 5) (
+module i2c_controller #(parameter FAST = 1, parameter [1:0] HIGH = FAST ? 2'd1 : 2'd2) (
     input  wire       clk,
     input  wire       rst,
     input  wire [7:0] uio_in,
@@ -36,7 +36,7 @@ module i2c_controller #(parameter FAST = 1, parameter LOW = FAST ? 4 : 5, parame
 
     reg  [2:0] state;
     reg  [1:0] phase;
-    reg  [2:0] rest;            // clocks still to come in this phase
+    reg  [1:0] rest;            // clocks still to come in this phase
     reg  [3:0] left;            // bits still to come after this one, the acknowledge is 0
     reg  [7:0] shift;
     reg        start, read, stop, nack, answer;
@@ -44,8 +44,7 @@ module i2c_controller #(parameter FAST = 1, parameter LOW = FAST ? 4 : 5, parame
 
     wire scl  = uio_in[0];
     wire sda  = uio_in[1];
-    wire over = rest == 3'd0;
-    wire [2:0] high = HIGH[2:0] - (state == START ? 3'd0 : 3'd1);
+    wire over = rest == 2'd0;
 
     always @(posedge clk) begin
         case (state)
@@ -63,22 +62,20 @@ module i2c_controller #(parameter FAST = 1, parameter LOW = FAST ? 4 : 5, parame
             end
             REPLY: if (out_ready) state <= COMMAND;
             default: begin
-                rest <= rest - 3'd1;
                 case (phase)
                     2'd0: begin                 // SCL is low, or this is a START on a free bus: SDA may move
                         sda_low <= state == STOP || (state == BITS && (left == 4'd0 ? read && !nack : !read && !shift[7]));
                         phase   <= 2'd1;
-                        rest    <= LOW[2:0] - 3'd2;
                     end
-                    2'd1: if (over) begin
+                    2'd1: begin
                         scl_low <= 1'b0;
                         phase   <= 2'd2;
-                        rest    <= high;
+                        rest    <= HIGH - 2'd1;
                     end
-                    2'd2: if (!scl) rest <= high;                       // a target can keep SCL low
-                    else if (over) begin
+                    2'd2: if (scl && !over) rest <= rest - 2'd1;
+                    else if (scl) begin         // otherwise a target keeps SCL low
                         phase <= 2'd3;
-                        rest  <= HIGH[2:0] - 3'd1;
+                        rest  <= HIGH - 2'd1;
                         case (state)
                             START:   sda_low <= 1'b1;
                             STOP:    sda_low <= 1'b0;
@@ -92,7 +89,8 @@ module i2c_controller #(parameter FAST = 1, parameter LOW = FAST ? 4 : 5, parame
                             end
                         endcase
                     end
-                    2'd3: if (over) begin       // the end of a START or a STOP
+                    2'd3: if (!over) rest <= rest - 2'd1;
+                    else begin                  // the end of a START or a STOP
                         phase   <= 2'd0;
                         scl_low <= state == START;
                         state   <= state == START ? BITS : REPLY;

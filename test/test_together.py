@@ -13,9 +13,9 @@ from cocotb.triggers import Timer
 from cocotb.utils import get_sim_time
 
 from chip import CLOCK_HZ, SHEETS, Chip, Wires, host
-from checkers import i2c, ps2, spi, uart
-from checkers.models import I2cController, Ps2Device, SpiFlash, UartPeer
-from origami.place import orders, place
+from checkers import i2c, jtag, ps2, spi, uart
+from checkers.models import Eeprom, I2cController, JtagHost, Ps2Device, SpiController, SpiFlash, UartPeer
+from origami.place import place, where
 
 PROGRAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'programs')
 FIRST = {'ui_in': ('ui', 3), 'uo_out': ('uo', 2), 'uio': ('uio', 0)}       # the host port has the pins before these
@@ -52,7 +52,7 @@ class I2cTarget:
         return i2c.check(trace, 'standard')
 
 
-class SpiController:
+class SpiMaster:
     """Reads the identity of a flash memory. Every byte sent brings one back, and the flash decides which."""
     name, wires = 'SPI', {'sck': 'uo_out[0]', 'mosi': 'uo_out[1]', 'cs_n': 'uio[0]', 'miso': 'ui_in[0]'}
     out, back, answers = [0x9F] + list(range(1, 100)), [None] * 100, True
@@ -79,7 +79,67 @@ class Keyboard:
         return r
 
 
-JOBS = {'uart_alexforencich': Uart, 'i2c_slave_alexforencich': I2cTarget, 'spi_master_nandland': SpiController, 'ps2_controller_jku': Keyboard}
+class OwnI2cController:
+    """Our controller writes 16 bytes to a memory in two pages and reads them back. Then it calls an address that nobody has."""
+    name, wires = 'I2C, chip as controller', {'scl': 'uio[0]', 'sda': 'uio[1]'}
+    START, READ, STOP, LAST = 1, 2, 4, 8                                        # see cores/own/i2c_controller.v
+    data = [0x00, 0xFF, 0x55, 0xAA, 0x01, 0x80, 0x7E, 0xC3, 0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE]
+
+    def __init__(self, speed='fast'):
+        self.speed, self.model = speed, Eeprom(write_ns=0)
+        self.out, self.back = [], []
+        for page in (0x20, 0x28):
+            some = self.data[page - 0x20:page - 0x18]
+            self.out += [self.START, 0xA0, 0, page] + [x for b in some[:-1] for x in (0, b)] + [self.STOP, some[-1]]; self.back += [0] * 10
+        self.out += [self.START, 0xA0, 0, 0x20, self.START, 0xA1] + [self.READ] * 15 + [self.READ | self.LAST | self.STOP]; self.back += [0] * 3 + self.data
+        self.out += [self.START, 0x84]; self.back += [1]
+
+    def begin(self): pass
+    def done(self): return True
+    def check(self, trace, got):
+        assert got == self.back, got
+        r = i2c.check(trace, self.speed)
+        seen = [(m.address, m.read, m.ack, m.data) for m in r.messages]
+        assert seen == [(0x50, False, True, [0x20] + self.data[:8]), (0x50, False, True, [0x28] + self.data[8:]), (0x50, False, True, [0x20]), (0x50, True, True, self.data), (0x42, False, False, [])], seen
+        return r
+
+
+class SpiTarget:
+    """A controller at 1 MHz sends three bytes at a time, and the host has the answers ready before each select."""
+    name, wires = 'SPI, chip as target', {'sck': 'ui_in[0]', 'mosi': 'ui_in[1]', 'cs_n': 'ui_in[2]', 'miso': 'uio[0]'}
+    out = [(37 * n + 129) % 256 for n in range(24)]
+    back = [(91 * n + 78) % 256 for n in range(24)]
+
+    def __init__(self, mode=0): self.mode, self.model = mode, SpiController(mode, 1e6, gap=300)
+    def begin(self):
+        for n in range(0, 24, 3): self.model.transfer(self.back[n:n + 3])
+    def done(self): return len(self.model.results) == 8
+    def check(self, trace, got):
+        answers = [b for r in self.model.results for b in r.received]
+        assert got == self.back and answers == self.out, (got, answers)
+        return spi.check(trace, self.mode)
+
+
+class JtagTarget:
+    """A host at 500 kHz reads the identity, looks at the bypass register, and then exchanges a byte with our host in every scan."""
+    name, wires = 'JTAG, chip as target', {'tck': 'ui_in[0]', 'tms': 'ui_in[1]', 'tdi': 'ui_in[2]', 'tdo': 'uio[0]'}
+    IDCODE, DATA, BYPASS = 1, 2, 15
+    out, back = [0x96, 0x00, 0xFF, 0x01, 0x5A, 0xC3], [0x3C, 0x80, 0x01, 0xFF, 0x00, 0xA5]
+
+    def __init__(self): self.model = JtagHost(5e5)
+    def begin(self):
+        m = self.model
+        m.reset(); m.dr(0, 32); m.ir(self.BYPASS, 4); m.dr(0xB2, 8); m.ir(self.DATA, 4)
+        for b in self.back: m.dr(b, 8); m.idle(60)
+    def done(self): return len(self.model.results) == 10
+    def check(self, trace, got):
+        assert got == self.back and self.model.results == [0x10A11001, 1, 0x64, 1] + self.out, (got, self.model.results)
+        return jtag.check(trace, 4, idcode=0x10A11001, idcode_instruction=self.IDCODE)
+
+
+JOBS = {'uart_alexforencich': Uart, 'i2c_slave_alexforencich': I2cTarget, 'spi_master_nandland': SpiMaster, 'ps2_controller_jku': Keyboard,
+        'i2c_controller': OwnI2cController, 'i2c_controller_FAST0': lambda: OwnI2cController('standard'), 'jtag_target': JtagTarget,
+        'spi_target': SpiTarget, **{f'spi_target_MODE{m}': lambda m=m: SpiTarget(m) for m in (1, 2, 3)}}
 
 
 def load_set(chosen):
@@ -89,12 +149,12 @@ def load_set(chosen):
         with open(os.path.join(PROGRAMS, c['program'] + '.json')) as f: j = place(json.load(f), c['pins'])
         n = len(j.get('sheets', [0]))
         jobs.append((JOBS[c['program']](), j, list(range(free, free + n)))); free += n
-        o = orders(c['pins'])
+        o = where(c['pins'])
         for wire, pin in jobs[-1][0].wires.items():
-            g, i = re.fullmatch(r'(\w+)\[(\d)\]', pin).groups()
+            g, i = re.fullmatch(r'(\w+)\[(\d)\]', o[pin]).groups()
             name, first = FIRST[g]
             assert wire not in pins, f'two jobs call a wire {wire}'
-            pins[wire] = f'{name}{first + o[g][int(i)]}'
+            pins[wire] = f'{name}{first + int(i)}'
     assert len(set(pins.values())) == len(pins), 'two wires on one pin'
     return jobs, pins, free
 
@@ -110,12 +170,14 @@ async def together(dut, chosen):
     for _, j, sheets in jobs: await c.send_all(host.load_program(j, sheets))
     wires = Wires(c, pins, *(x.model for x, _, _ in jobs))
     cocotb.start_soon(wires.run())
-    for _, j, sheets in jobs: await c.send_all(host.free_run(sheets[0], CLOCK_HZ, j['virtual_clock_hz']))
+    for _, j, sheets in jobs: await c.send_all(host.start(j, sheets[0], CLOCK_HZ))
     await Timer(250, 'us')
     begin = get_sim_time('us')
 
     links = [[sheets[x] for x in j.get('links', [0, 0])] for _, j, sheets in jobs]             # which of its sheets takes bytes, and which gives them
     todo, got = [list(x.out) for x, _, _ in jobs], [[] for _ in jobs]
+    for (inn, _), t in zip(links, todo):                                                       # what a target answers has to be there first
+        if t: await c.transfer(host.send(inn, t[:4])); del t[:4]
     for x, _, _ in jobs: x.begin()
     while not all(len(g) >= len(x.back) and x.done() for (x, _, _), g in zip(jobs, got)):
         for (x, _, _), (inn, out), t, g in zip(jobs, links, todo, got):

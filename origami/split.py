@@ -324,7 +324,7 @@ def compile_split(p, seed=1, tries=60, verbose=False, abc=True, shrinks=2, page=
     for progs in choices:
         sp = Split(progs, flat.units)
         gs = list(progs.values())
-        commits = [None] if not gs[0].commit_needed else [0] if not any(g.port_ops for g in gs) else COMMITS
+        commits = [None] if not gs[0].commit_needed or p.after else [0] if not any(g.port_ops for g in gs) else COMMITS
         for _ in range(rounds):
             live_in = rng.choice((0, 2, 3, 4, 5))
             s, c = sp.anneal(rng, steps, live_in)
@@ -344,7 +344,7 @@ def compile_split(p, seed=1, tries=60, verbose=False, abc=True, shrinks=2, page=
                     if len(done) < len(progs): continue
                     n, size = max(len(t.words) for _, t in done.values()), sum(len(t.words) for _, t in done.values())
                     if size > 256 or (best and (n, size) >= (best.n, best.size)): continue
-                    best = Result(); best.n, best.size, best.done, best.commit = n, size, {v: done[v] for v in progs}, c0
+                    best = Result(); best.n, best.size, best.done, best.commit = n, size, {v: done[v] for v in progs}, isa.AFTER if p.after else c0
                     best.counts = tuple(max(sum(o.kind == k for o in g.ops) for g, _ in done.values()) for k in ('lut', 'byte'))
                     say('  two sheets', n, 'words,', size, 'in all, estimate', round(c, 1), 'operations', best.counts, 'commit', c0)
     if best is None: raise CompileError('no schedule found for two sheets')
@@ -384,7 +384,7 @@ def check_page(r, value, at, sheets, p, n, seed):
     g, rng = p.g, random.Random(seed)
     v = p.make_samples(rng, n)
     outs, qs = list(p.out), list(r.addr)
-    res = g.sim(v, [p.d_lit[q] for q in qs] + [p.out[a] for a in outs], n)
+    res = g.sim(v, [p.d_lit[q] for q in qs] + [p.show[a] for a in outs], n)
     if value is not None: nxt = g.sim(v, p.lit([p.dbits[b] for b in p.d.regs[r.reg]]), n)
     known = set(r.held) | {0, 256}
     size = len(sheets[0])
