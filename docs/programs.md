@@ -45,6 +45,8 @@ Pins are chip pins, before any move. Inputs are `ui[3]` to `ui[7]`, outputs `uo[
 | `jtaglet_chrispville`, JTAG target with IDCODE, TCK up to 125 kHz | ChrisPVille | tck `ui[5]`, tms `ui[3]`, tdi `ui[4]`, tdo `uo[2]` | the byte for the next read of the data register. A read does not consume it | bytes written to the operation register |
 | `mdio_master_alexforencich`, controller for Ethernet transceivers, MDC 250 kHz | alexforencich | mdc `uo[2]`, mdio `uio[0]` | four for each command: operation and address, register, data high, data low. [The shell](../cores/shells/mdio_master_alexforencich.v) has the bits | two for each read, high byte first |
 | `tm1637_alangarf`, controller for TM1637 displays | alangarf | clk `uio[0]`, dio `uio[1]`, stop `ui[3]` | sent. With stop at 1 a STOP follows | none |
+| `ws2812_sequence_splinedrive`, driver for one WS2812 LED, uses both sheets | splinedrive | dout `uo[2]` | three for each colour: green, red, blue. Then nothing for 50 us or more, or the LED does not take them | none |
+| `ir_remote_matthewpoh`, infrared remote control, NEC code, 38 kHz carrier | matthewpoh-ops | ir `uo[2]`, busy `uo[3]`, set address `ui[3]` | with set address at 1 the address, with 0 a command, which is sent | none |
 | `servo_pwm_ch_ghlhub`, one hobby servo, 0 to 2,040 us every 20 ms | GhlHub | pwm `uo[2]` | the length of the pulse in steps of 8 us | none |
 | `quad_decoder_swaathir`, quadrature encoder | swaathir0105 | a `ui[3]`, b `ui[4]` | any byte clears the fault flag | one for each step: bit 0 direction, bit 1 fault |
 | `ps2_controller_jku`, keyboard or mouse, receive only | jku | clk `ui[3]`, data `ui[4]` | none | the bytes of the device |
