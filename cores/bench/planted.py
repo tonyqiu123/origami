@@ -137,8 +137,9 @@ FAULTS = {
         "leaves out the repeated START": (0, r"reply 9 is", {"extra": COMMANDS, "c_in_data": "command && open ? in_data & 8'hFE : in_data"}),
         "leaves out the STOP": (0, r"reply 9 is", {"extra": COMMANDS, "c_in_data": "command ? in_data & 8'hFB : in_data"}),
         "drives SDA to 1": (0, r"two drivers on sda", {"uio_oe": "o_uio_oe | 8'h02", "uio_out": "{o_uio_out[7:2], ~o_uio_oe[1], o_uio_out[0]}"}),
-        # A bit is three clocks long, and SDA is read at its end. Up to two clocks late it is still the right bit.
-        "sees SDA a whole bit late": (0, r"reply 0 is 0x1, need 0x0", {
+        # A bit is three clocks long, and SDA is read at its end. Up to two clocks late it is still the right bit. A whole bit late the core
+        # takes the last bit of a byte for the acknowledge. The first byte that ends with a 1 is the fifth, 0xFF.
+        "sees SDA a whole bit late": (0, r"reply 4 is 0x1, need 0x0", {
             "extra": "reg [2:0] late = 7; always @(posedge clk) late <= {late[1:0], uio_in[1]};", "c_uio_in": "{uio_in[7:2], late[2], uio_in[0]}"}),
         "is too slow": (0, r"slower than the speed", {"parameters": "FAST = 0"}),
         "is too fast": (1, r"i2c\.fSCL", {"parameters": "FAST = 1"}),

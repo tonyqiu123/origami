@@ -67,9 +67,11 @@ def watch(pins):
     return sum(1 << int(bit) + {'uio': 0, 'ui_in': 8}[group] for group, bit in (p.rstrip(']').split('[') for p in pins))
 
 
-def on_edges(sheet, pins):
-    """Run one pass now, so that the design sees the levels at rest, and then one for every edge of these pins."""
+def on_edges(sheet, pins, edges='both'):
+    """Run one pass for every edge of these pins. 'both': the design samples the pins, so it gets one pass now to see their levels at rest.
+    'rise': the pin is the clock of the design, and only rising edges count."""
     w = watch(pins)
+    if edges == 'rise': return [config(sheet, WATCH, w & 255, w >> 8), config(sheet, MODE, RUNNING | EVENT | RISE)]
     return [config(sheet, WATCH, w & 255, w >> 8), config(sheet, MODE, RUNNING | EVENT | RISE | FALL), config(sheet, STROBE, STEP)]
 
 
@@ -88,6 +90,6 @@ def locked(sheet, clock_hz, virtual_hz, lock):
 
 def start(j, sheet, clock_hz):
     """Give a loaded program the clock that its file asks for: the edges of `ticks`, a clock that restarts at edges of a pin (`lock_on`), or a free one."""
-    if j.get('ticks'): return on_edges(sheet, j['ticks'])
+    if j.get('ticks'): return on_edges(sheet, j['ticks'], j.get('tick_edges', 'both'))
     if j.get('lock_on'): return locked(sheet, clock_hz, j['virtual_clock_hz'], j['lock_on'])
     return free_run(sheet, clock_hz, j['virtual_clock_hz'])

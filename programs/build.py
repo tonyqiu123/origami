@@ -89,7 +89,7 @@ def main():
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
         j = as_dict(r, d, files, core['parameters'], {}, proof, how.get('clock_pin'))
-        j.update({k: core[k] for k in ('ticks', 'lock_on') if k in core})
+        j.update({k: core[k] for k in ('ticks', 'tick_edges', 'lock_on') if k in core})
         j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
         json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
         if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:

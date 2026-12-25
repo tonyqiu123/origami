@@ -1,5 +1,5 @@
 {
- "about": "Our own cores, written for this chip in ordinary Verilog. They are not part of the pool of open cores (pool.json) and never count in a result about it. The module has the ports of a shell, so there is no separate shell. variants: the parameter sets that are simulated and compiled, the first is the default. ticks: on the chip the sheet makes one pass for every edge of these pins. lock_on: its clock restarts at edges of this pin, and the next tick comes `after` clocks later. same_pass: the pass shows the pins as they are after its clock edge.",
+ "about": "Our own cores, written for this chip in ordinary Verilog. They are not part of the pool of open cores (pool.json) and never count in a result about it. The module has the ports of a shell, so there is no separate shell. variants: the parameter sets that are simulated and compiled, the first is the default. ticks: on the chip the sheet makes one pass for every edge of these pins, or with tick_edges = rise for every rising edge: then the port clk of the core is that pin. lock_on: its clock restarts at edges of this pin, and the next tick comes `after` clocks later. same_pass: the pass shows the pins as they are after its clock edge.",
  "cores": [
   {
    "name": "i2c_controller",
@@ -116,12 +116,12 @@
    "sources": [],
    "top": "swd_target",
    "shell": "own/swd_target.v",
-   "virtual_clock_hz": 1200000,
-   "speed": "500 kHz SWCLK",
+   "virtual_clock_hz": 1000000,
+   "speed": "1 MHz SWCLK",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
-    "swclk": "ui_in[0]",
+    "swclk": "clk",
     "swdio": "uio[0]"
    },
    "variants": [
@@ -131,7 +131,9 @@
    "ticks": [
     "ui_in[0]"
    ],
-   "same_pass": true
+   "same_pass": true,
+   "tick_edges": "rise",
+   "clock_from": "clk is SWCLK. On the chip SWCLK is on ui_in[0], and the sheet makes one pass for each of its rising edges"
   },
   {
    "name": "usb_receiver",

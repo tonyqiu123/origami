@@ -94,7 +94,11 @@ def shell_wrapper(j, clock_hz, virtual_hz):
     period, frac = divider(clock_hz, virtual_hz)
     half = round(5e11 / clock_hz)
     mode = "slot0.mode = 6'b000011;"
+    levels = 'ui_in'
     if j.get('ticks'): mode = f"slot0.watch = 13'h{watch(j['ticks']):x}; slot0.mode = 6'b110101; slot0.step = 1;"
+    if j.get('tick_edges') == 'rise':           # the port clk of the design is that pin
+        mode, bit = f"slot0.watch = 13'h{watch(j['ticks']):x}; slot0.mode = 6'b010101;", int(j['ticks'][0][6])
+        levels = '{' + ', '.join('clk' if i == bit else f'ui_in[{i}]' for i in reversed(range(5))) + '}'
     elif j.get('lock_on'):
         pins, edges, at = lock_settings(clock_hz, virtual_hz, j['lock_on'])
         mode = f"slot0.lock_at = 8'd{at}; slot0.lock_win = 8'hff; slot0.watch = 13'h{pins:x}; slot0.mode = 6'd{edges | 11};"
@@ -134,7 +138,7 @@ module {j['name']} (
     reg [21:0] pin_q = 0;
     wire [21:0] staged [0:{ns - 1}]; wire [13:0] own [0:{ns - 1}]; wire [{ns - 1}:0] commit, late, o_valid, own_start;
     wire [7:0] levels [0:{ns - 1}], share [0:{ns - 1}], o_data [0:{ns - 1}];
-    always @(posedge fclk) begin pin_m <= {{ui_in, uio_in}}; pins <= pin_m; end
+    always @(posedge fclk) begin pin_m <= {{{levels}, uio_in}}; pins <= pin_m; end
     integer b, n;
     always @(posedge fclk) if (rst_n) for (n = 0; n < {ns}; n = n + 1) if (commit[n]) begin
         for (b = 0; b < 8; b = b + 1) if (own[n][b]) begin pin_q[b] <= staged[n][b]; pin_q[8 + b] <= staged[n][8 + b]; end
