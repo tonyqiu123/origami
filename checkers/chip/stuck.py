@@ -39,7 +39,7 @@ patch("state[NEIGHBOUR] = self.neighbours[sheet.settings[12] & 3] if sheet.setti
 patch("show = self.uo, self.enable, self.level & self.enable", "show = self.at(('uo',), self.uo), self.at(('enables',), self.enable), self.at(('levels',), self.level) & self.enable")
 space = {"__name__": "model"}
 exec(compile(text, "model", "exec"), space)
-Base = space["Chip"]
+Base, settled = space["Chip"], space["settled"]
 MEANING = {0: 63, 7: 31, 9: 63, 10: 7, 11: 7, 12: 7, 16: 0x33}            # bits of a setting that SPEC.md gives a meaning, with two sheets
 WIDTH = {"word": 64, "sampled pins": 13, "rising edges": 13, "falling edges": 13, "distance and window": 17, "period and carry": 17, "uo": 6}
 
@@ -93,12 +93,12 @@ class Chip(Base):
             raise Found
 
     def note(self):
-        a, b = len(self.shown), len(self.lines)
+        before = len(self.shown)
         super().note()
-        if self.reference:
-            for now, before, right in ((self.shown, a, self.reference[0]), (self.lines, b, self.reference[1])):
-                if len(now) > before and (len(now) > len(right) or now[-1] != right[len(now) - 1]):
-                    raise Found
+        if self.reference and len(self.shown) > max(1, before):         # as in the test: the changes are compared, not the levels at the start
+            right = self.reference[0]
+            if len(self.shown) > len(right) or self.shown[-1] != right[len(self.shown) - 1]:
+                raise Found
 
 
 def found(record, fault):
@@ -106,9 +106,13 @@ def found(record, fault):
     chip = Chip(programs, fault)
     try:
         chip.run(transfers, inputs, end, begin)
-    except (Found, IndexError, TypeError, KeyError):
+    except Found:
         return True
-    return len(chip.shown) != len(Chip.reference[0]) or len(chip.lines) != len(Chip.reference[1])
+    except (IndexError, TypeError, KeyError):           # a state that the model does not have, such as a sheet that is not there. That finds nothing
+        stopped.add(fault)
+        return False
+    seen, need = settled(chip.lines[1:], Chip.reference[1][1:])         # the interrupt line may differ by three clocks, as in the test
+    return len(chip.shown) != len(Chip.reference[0]) or seen != need
 
 
 def every():
@@ -128,7 +132,7 @@ def every():
     return out
 
 
-left, done, moved = pickle.loads(state.read_bytes()) if state.exists() else (every(), {}, set())
+left, done, moved, stopped = pickle.loads(state.read_bytes()) if state.exists() else (every(), {}, set(), set())
 stop = time.time() + float(sys.argv[3])
 print(f"{len(left)} faults left", flush=True)
 for name in sys.argv[4:]:
@@ -151,7 +155,7 @@ for name in sys.argv[4:]:
                 break
             (gone if found(record, fault) else tried).add(fault)
     left = [f for f in left if f not in gone]
-    state.write_bytes(pickle.dumps((left, done, moved)))
+    state.write_bytes(pickle.dumps((left, done, moved, stopped)))
     print(f"{path.name}: {record[3] - record[4]:.0f} clocks, once {alone:.1f} s, {len(acts)} of {before} act, {len(gone)} found, {len(left)} left, "
           f"{time.time() - began:.0f} s{', CUT' if cut else ''}", flush=True)
     if cut:
@@ -160,6 +164,7 @@ else:
     print("finished")
     names = {}
     for key, one, v in left:
-        names.setdefault((key, v, (key, one, v) in moved), []).append(one.bit_length() - 1)
-    for (key, v, acted), bits in names.items():
-        print(f"{' '.join(map(str, key))}, bits {bits} stuck at {v}: {'gets through' if acted else f'never {1 - v} in any test'}")
+        why = "stops the model" if (key, one, v) in stopped else "gets through" if (key, one, v) in moved else f"never {1 - v} in any test"
+        names.setdefault((key, v, why), []).append(one.bit_length() - 1)
+    for (key, v, why), bits in names.items():
+        print(f"{' '.join(map(str, key))}, bits {bits} stuck at {v}: {why}")
