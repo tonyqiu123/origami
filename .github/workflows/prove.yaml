@@ -50,7 +50,7 @@ jobs:
       matrix:
         core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer, spi_slave_nandland,
                spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, swd_target, i2c_controller, usb_receiver, can_node, sockit_owm_freecores,
-               i2s_top_tx_matejgomboc, i2s_top_rx_matejgomboc, i2c_controller_FAST0, spi_slave_nandland,
+               i2s_top_tx_matejgomboc, i2s_top_rx_matejgomboc, i2c_controller_FAST0,
                servo_pwm_ch_ghlhub, quad_decoder_swaathir, diff_manchester_encoder_alxlcv, diff_manchester_decoder_alxlcv, jtaglet_chrispville]
     steps:
       - uses: actions/checkout@v7
