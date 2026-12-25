@@ -236,7 +236,8 @@ Details that a design may depend on:
 - **Bytes nobody takes.** If `out_valid` is 1 while `out_ready` is 0, no byte moves, as in Verilog. `out_valid` may fall again: that byte is lost.
   On the chip each link holds 16 bytes, so `out_ready` is 0 only while 16 bytes wait for the host or for the other sheet.
 - **An empty link.** While `in_valid` is 0, `in_data` has no meaning, as in Verilog. It can be any byte, and each bit of it can be another one in the next clock. A design may load it, if it
-  does not use it. If it loads the same bit twice in one clock, for example into two registers, the proof can fail, because on the chip the two need not be equal.
+  does not use it. If it loads the same bit twice in one clock, for example into two registers, the two are equal in Verilog. So the compiler reads the link once and copies.
+  That needs a free byte of state in some cases. If there is none, the proof fails.
 - **`uio_in` shows the level of the pin**, also while the design drives it, late by two chip clocks.
 - **A clock that comes from a pin.** The host can make a pin edge the virtual clock. The shell then uses `clk` as that pin, and the pin
   needs no other name.

@@ -155,6 +155,22 @@ jobs:
       - name: A file with one wrong bit must be rejected
         run: $(cat python_path) test/compiler/planted_file.py
 
+  quick_start:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
+      - uses: actions/setup-python@v7         # after the tools, which bring a Python of their own
+        with: { python-version: '3.12' }
+      - name: The commands of README.md and of the example in docs/programs.md, as they stand there
+        run: |
+          sed -n '/^## Quick start/,/^## The power/p' README.md | sed -n 's/^    //p' > quick.sh
+          sed -n '/^## Your own protocol/,$p' docs/programs.md | sed -n 's/^    //p' >> quick.sh
+          cat quick.sh
+          bash -ex quick.sh
+          cd test && python -m cocotb_tools.check_results results.xml
+
   upstream_make:
     runs-on: ubuntu-26.04
     steps:

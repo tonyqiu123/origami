@@ -58,10 +58,12 @@ reasons for the failures. The rules are in [cores/draw.py](cores/draw.py) and do
 Needs Python 3.12, Yosys 0.72, and Icarus Verilog for the tests.
 
     pip install -r origami/requirements.txt
-    python cores/fetch.py uart_alexforencich            # downloads the open UART
-    python programs/build.py uart_alexforencich         # compiles and proves it
-    python programs/build.py --published                # proves the kept programs as they are
-    cd test && pip install -r requirements.txt && make  # the whole chip, in simulation
+    python cores/fetch.py                                 # downloads the open cores, about 40 MB
+    python programs/build.py uart_alexforencich           # compiles the open UART and proves it
+    python programs/build.py --published                  # proves the kept programs as they are
+    (cd test && pip install -r requirements.txt && make)  # the whole chip, in simulation
+
+A design of your own is one more command, see [docs/programs.md](docs/programs.md).
 
 ## The power check of the memory blocks
 
