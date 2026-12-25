@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, HERE]
 from build import CLOCK_HZ, cores, options, sources                                             # noqa: E402
-from origami.__main__ import build, total                                              # noqa: E402
+from origami.build import build, total                                              # noqa: E402
 from origami.front import Design                                                # noqa: E402
 
 

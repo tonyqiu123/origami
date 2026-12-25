@@ -51,7 +51,7 @@ def sources(core):
 
 def published(names, pool):
     """Proves the kept files. One of a paged program's words, its starting state, or a register's place being wrong makes the proof fail."""
-    from origami.__main__ import total
+    from origami.build import total
     from origami.place import place
     from origami.prove import Held, prove
     rows, failed = [], []
@@ -95,7 +95,7 @@ def main():
         print(table)
         if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(table + '\n')
         sys.exit(bool(failed))
-    from origami.__main__ import as_dict, build, total
+    from origami.build import as_dict, build, total
     names = names or list(settings)
     os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
     rows, failed = [], []

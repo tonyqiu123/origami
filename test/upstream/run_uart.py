@@ -29,7 +29,7 @@ CLOCK_PS = 8000
 
 
 def make(top, out):
-    from origami.__main__ import as_dict, build
+    from origami.build import as_dict, build
     from origami.wrap import wrapper
     ins, outs = MAPS[top]
     src = [os.path.join(CORE, 'rtl', top + '.v')]

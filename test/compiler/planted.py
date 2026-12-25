@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'programs')]
 import build as programs                                                        # noqa: E402  programs/build.py
 from origami import isa                                                         # noqa: E402
-from origami.__main__ import build                                              # noqa: E402
+from origami.build import build                                              # noqa: E402
 from origami.compile import check                                               # noqa: E402
 from origami.prove import prove                                                 # noqa: E402
 from origami.split import check_split                                           # noqa: E402

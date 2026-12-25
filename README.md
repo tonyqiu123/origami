@@ -1,10 +1,59 @@
 # Origami
 
-A Tiny Tapeout chip that runs ordinary Verilog by folding it in time. Entry for the Jane Street Protocol Emulator ASIC competition.
+A protocol chip that you program in Verilog. Entry for the Jane Street Protocol Emulator ASIC competition, on Tiny Tapeout, IHP 130 nm.
 
 Claude Code designed and wrote this project, at tonyqiu123's request.
 
-Work in progress. [SPEC.md](SPEC.md) describes the design. [VERIFIED.md](VERIFIED.md) lists what has been measured.
+## The idea
+
+Protocol designs are slow: most need a clock of 1 or 2 MHz, and this chip runs at 60. So the chip runs an ordinary synchronous Verilog design by folding it in time. The compiler
+turns one clock of the design into a list of up to 256 small operations, and the chip runs the list once for each clock.
+
+- **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip.
+- **Timing is exact.** A program has no branches, so a pin always changes the same number of clocks after a tick.
+- **Every program is proved.** A SAT solver shows that one pass of the program does what one clock of the Verilog does, for every state and every input. The proof uses the chip's own datapath.
+  It starts from the netlist that Yosys makes of the Verilog; a separate test compares that netlist with the source.
+
+## What runs on it
+
+| Protocol | Roles | Verilog |
+|---|---|---|
+| UART | both directions, 115,200 baud | open core |
+| I2C | target at 100 kHz, controller at 100 and 400 kHz | open core, ours |
+| SPI | controller at 500 kHz, target in all four modes at 1 MHz | two open cores, ours |
+| JTAG, SWD | targets, 500 kHz and 1 MHz | ours |
+| CAN 2.0 | node at 125 and 500 kbit/s: receives, acknowledges, sends, arbitrates | ours |
+| Low-speed USB | receiver, 1.5 Mbit/s | ours |
+| I2S | transmitter and receiver | open cores |
+| 1-Wire | controller | open core |
+| PS/2 | host, receive | open core |
+
+All of these are proved, and pass on the chip's RTL against checkers and device models that a second agent wrote from the protocol standards. The open cores are unchanged.
+Two designs run at the same time, one on each sheet. The slots each one needs, what is tight and what does not work are in [SPEC.md, section 12](SPEC.md).
+
+## Where to look
+
+| | |
+|---|---|
+| [SPEC.md](SPEC.md) | the architecture, the instruction set, the host port, the area, the verification, and what the chip cannot do |
+| [docs/programs.md](docs/programs.md) | the example programs: pins, bytes, how to load them on the demo board, how to compile your own |
+| [VERIFIED.md](VERIFIED.md) | every number, with the command or the run behind it, and the faults we found |
+| `src/` | the RTL |
+| `origami/` | the compiler, the proof, the packer and the host code |
+| `programs/` | compiled programs, each with its proof report |
+| `cores/` | the list of open cores with their shells, and our own cores |
+| `checkers/` | protocol checkers and device models |
+| `test/`, `formal/` | tests on the RTL and on the gates, and the proof of the sheet's control |
+
+## Quick start
+
+Needs Python 3.12, Yosys 0.72, and Icarus Verilog for the tests.
+
+    pip install -r origami/requirements.txt
+    python cores/fetch.py uart_alexforencich            # downloads the open UART
+    python programs/build.py uart_alexforencich         # compiles and proves it
+    python programs/build.py --published                # proves the kept programs as they are
+    cd test && pip install -r requirements.txt && make  # the whole chip, in simulation
 
 ## The power check of the memory blocks
 

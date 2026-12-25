@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'test', 'upstream'), os.path.join(ROOT, 'programs')]
 from origami import isa
-from origami.__main__ import build
+from origami.build import build
 from build import sources
 import run_uart
 

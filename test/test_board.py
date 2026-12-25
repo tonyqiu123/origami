@@ -15,7 +15,7 @@ from cocotb.utils import get_sim_time
 from chip import Chip, Wires
 from checkers import uart
 from checkers.models.uart import UartPeer
-from origami.__main__ import pack
+from origami.pack import pack
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'board'))
@@ -53,8 +53,11 @@ async def board_script(dut):
     out, back = list(b'from the board'), list(b'and back again')
     peer = UartPeer(BAUD, pins={'rx': 'txd', 'tx': 'rxd'})
     wires = Wires(c, {'txd': 'uo4', 'rxd': 'ui4'}, peer)
-    cocotb.start_soon(wires.run())
     spi = SimulatedSpi(c)
+
+    async def connect(): cocotb.start_soon(wires.run())
+    connect = resume(connect)
+
     limit = get_sim_time('ms') + 20
 
     def on_the_board():
@@ -62,6 +65,7 @@ async def board_script(dut):
             pack([os.path.join(ROOT, 'programs', 'uart_alexforencich.json') + '@ui_in[0]=ui_in[1],uo_out[0]=uo_out[2]'], os.path.join(d, 'uart.ori'), 60e6)
             chip = Host(spi, spi.select)
             chip.load(os.path.join(d, 'uart.ori'))
+        connect()                               # until a program runs, its outputs are 0, which a UART takes for a break
         spi.wait(20)
         peer.send(back)
         todo, got = list(out), []

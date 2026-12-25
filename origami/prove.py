@@ -47,7 +47,7 @@ def cut_source(script, files, top, d):
 
 def loaded_right(r):
     """What the host loads against what is proved: the words at each page's address, and the starting state. Returns a list of faults."""
-    from .__main__ import own_masks
+    from .build import own_masks
     p, bad, top = r.p, [], 0
     for s, own in enumerate(getattr(r, 'own', ())):
         if own != own_masks(p, s, getattr(r, 'owner', None)): bad.append(f'sheet {s} owns the wrong pins')

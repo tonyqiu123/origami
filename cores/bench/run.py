@@ -5,6 +5,8 @@
 
 Without a name it runs every shell that has a test in shell_sim.py. Prints one line for each. A core with `variants` in its entry
 is built and run once for each set of parameters.
+SHORT=1 in the environment asks for the short form of a bench that has one, so far can_node. It is for the chip, where the long form takes
+a quarter of an hour.
 """
 import os
 import re

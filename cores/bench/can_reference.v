@@ -26,13 +26,15 @@ reg [6:0] out;                  // the bits that go out next
 reg [2:0] left;
 reg ended;                      // there is no byte after these
 
+reg room;                       // in_ready. A register of its own, so that it changes after the clock edge and not in it
+
 reg b, tx, bad, stuffed, taken; // only within one clock
 reg [2:0] why;
 wire waiting = held && !drop;
 wire arbitration = pos < 12 || (pos == 12 && row != 5) || (ext && pos < 32);
 
 assign uio_out = {7'd0, txd}, uio_oe = 8'd1, uo_out = 6'd0;
-assign in_ready = !held;
+assign in_ready = room;
 
 function [14:0] next_crc(input [14:0] c, input bit_in);         // 3.2.1
     next_crc = {c[13:0], 1'b0} ^ ({15{c[14] ^ bit_in}} & 15'h4599);
@@ -180,5 +182,6 @@ always @(posedge clk) begin
         else if (taken) begin hold = in_data; held = 1; end
         txd <= tx;
     end
+    room <= !held;
 end
 endmodule

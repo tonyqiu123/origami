@@ -6,6 +6,18 @@
 The core is put into a wrapper that has its name and its ports and changes one thing on the way in or out. Every fault must make the
 bench fail, and for the reason that is written beside it. The wrapper without a fault must pass. The files of the core stay as they are.
 Prints one line for each and ends with 1 if a fault gets through.
+
+What the planted faults showed about the benches themselves, all corrected since:
+  SWD   A core that drives SWDIO into the turnaround got through. The bench now looks at who drives the wire at every clock. IHI 0031, B4.1.3
+  SWD   "Answers a request with a wrong parity" was rejected, but only because the wrapper broke the line reset. Since then each fault has
+        the reason beside it that must be in the message, and any other one counts as a failure of the bench.
+  SPI   MODE 3 on a mode 0 bus and MODE 1 on a mode 2 bus got through. They are no faults, no output differs, so they are controls now.
+  CAN   On the model of the chip a node got through that takes a 0 in the last bit of a frame for an error, although a receiver has to ignore
+        it. To save time that mode tests each fifth bit of a frame, and the last one was not among them. Now the last ten are always tested.
+  CAN   The clock of the sheet starts anew at each falling edge. Our model of the sheet showed the 0 twice if the edge came just as the clock
+        ticked, 2 times in 120. No scene looked for that until one of them met it by chance. The first scene for it had a start at each 121st of a
+        bit, and a sheet got through that does it for one chip clock only. Now the steps are a third of a chip clock around the tick.
+  CAN   A node that keeps the rest of a lost frame was rejected by a crash of the host model, not by a check. Now there is a check.
 """
 import os
 import re
@@ -130,12 +142,66 @@ always @(posedge run) if (rst) put <= 0; else if (from_valid && waiting != DEPTH
     put <= put + 1;
 end
 always @(posedge clk) if (rst) took <= 0; else if (out_valid && out_ready) took <= took + 1;
+LINKED linked (run, rst, uio_in, uio_out, uio_oe, pins, uo_out, in_data, in_valid, in_ready, from_data, from_valid, waiting != 4);
+"""
+
+# The same for a CAN node: 120 chip clocks to a bit of 500 kbit/s. The clock starts anew at falling edges only, with the first edge AFTER chip
+# clocks later, and the outputs of the core come LATE chip clocks behind it. AFTER + LATE + 3 at the input make one bit. Where the clock lies in
+# the bit depends on the program, so there are two: 102 + 15, and 77 + 40 as in programs/can_node.json. Both ways have a link.
+# If the falling edge comes just as the clock ticks, that tick has to show the level from before the edge, because the clock starts anew and shows
+# the 0 a second time. SHOWN is what a tick shows.
+CAN_SHEET = """
+reg chip = 0, tick = 0, run = 0;
+reg [4:0] first = 31, pins = 31, seen = 31, shown = 31;
+reg [6:0] left = 120;
+always #8.333 chip = !chip;
+always @(posedge chip) begin
+    first <= ui_in;
+    pins <= first;
+    seen <= pins;
+    tick <= left == 1;
+    if (left == 1) shown <= SHOWN;
+    left <= seen[0] && !pins[0] ? AFTER : left == 1 ? 120 : left - 1;
+end
+always @(negedge chip) run = tick;
+wire [7:0] out, oe;
+reg [16*LATE-1:0] way = 0;
+always @(posedge chip) way <= {way, out, oe};
+assign uio_out = way[16*LATE-1 -: 8], uio_oe = way[16*LATE-9 -: 8];
+wire [7:0] to_data, from_data;
+wire to_valid, to_ready, from_valid, from_ready;
+link_crossing to_core (clk, run, rst, in_data, in_valid, in_ready, to_data, to_valid, to_ready);
+link_crossing from_core (run, clk, rst, from_data, from_valid, from_ready, out_data, out_valid, out_ready);
+LINKED linked (run, rst, uio_in, out, oe, shown, uo_out, to_data, to_valid, to_ready, from_data, from_valid, from_ready);
+"""
+CROSSING = """
+module link_crossing (input put_clk, input take_clk, input rst, input [7:0] in_data, input in_valid, output in_ready,
+    output [7:0] out_data, output out_valid, input out_ready);
+reg [7:0] held [0:3];
+reg [2:0] put = 0, took = 0;
+wire [2:0] waiting = put - took;
+assign in_ready = waiting != 4, out_valid = waiting != 0, out_data = out_valid ? held[took[1:0]] : 8'd0;
+always @(posedge put_clk) if (rst) put <= 0; else if (in_valid && in_ready) begin
+    held[put[1:0]] <= in_data;
+    put <= put + 1;
+end
+always @(posedge take_clk) if (rst) took <= 0; else if (out_valid && out_ready) took <= took + 1;
+endmodule
 """
 
 
-def reference(fault):
-    """usb_reference.v instead of the core. Some mistakes are in the middle of a receiver, where a wrapper cannot reach."""
-    return {"core": "usb_reference.v", "parameters": f"FAULT = {fault}"}
+def can_sheet(after=102, late=15, fault=None, shown="seen"):
+    """The core, or the second one with a fault, on such a sheet."""
+    return {"sheet": CAN_SHEET.replace("AFTER", str(after)).replace("LATE", str(late)).replace("SHOWN", shown), **(node(fault) if fault is not None else {})}
+
+
+def reference(fault, core="usb_reference.v"):
+    """Another core of the same kind instead of ours. Some mistakes are in the middle of a core, where a wrapper cannot reach."""
+    return {"core": core, "parameters": f"FAULT = {fault}"}
+
+
+def node(fault):
+    return reference(fault, "can_reference.v")
 
 
 def sheet(phase=19, locks="1", depth=4):
@@ -342,6 +408,44 @@ end""", "out_valid": "o_out_valid || waits", "out_data": "o_out_valid ? o_out_da
         "drives an output": (0, r"a receiver drives a pin at \d+ ns: uo_out 000001", {"uo_out": "{5'd0, ui_in[1]}"}),
         "drives a line of the bus": (0, r"a receiver drives a pin at \d+ ns: .* uio_oe 00000001", {"uio_oe": "{7'd0, ui_in[1]}"}),
     },
+    "can_node": {
+        "none": (0, None, {}),
+        "none, the second node": (0, None, node(0)),
+        "none, the second node with more bits of the check sum": (0, None, node(14)),
+        "none, on a sheet": (0, None, can_sheet()),
+        "none, on a sheet with an early clock": (0, None, can_sheet(77, 40)),
+        "none, the second node on a sheet": (0, None, can_sheet(fault=0)),
+        "on a sheet that shows a start bit twice": (0, r"a start at any time within a bit: (txd|frame)", can_sheet(77, 40, shown="pins")),
+        "on a sheet with a late clock that shows a start bit twice": (0, r"a start at any time within a bit: (txd|frame)", can_sheet(shown="pins")),
+        "on a sheet that puts txd out late": (0, r"txd is 0 from bit", can_sheet(late=70)),
+        "on a sheet, takes a dominant last bit for an error": (0, r"a 0 at each bit of a standard frame: txd is", can_sheet(fault=12)),
+        "a free clock": (0, r"every kind of frame: txd is 0 from bit", {"lock": False}),
+        "txd one bit late": (0, r"every kind of frame: txd is 0 from bit", {
+            "extra": "reg late = 1; always @(posedge clk) late <= !o_uio_oe[0] || o_uio_out[0];", "uio_oe": "8'd1", "uio_out": "{7'd0, late}"}),
+        "puts each byte out twice": (0, r"every kind of frame: frame 0", TWICE),
+        "touches the bus right after reset": (0, r"switched on [\d.]+ bits after the start", node(1)),
+        "starts after two bits of pause": (0, r"can\.intermission|txd is 0 from bit", node(2)),
+        "forgets the stuffed bit behind the check sum": (0, r"txd is", node(3)),
+        "reads a length of 9 to 15 as that many bytes": (0, r"lengths of 9 to 15: txd is", node(4)),
+        "waits for data in a remote frame": (0, r"every kind of frame: txd is", node(5)),
+        "does not acknowledge": (0, r"every kind of frame: txd is", node(6)),
+        "acknowledges a frame with a wrong check sum": (0, r"own frames right after a remote frame: txd is .* for 1\.00 bits, need .* for 6\.00 bits", node(7)),
+        "goes on sending when it has lost": (0, r"own frames right after a remote frame: txd is", node(8)),
+        "keeps the rest of a lost frame": (0, r"the node says that it sent .*, and the host has given it nothing to send", node(9)),
+        "takes a bit error for a lost arbitration": (0, r"a 0 at each bit of its own standard frame: ", node(10)),
+        "sends the flag for a wrong check sum too early": (0, r"own frames right after a remote frame: txd is .* for 6\.00 bits, need .* for 6\.00 bits", node(11)),
+        "takes a dominant last bit for an error": (0, r"a 0 at each bit of a standard frame: txd is", node(12)),
+        "sends five bits of flag": (0, r"txd is 0 from bit [\d.]+ for 5\.\d+ bits, need 0 from bit [\d.]+ for 6\.\d+", node(13)),
+        "does not see a start in the third bit of the pause": (0, r"pauses of two and three bits, a sender \+0\.0 % off: txd is", node(15)),
+        "does not say what was wrong": (0, r"the host reads", node(16)),
+        # Our own core had this one. The first own frame of the scene has no data and needs a 1 there.
+        "takes the first bit of the check sum from the host if there is no data": (0, r"own frames right after a remote frame: txd is 0 from bit 86\.00 for 3\.00 bits, need 0 from bit 86\.00 for 2\.00", node(18)),
+        # So did this one: it took the 0 after ten recessive bits for a start. Behind a frame that is right, after reset it is not.
+        "ten recessive bits after reset are enough": (0, r"switched on [\d.]+ bits after the start, .* need the last 4 of six", node(19)),
+        "sees no start in the third bit of the pause after a remote frame": (0, r"a start right after a frame without data: txd is", node(20)),
+        "sends one bit late after a remote frame": (0, r"own frames right after a remote frame: txd is", node(21)),
+        "sends its flag one bit late": (0, r"a start right after a frame without data: txd is .* for 5\.00 bits, need .* for 6\.00 bits", node(17)),
+    },
 }
 
 
@@ -358,9 +462,8 @@ def wrapper(name, change, parameters):
     lines += [f"{name}_inside{' #(' + inner + ')' if inner else ''} core ({links});", "endmodule", ""]
     if change.get("sheet"):
         lines[0] = lines[0].replace(f"module {name}", f"module {name}_linked", 1)
-        lines += [f"module {name} (\n    {PORTS}\n);", change["sheet"],
-                  f"{name}_linked linked (run, rst, uio_in, uio_out, uio_oe, pins, uo_out, in_data, in_valid, in_ready, from_data, from_valid,",
-                  "    waiting != 4);", "endmodule", ""]
+        lines += [CROSSING if "link_crossing" in change["sheet"] else "",
+                  f"module {name} (\n    {PORTS}\n);", change["sheet"].replace("LINKED", f"{name}_linked"), "endmodule", ""]
     if change.get("link"):
         given = "".join(f", .{n}({n})" for n in names)[2:]
         lines[0] = lines[0].replace(f"module {name}", f"module {name}_linked", 1)

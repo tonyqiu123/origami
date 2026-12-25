@@ -294,6 +294,26 @@ def close_starts(speed_error=0.0):
     return close
 
 
+CLOCK = BIT / 120       # a chip clock
+# A sheet ticks 80 chip clocks after an edge, or 105 in our model of it, and then once a bit. The start has to meet the one chip clock of that
+# tick, and the edge before it is only known to one chip clock. Steps of a third of it meet it for sure, whole ones may miss it.
+NEAR_TICK = [n / 3 for n in range(3 * 72, 3 * 90)]
+ALL_PHASES = [*range(72), *NEAR_TICK, *range(90, 100), *(n / 3 for n in range(300, 330)), *range(110, 121)]
+
+
+def any_phase(steps=ALL_PHASES):
+    def scene(stage):
+        """A frame on an idle bus, at each time within a bit. The clock of the node under test runs freely until the start bit comes, so once the
+        start comes just as that clock ticks. The node must not take one start bit for two, or miss it."""
+        start, r = 20 * BIT, random.Random(17)
+        for n in steps:
+            levels = raw(CanMessage(identifier(r, False)))
+            stage.play(levels, start)
+            start += (len(levels) + 4) * BIT + n * CLOCK
+        stage.play(raw(CanMessage(0x2A5)), start)
+    return scene
+
+
 def after_remote(stage):
     """A start in the third bit of the pause, after frames without data: remote ones, whole or broken off by an error, and some of length 0."""
     start, r = 20 * BIT, random.Random(14)
@@ -370,10 +390,16 @@ def flipped(m, step=1):
     return scene
 
 
+def places(m, first, step):
+    """Every `step`-th bit of a frame, and each of the ten behind the check sum, because each of those has a rule of its own."""
+    end = len(stuff(m.bits()))
+    return sorted({*range(first, end, step), *range(end, end + 10)})
+
+
 def disturbed(m, count, step=1, first=1):
     def scene(stage):
         """A third node drives 0 for `count` bits, from each bit of a frame on. The end of the frame is ten bits longer than the check sum."""
-        sender, bits = stage.node(), range(first, len(stuff(m.bits())) + 10, step)
+        sender, bits = stage.node(), places(m, first, step)
 
         def process(me):
             for bit in bits:
@@ -415,8 +441,8 @@ def overloads(stage):
                 busy.overload = n
                 if own:
                     stage.own(**message_args(SHORT[0]))
-                yield Wait(when=lambda pins: sender.idle)
-                yield Wait(until=me.now + (60 if own else 14) * BIT)
+                yield Wait(when=lambda pins, k=len(sender.sent): len(sender.sent) > k)   # in the last bit of its frame
+                yield Wait(until=me.now + (14 * n + 30 if own else 60) * BIT)
             busy.overload = n                   # and now the frame of the node under test is on the bus
             yield Wait(until=me.now + 120 * BIT)
     stage.script(process)
@@ -452,9 +478,8 @@ def together(pairs):
                 for rival, m in zip(rivals, others):
                     rival.send(**message_args(m))
                 yield Wait(until=me.now + 60 * BIT)
-                yield Wait(when=lambda pins: all(n.idle for n in stage.nodes))
                 count = 0
-                while count < 14:                       # until the node under test has nothing to send any more
+                while count < 14:                       # until nobody has anything to send any more
                     begin = me.now
                     yield Wait(until=begin + BIT, when=lambda pins: pins["rx"] == 0)
                     count = count + 1 if me.pins["rx"] else 0
@@ -507,7 +532,7 @@ def three_at_once(stage):
 def own_disturbed(m, level=0, step=1, first=0):
     def scene(stage):
         """The same for a frame of the node under test: 0 on the wire at each bit, or with level=1 a cut wire there. An opener frame makes it start at a known time."""
-        other, bits = stage.node(), range(first, len(stuff(m.bits())) + (10 if level == 0 else 0), step)
+        other, bits = stage.node(), range(first, len(stuff(m.bits())), step) if level else places(m, first, step)
 
         def process(me):
             for bit in bits:
@@ -516,7 +541,7 @@ def own_disturbed(m, level=0, step=1, first=0):
                 yield Wait(when=lambda pins: pins["rx"] == 0)
                 yield Wait(until=me.now + 20 * BIT)
                 stage.own(**message_args(m))
-                yield Wait(when=lambda pins: other.idle)
+                yield Wait(when=lambda pins, n=len(other.sent): len(other.sent) > n)     # in the last bit of its frame
                 yield Wait(when=lambda pins: pins["rx"] == 1)
                 yield Wait(when=lambda pins: pins["rx"] == 0)
                 start = me.now
