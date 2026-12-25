@@ -22,7 +22,7 @@ import usb_traffic                                                  # noqa: E402
 from usb_packets import UsbPackets                                  # noqa: E402
 from checkers import can, i2c, i2s, jtag, onewire, ps2, spi, swd, uart, usb, ws2812       # noqa: E402
 from checkers.models import (CanNode, ClockStretcher, Eeprom, I2cController, I2sClock, I2sReceiver, I2sTransmitter,      # noqa: E402
-                             JtagHost, JtagTap, OneWireThermometer, Ps2Device, SpiController, SpiFlash, SwdHost, UartPeer, UsbDevice,
+                             JtagHost, JtagTap, OneWireThermometer, Ps2Device, SpiController, SpiPeer, SwdHost, UartPeer, UsbDevice,
                              Ws2812Chain)
 from checkers.trace import Trace, bits_lsb, from_lsb, from_msb      # noqa: E402
 
@@ -271,11 +271,22 @@ async def test_uart(dut, baud):
         dut._log.info(f"measured {1e9 / report.bit_ns:.0f} baud for {baud}")
     if can_receive:
         assert bench.got == BYTES
+        # A sender at exactly the right speed asks for nothing: a receiver may then look anywhere in a bit. So the characters come again without a
+        # pause, from the slowest and from the fastest sender of ITU-T V.14, section 3 b.
+        for error in uart.SENDER_RANGE:
+            start = len(bench.got)
+            peer.send(BYTES, speed_error=error)
+            await bench.clock(round((10 * len(BYTES) / (1 + error) + 6) * bit))
+            assert bench.got[start:] == BYTES, f"from a sender that is {100 * error:+.1f} % off: {bench.got[start:]}"
+        dut._log.info(f"measured right bytes from senders that are {' and '.join(f'{100 * e:+.1f} %' for e in uart.SENDER_RANGE)} off")
 
 
 async def test_spi_controller(dut, hz, **limits):
-    flash = SpiFlash()
-    bench = Bench(dut, [flash])
+    """These controllers send one byte for each select. A flash answers from the second byte on, so with one the controller only ever hears a wire
+    that nobody drives. The other side here is a microcontroller in slave mode, which sends while it listens."""
+    replies = [0x2C, *BYTES[::-1]]
+    peer = SpiPeer(0, replies)
+    bench = Bench(dut, [peer])
     await bench.reset()
     await bench.clock(10)
     bench.to_send = [0x9F, *BYTES]
@@ -284,7 +295,9 @@ async def test_spi_controller(dut, hz, **limits):
     report = spi.check(bench.trace, 0, **limits)
     report_ok(report)
     assert report.mosi == [0x9F, *BYTES]
-    assert report.miso == bench.got
+    assert peer.received == report.mosi and not peer.cut, f"the other side took {peer.received} and {peer.cut} cut bytes, on the wire was {report.mosi}"
+    assert report.miso == replies, f"MISO had {report.miso}, need {replies}"
+    assert bench.got == replies, f"received {bench.got}, the other side sent {replies}"
     assert report.clock_hz > 0.99 * hz
     # One select without a clock edge is allowed before the first byte, and nowhere else. checkers/DISPUTES.md, 1.
     transfers = spi.used_transfers(report, bench.trace)
@@ -300,12 +313,22 @@ async def test_spi_target(dut, hz, frames, expect_out, expect_miso, preload=()):
     await bench.clock(20)
     for frame in frames:
         host.transfer(frame)
-    await bench.until(lambda: len(host.results) == len(frames), 100_000)
+    # Then a select that ends inside a byte. Its bits are lost, and all goes on as before.
+    host.transfer([0xFF], bits=3)
+    for frame in frames:
+        host.transfer(frame)
+    await bench.until(lambda: len(host.results) == 2 * len(frames) + 1, 100_000)
     await bench.clock(20)
-    assert bench.got == expect_out, bench.got
-    assert [r.received for r in host.results] == expect_miso, host.results
+    assert bench.got == 2 * expect_out, bench.got
+    assert [r.received for r in host.results] == [*expect_miso, [], *expect_miso], host.results
+    report = spi.check(bench.trace, 0)
+    assert [v.rule for v in report.violations].count("spi.word") == 1, "the select that ends inside a byte"
+    report.violations = [v for v in report.violations if v.rule != "spi.word"]
+    report_ok(report)
+    if bench.pins["miso"][0] == "uio":          # an output that is always driven cannot let go of the wire
+        clock_ns = 1e9 / CORE["virtual_clock_hz"]
+        check_driven(bench, "miso", "cs_n", clock_ns * (1 + 1 / STEPS) + 1)
     dut._log.info("measured the right bytes both ways")
-    report_ok(spi.check(bench.trace, 0))
 
 
 async def test_i2c_target(dut, speed, f_scl=None):
@@ -314,14 +337,20 @@ async def test_i2c_target(dut, speed, f_scl=None):
     await bench.reset()
     await bench.clock(20)
     bench.to_send = [0x12, 0xED]
-    host.write(0x50, [0xA5, 0x3C, 0x00])
+    host.write(0x50, [0x35, 0xC8, 0x00])            # no byte but the last is the same backwards
     host.read(0x51, 1)
     host.read(0x50, 2)
     await bench.until(lambda: len(host.results) == 3, 20_000)
     await bench.clock(20)
     assert [r.ok for r in host.results] == [True, False, True], host.results
     assert host.results[2].data == [0x12, 0xED]
-    assert bench.got == [0xA5, 0x3C, 0x00], bench.got
+    assert bench.got == [0x35, 0xC8, 0x00], bench.got
+    bench.to_send = [0x2F, 0x9B]
+    host.write_read(0x50, [0x6B], 2)                # a repeated START between the two parts, UM10204 3.1.10
+    await bench.until(lambda: len(host.results) == 4, 20_000)
+    await bench.clock(20)
+    assert host.results[3].ok and host.results[3].data == [0x2F, 0x9B] and bench.got[3:] == [0x6B], \
+        f"a repeated START: {host.results[3]}, received {bench.got[3:]}"
     report = i2c.check(bench.trace, speed)
     report_ok(report)
 
@@ -636,10 +665,10 @@ async def test_ws2812(dut):
     bench = Bench(dut, [led])
     await bench.reset()
     await bench.clock(20)
+    # Both colours are offered at once, so the core itself has to keep the pause that makes the LED take the first one over.
     colours = [(0x12, 0xFF, 0x00), (0x80, 0x01, 0xA5)]
-    for n, (red, green, blue) in enumerate(colours, 1):
-        bench.to_send = [green, red, blue]
-        await bench.until(lambda: len(led.frames) == n, 5000)
+    bench.to_send = [byte for red, green, blue in colours for byte in (green, red, blue)]
+    await bench.until(lambda: len(led.frames) == len(colours), 10_000)
     report = ws2812.check(bench.trace, "dout")
     report_ok(report)
     assert led.frames == report.frames == [[c] for c in colours], (led.frames, report.frames)
@@ -670,6 +699,9 @@ async def test_i2s_receive(dut, rate):
     report = i2s.check(bench.trace, word_bits=8, sample_rate=rate)
     dut._log.info(f"result: {bench.got}")
     assert within(BYTES[:12], bench.got), bench.got
+    # The link does not say which word is the left one. Its place does: the shell promises left and right in turn.
+    first = next(n for n in range(len(bench.got)) if bench.got[n:n + 12] == BYTES[:12])
+    assert first % 2 == 0, f"left and right have changed places: the first left word is number {first} of {bench.got}"
     report_ok(report)
 
 
@@ -850,14 +882,14 @@ async def test_can(dut, rate, own_id, other_id):
     bench.to_send = [0x4F, 0x00, 0xFF, 0x55]
     await bench.until(lambda: node.received, 500 * bit)
     await bench.clock(20 * bit)
-    node.send(other_id, b"\xa5\x00\xff")
+    node.send(other_id, b"\x35\x00\xc8")
     await bench.until(lambda: node.sent and len(bench.got) >= 3, 500 * bit)
     await bench.clock(20 * bit)
     dut._log.info(f"result: {node.received}, received {bench.got}, errors {node.errors}")
     report = can.check(bench.trace, rate, "can_rx", node="can_tx")
     report_ok(report)
-    assert report.data == [(own_id, b"\x4f\x00\xff\x55"), (other_id, b"\xa5\x00\xff")], report.data
-    assert bench.got == [0xA5, 0x00, 0xFF] and not node.errors
+    assert report.data == [(own_id, b"\x4f\x00\xff\x55"), (other_id, b"\x35\x00\xc8")], report.data
+    assert bench.got == [0x35, 0x00, 0xC8] and not node.errors, (bench.got, node.errors)
 
 
 async def test_ps2_host(dut):
@@ -875,7 +907,7 @@ async def test_ps2_host(dut):
 
 async def test_onewire_master(dut):
     """Skip ROM and Read Scratchpad, with the commands of the shell: 0Ah reset, 08h and 09h a time slot."""
-    sensor = OneWireThermometer()
+    sensor = OneWireThermometer(hold_us=15)     # a bit that is read has to be there for 15 us from the start of the slot. DS18B20, Read Time Slots
     bench = Bench(dut, [sensor])
     await bench.reset()
     await bench.clock(20)
@@ -891,6 +923,10 @@ async def test_onewire_master(dut):
     assert bits[0] == 0, "no presence pulse seen"
     assert data == bytes(sensor.scratchpad) + bytes([onewire.crc8(sensor.scratchpad)])
     assert [a.read for a in report.accesses] == [data]
+    bench.models.remove(sensor)
+    bench.to_send = [0x0A]
+    await bench.until(lambda: len(bench.got) == count + 1, 2000)
+    assert bench.got[-1] & 1, "a presence pulse is told although nobody is there"
 
 
 async def test_swd_gateway(dut, dpidr, ap_idr, magic):
@@ -899,7 +935,7 @@ async def test_swd_gateway(dut, dpidr, ap_idr, magic):
     bench = Bench(dut, [host])
     await bench.reset()
     await bench.clock(20)
-    bench.to_send = [0x5A]                  # nothing takes it, so it stays on in_data
+    bench.to_send = [0x35]                  # nothing takes it, so it stays on in_data
     ctrl, select, last = 0x4, 0x8, 0xC
     host.connect()
     host.read(False, 0x0)
@@ -919,9 +955,36 @@ async def test_swd_gateway(dut, dpidr, ap_idr, magic):
     dut._log.info(f"result: {[(a, None if d is None else hex(d)) for a, d in host.results]}, uo_out {dut.uo_out.value}")
     done = [data for ack, data in host.results if ack == swd.OK]
     assert len(done) == 14, host.results
-    assert (done[0], done[4], done[7], done[10]) == (dpidr, ap_idr, magic, 0x5A)
+    assert (done[0], done[4], done[7], done[10]) == (dpidr, ap_idr, magic, 0x35)
     assert int(dut.uo_out.value) == 0xA5 & 0x3F
-    report_ok(swd.check(bench.trace))
+
+    async def finish():
+        await bench.until(lambda: quiet(host), 40_000)
+        await bench.clock(200)
+
+    # A request with a wrong parity has no answer, IHI 0031 B4.2.5. After a line reset the target answers again.
+    host.tamper = lambda bits: [b ^ (n == 5) for n, b in enumerate(bits)]
+    host.read(False, 0x0)
+    await finish()
+    host.tamper = None
+    assert host.results[-1] == (7, None), f"a request with a wrong parity has the answer {host.results[-1]}"
+    host.connect()
+    host.read(False, 0x0)
+    await finish()
+    assert host.results[-1] == (swd.OK, dpidr), f"after a request with a wrong parity and a line reset: {host.results[-1]}"
+    # A write with a wrong data parity is not carried out, and WDATAERR, bit 7 of CTRL/STAT, tells it. B4.2.4 and B2.2.2
+    host.write(True, 0x8, 0x1A, wrong_parity=True)
+    host.read(False, ctrl)
+    await finish()
+    status = host.results[-1]
+    assert int(dut.uo_out.value) == 0xA5 & 0x3F, f"a write with a wrong parity is carried out: the outputs are {dut.uo_out.value}"
+    assert status[0] == swd.OK and status[1] >> 7 & 1, f"a write with a wrong parity, and CTRL/STAT is {status}"
+    report = swd.check(bench.trace)
+    wanted = Counter({"swd.parity": 1, "swd.write_parity": 1})
+    rules = Counter(v.rule for v in report.violations)
+    report.violations = [v for v in report.violations if rules[v.rule] != wanted[v.rule]]
+    report_ok(report)
+    assert rules == wanted, (rules - wanted, wanted - rules)
 
 
 async def test_swd_target(dut):
@@ -1257,9 +1320,9 @@ TESTS = {
     "spi_master_nandland": lambda dut: test_spi_controller(dut, 500e3, **{**FLASH, "trail_ns": 0}),
     "spi_master_cs_nandland": lambda dut: test_spi_controller(dut, 500e3, **FLASH),
     "spi_module_janschiefer": lambda dut: test_spi_controller(dut, 500e3, **FLASH),
-    "spi_slave_nandland": lambda dut: test_spi_target(dut, 500e3, [[0xA5], [0x3C]], [0xA5, 0x3C], [[0x96], [0x96]], [0x96]),
-    # Write 0x5A and 0xC3 to registers 2 and 3 (command 10aaaaaa), then read (00aaaaaa).
-    "spireg_opensatellite": lambda dut: test_spi_target(dut, 250e3, [[0x82, 0x5A, 0xC3], [0x02, 0x00]], [0x5A, 0xC3],
+    "spi_slave_nandland": lambda dut: test_spi_target(dut, 500e3, [[0x35], [0xC8]], [0x35, 0xC8], [[0x96], [0x96]], [0x96]),
+    # Write 0x35 and 0xC8 to registers 2 and 3 (command 10aaaaaa), then read (00aaaaaa).
+    "spireg_opensatellite": lambda dut: test_spi_target(dut, 250e3, [[0x82, 0x35, 0xC8], [0x02, 0x00]], [0x35, 0xC8],
                                                         [[0, 0, 0], [0, 0x77]], [0x77]),
     "ws2812_sequence_splinedrive": lambda dut: test_ws2812(dut),
     "i2s_top_tx_matejgomboc": lambda dut: test_i2s_transmit(dut, 7812.5),

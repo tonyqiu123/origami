@@ -209,6 +209,42 @@ async def after_reset(dut):
 
 
 @cocotb.test()
+async def end_of_reset(dut):
+    """The reset ends at the second clock edge after rst_n rises. A transfer that begins behind that edge is right, and one whose first clock pulse
+    was over before the first edge has lost it. The text does not say what becomes of the starts in between, so they are only counted."""
+    r = random.Random(SEED)
+    board = Board(dut)
+    port = board.port
+    await board.start()
+    await port.write(0, [0] * 256)
+    right, wrong = [], []
+    for early in 2 * list(range(-44, 9)):                   # quarters of a clock from the second edge to the fall of select
+        value = r.getrandbits(64) | 1
+        await port.set(0, 8, 0xFF, 0x3F)
+        dut.rst_n.value = 0
+        rise = FIRST + (int(board.clock()) + 16) * CLOCK + r.randrange(100, CLOCK - 100)        # anywhere in a clock, but not on its edge
+        first = rise + CLOCK - (rise - FIRST) % CLOCK
+        begin = first + CLOCK + early * CLOCK // 4 + CLOCK // 8
+
+        async def release():
+            await Timer(rise - Port.time(), "ps")
+            dut.rst_n.value = 1
+        cocotb.start_soon(release())
+        await Timer(begin - Port.time(), "ps")
+        await port.write(0, [value], 5)
+        same = await port.read(0, 1, 5) == [value]
+        (right if same else wrong).append(early / 4)
+        where = f"rst_n rose {(first - rise) / CLOCK:.2f} clocks before an edge, and select fell {(begin - first) / CLOCK - 1:+.2f} clocks from the one after it"
+        assert same or early < 0, f"the first transfer after a reset is lost: {where}"
+        assert not same or begin + port.lead + port.half >= first, f"a clock pulse in the reset counts: {where}"
+        if early >= 0:
+            assert int(dut.oe.value) == 0 and await read_state(port, 0) == [1] + [0] * 31, f"the state after a reset: {where}"
+    await Timer(-Port.time() % CLOCK, "ps")                 # back to the middle of a clock, as start() wants it
+    dut._log.info(f"measured {len(right)} right and {len(wrong)} lost transfers, the last one lost began {max(wrong)} clocks from the second edge, "
+                  f"the first right one {min(right)}")
+
+
+@cocotb.test()
 async def cut_off(dut):
     """Every operation, cut off behind every bit. What was complete is done, the rest is thrown away."""
     r = random.Random(SEED)

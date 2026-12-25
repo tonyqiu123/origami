@@ -5,7 +5,7 @@ import pytest
 
 from .. import i2c, spi, uart
 from ..bench import Bench, Contention
-from ..models import ClockStretcher, Eeprom, I2cController, Model, SpiController, SpiFlash, UartPeer
+from ..models import ClockStretcher, Eeprom, I2cController, Model, SpiController, SpiFlash, SpiPeer, UartPeer
 
 MS = 1e6
 
@@ -40,6 +40,18 @@ def test_uart_tolerates_two_percent():
         assert uart.check(trace, 115200, "x", speed_tolerance=0.021).ok
 
 
+def test_uart_a_speed_for_some_characters():
+    a, b = pair()
+    data = [0x4F, 0x00, 0xFF, 0x55, 0x80]
+    for error in (0.0, *uart.SENDER_RANGE):
+        a.send(data, gap_bits=1, speed_error=error)
+    trace = Bench(a, b).run(5 * MS)
+    assert b.received == 3 * data and not b.errors
+    starts = [f.time for f in uart.check(trace, 115200, "x", speed_tolerance=0.03).frames]
+    bits = [(starts[n + 1] - starts[n]) / 11 for n in (0, 5, 10)]
+    assert bits == pytest.approx([1e9 / 115200 / (1 + error) for error in (0.0, *uart.SENDER_RANGE)], rel=1e-6)
+
+
 @pytest.mark.parametrize("fault, rule, seen", [
     (dict(flip_parity=True), "uart.parity", "parity"),
     (dict(bad_stop=True), "uart.stop", "stop"),
@@ -63,6 +75,38 @@ def test_uart_break():
 
 
 # SPI
+
+@pytest.mark.parametrize("mode", range(4))
+def test_spi_peer_answers_in_the_same_byte(mode):
+    there, back = [0x4F, 0x01, 0x80, 0x72, 0x35], [0x2C, 0xFF, 0x00, 0x96, 0x13, 0x77]
+    host, peer = SpiController(mode, 5e6), SpiPeer(mode, back)
+    for words in (there[:1], there[1:4], [], there[4:]):
+        host.transfer(words)
+    trace = Bench(host, peer).run(10_000)
+    assert peer.received == there and not peer.cut
+    assert [r.received for r in host.results] == [back[:1], back[1:4], [], back[4:5]]
+    report = spi.check(trace, mode)
+    assert report.ok and [t.miso for t in report.transfers if t.mosi] == [back[:1], back[1:4], back[4:5]]
+    assert peer.drives["miso"] is None
+
+
+@pytest.mark.parametrize("mode", range(4))
+def test_spi_peer_and_a_cut_select(mode):
+    host, peer = SpiController(mode, 5e6), SpiPeer(mode, [0x2C, 0x96])
+    host.transfer([0xFF], bits=3)
+    host.transfer([0x4F, 0x80])
+    Bench(host, peer).run(10_000)
+    assert peer.received == [0x4F, 0x80] and peer.cut == 1
+    assert host.results[1].received == [0x96, 0x00]         # the byte that was begun is gone, and without a reply it sends 0
+
+
+@pytest.mark.parametrize("wrong", [1, 2])
+def test_spi_peer_sees_a_controller_of_another_mode(wrong):
+    host, peer = SpiController(wrong, 5e6), SpiPeer(0, [0x2C, 0x96])
+    host.transfer([0x4F, 0x81])
+    Bench(host, peer).run(10_000)
+    assert peer.received != [0x4F, 0x81] or host.results[0].received != [0x2C, 0x96]
+
 
 def spi_run(mode, transfers, until, flash=None, hz=10e6, **settings):
     flash = flash or SpiFlash()
