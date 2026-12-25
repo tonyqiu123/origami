@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Stands in front of the real rsvg-convert while the GDS workflow draws its preview picture.
+
+librsvg refuses a drawing with more than 500,000 references. One 256 x 64 memory has 273,000, nearly all of them its bit cells, so a chip with
+two memories is refused, and Tiny Tapeout's script then falls back to a renderer that had not finished after 20 minutes. This script calls the real tool. Only if that
+says "exceeded", it takes the bit cells out of the drawing and calls it again. The picture shows the memories without their cells.
+The layout and every check of it are not touched: the picture is made last, from a copy.
+"""
+import re
+import subprocess
+import sys
+
+REAL = '/usr/bin/rsvg-convert'
+HIDE = re.compile(r'<g id="RM_IHPSG13_1P_(COLUMN|BITKIT)')
+
+first = subprocess.run([REAL, *sys.argv[1:]], capture_output=True)
+if first.returncode and b'exceeded' in first.stderr:
+    svg = next(a for a in sys.argv[1:] if a.endswith('.svg'))
+    lines, left_out, hidden = [], 0, False
+    with open(svg, encoding='utf-8') as f:
+        for line in f:
+            if line.startswith('<g id='): hidden = bool(HIDE.match(line))
+            if hidden and line.startswith('<use'): left_out += 1
+            else: lines.append(line)
+    with open(svg + '.small.svg', 'w', encoding='utf-8') as f: f.writelines(lines)
+    print(f'preview without the bit cells of the memories: {left_out} references taken out', file=sys.stderr)
+    first = subprocess.run([REAL, *[a if a != svg else svg + '.small.svg' for a in sys.argv[1:]]], capture_output=True)
+sys.stderr.buffer.write(first.stderr)
+sys.exit(first.returncode)
