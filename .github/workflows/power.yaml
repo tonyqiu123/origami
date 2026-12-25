@@ -1,6 +1,6 @@
 name: power
 # Tests the power check of the gds workflow (librelane_plugin_power_check.py) on a finished layout: it must pass the layout as it is, and it must
-# reject the same layout with the power stripes over the SRAMs cut out.
+# reject the same layout with the power stripes over the SRAMs cut out. The same for power_shorts.py and a layout with one via on the wrong stripe.
 on:
   workflow_run:
     workflows: [gds]
@@ -35,6 +35,12 @@ jobs:
             python3 -m librelane.steps run --id Project.IRDropReport --config $STEP/config.json --state-in $1 --output $2 \
             --pdk-root /home/runner/.ciel/ciel/ihp-sg13/versions/$PDK_VERSION
           SH
+      - name: No supply metal touches ground metal, and a layout with one via on the wrong stripe is rejected
+        run: |
+          DEF=$(python3 -c "import json,sys; print(json.load(open('$STEP/state_in.json'))['def'])")
+          python3 power_shorts.py $DEF
+          python3 test/power/plant_short.py $DEF shorted.def
+          if python3 power_shorts.py shorted.def; then echo 'a short was accepted'; exit 1; fi
       - name: The layout as it is
         run: |
           bash check.sh $STEP/state_in.json checked

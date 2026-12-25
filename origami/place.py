@@ -64,20 +64,20 @@ def place(j, moves):
     if j.get('pins'): raise PlaceError('the pins of this program have moved already')
     j, to = copy.deepcopy(j), addresses(moves)
     moved = {a >> 3 for a in to}
-    at = lambda a: to.get(a, a)
-    words = []
-    for x in j['words']:
-        w = Word.decode(int(x, 16))
-        if operands(w) & moved: raise PlaceError(f'"{w.text()}" uses a whole byte of pins, so its pins cannot move')
-        w.a, w.b, w.c, w.d = map(at, (w.a, w.b, w.c, w.d))
-        words.append(f'{w.encode():016x}')
-    bits = {8 * b + i: v >> i & 1 for b, v in enumerate(j['image']) for i in range(8)}
-    new = {at(a): v for a, v in bits.items()}
-    j['image'] = [sum(new[8 * b + i] << i for i in range(8)) for b in range(32)]
-    j['words'] = words
+    at = lambda a: a & ~255 | to.get(a & 255, a & 255)      # above 255: the second sheet of a design
+    o = orders(moves)
+    for sheet in j.get('sheets', [j]):          # a design over two sheets has two word lists
+        words = []
+        for x in sheet['words']:
+            w = Word.decode(int(x, 16))
+            if operands(w) & moved: raise PlaceError(f'"{w.text()}" uses a whole byte of pins, so its pins cannot move')
+            w.a, w.b, w.c, w.d = map(at, (w.a, w.b, w.c, w.d))
+            words.append(f'{w.encode():016x}')
+        new = {at(8 * b + i): v >> i & 1 for b, v in enumerate(sheet['image']) for i in range(8)}
+        sheet['image'], sheet['words'] = [sum(new[8 * b + i] << i for i in range(8)) for b in range(32)], words
+        sheet['own'] = {k: sum((sheet['own'][k] >> i & 1) << o[g][i] for i in range(WIDTH[g])) for k, g in (('uio', 'uio'), ('uo', 'uo_out'))}
+    if 'owner' in j: j['owner'] = {str(at(int(a))): s for a, s in j['owner'].items()}
     j['held'] = sorted(map(at, j['held']))
     j['registers'] = {n: [[at(v[0]), v[1]] if isinstance(v, list) else v for v in r] for n, r in j['registers'].items()}
-    o = orders(moves)
-    j['own'] = {k: sum((j['own'][k] >> i & 1) << o[g][i] for i in range(WIDTH[g])) for k, g in (('uio', 'uio'), ('uo', 'uo_out'))}
     j['pins'], j['proof'] = dict(moves or {}), None
     return j

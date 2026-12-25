@@ -327,7 +327,7 @@ def finish_split(r):
     r.held = sorted(set(r.prog.image) | {a for a in r.prog.unit_bits if a not in used})     # state bits that must keep their starting value
     r.sheets = [emit(r.prog, r.s, None, s) for s in (0, 1)]
     r.images = [[sum(m[256 * s + 8 * b + i] << i for i in range(8)) for b in range(32)] for s in (0, 1)]
-    r.addr, r.owner, r.commit = r.prog.addr, r.prog.owner, r.s.commit
+    r.addr, r.inv, r.owner, r.commit, r.links = r.prog.addr, r.prog.L.inv, r.prog.owner, r.s.commit, [x or 0 for x in r.prog.links]
     return r
 
 

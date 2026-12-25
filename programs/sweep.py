@@ -1,6 +1,6 @@
 """How short can a program get, and how much luck is in it? Compiles one core of the pool many times and proves the best result.
 
-  python programs/sweep.py NAME [--seeds 1-8] [--minutes 30]
+  python programs/sweep.py NAME [--seeds 1-8] [--minutes 30] [--sheets 2]
 
 Each seed is compiled with both table mappers. If no program is fast enough, the core is also split into pages by each register of 2 to 5 bits.
 Writes programs/build/sweep_NAME.json and prints one table row. It ends with an error only if the tool itself breaks: a core that does not fit is a result.
@@ -16,14 +16,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, HERE]
 from build import CLOCK_HZ, sources                                             # noqa: E402
-from origami.__main__ import build                                              # noqa: E402
+from origami.__main__ import build, total                                              # noqa: E402
 from origami.front import Design                                                # noqa: E402
 
 
 def attempt(files, top, config):
     try: r = build(files, top, do_prove=False, log=lambda *_: None, **config)[0]
     except Exception as e: return config, None, None, f'{type(e).__name__}: {str(e).strip()[-160:]}'
-    return config, r.n, len(r.words), ''
+    return config, r.n, total(r), ''
 
 
 def option(name, default): return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
@@ -36,6 +36,7 @@ def main():
     core = next(c for c in json.load(open(os.path.join(ROOT, 'cores', 'pool.json')))['cores'] if c['name'] == name)
     known = json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {})
     need = known.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
+    if option('--sheets', ''): known['sheets'] = int(option('--sheets', ''))
     allowed = CLOCK_HZ // need if isinstance(need, int) else None
     top, files = sources(core)
     out = {'name': name, 'protocol': core['protocol'], 'role': core['role'], 'allowed': allowed, 'best': None, 'proved': False, 'why': '', 'tries': []}
@@ -56,7 +57,7 @@ def main():
     except Exception as e: regs, out['why'] = None, f'{type(e).__name__}: {str(e).strip()[-300:]}'
     if regs is not None:
         run([{**known, 'seed': s, 'abc': a} for s in range(lo, hi + 1) for a in (False, True)])
-        if not fits() and 'page' not in known and time.time() < end:
+        if not fits() and 'page' not in known and known.get('sheets', 1) == 1 and time.time() < end:
             run([{**known, 'page': n, 'seed': 1, 'abc': False} for n, b in regs.items() if 2 <= len(b) <= 5])
         if good():
             config, n, words, _ = best()

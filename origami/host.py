@@ -46,6 +46,17 @@ def divider(clock_hz, virtual_hz):
     return (n >> 8) - 1, n & 255
 
 
+def load_program(j, sheets):
+    """Load a program file into one sheet, or into two for a design that is spread over two. The first of `sheets` is the leader."""
+    parts = j.get('sheets', [j])
+    assert len(sheets) == len(parts)
+    out = []
+    for s, x in zip(sheets, parts): out += load(s, [int(w, 16) for w in x['words']], x['image'], x['own']['uio'], x['own']['uo']) + [config(s, PEER, 0)]
+    if len(parts) == 2:                         # each sees the other, and the second starts its passes with the first
+        out += [config(sheets[0], PEER, sheets[1]), config(sheets[1], PEER, FOLLOW | sheets[0]), config(sheets[1], MODE, RUNNING)]
+    return out
+
+
 def free_run(sheet, clock_hz, virtual_hz):
     p, f = divider(clock_hz, virtual_hz)
     return [config(sheet, PERIOD, p & 255, p >> 8, f), config(sheet, MODE, RUNNING | TIMER)]

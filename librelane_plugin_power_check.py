@@ -1,5 +1,9 @@
 """
-LibreLane plugin: the IR-drop report for a layout with IHP SRAM blocks. Ours, not part of the Tiny Tapeout example.
+LibreLane plugin: two checks of the power grid for a layout with IHP SRAM blocks. Ours, not part of the Tiny Tapeout example.
+
+Project.PowerShorts runs right after the grid is made and stops the flow if supply metal touches ground metal, see power_shorts.py.
+
+Project.IRDropReport is the IR-drop report without a false alarm.
 
 Why: since LibreLane 3.1.0, OpenROAD calls a power stripe over a LEF blockage of a block a short. The LEF of the IHP SRAMs has Metal4 blockages
 between the VDD! and the VDDARRAY! pins, and the stripes of Project.ExtendPowerStripes must cross them. The real layout has no metal there, so this
@@ -14,10 +18,14 @@ PDK's own files.
 """
 import os
 import re
+import sys
 
 from librelane.logging import info
 from librelane.state import DesignFormat, State
 from librelane.steps import OpenROAD, Step, StepError
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from power_shorts import shorts                 # noqa: E402
 
 LAYER, GDS_LAYER = 'Metal4', 50                  # drawn metal is datatype 0, fill is 22
 SUPPLY = ('VDD!', 'VDDARRAY!')
@@ -91,3 +99,17 @@ class IRDropReport(OpenROAD.IRDropReport):
             f.write('\n'.join([f'read_lef {{{p}}}' for p in lefs] + [f'read_def {{{state_in[DesignFormat.DEF]}}}', f'write_db {{{odb}}}', 'exit', '']))
         self.run_subprocess([self.get_openroad_path(), '-exit', '-no_splash', script], log_to=os.path.join(folder, 'check_only.log'))
         return super().run(State(state_in, overrides={DesignFormat.ODB: type(state_in[DesignFormat.DEF])(odb)}, metrics=state_in.metrics), **kwargs)
+
+
+@Step.factory.register()
+class PowerShorts(Step):
+    id = 'Project.PowerShorts'
+    name = 'No Supply Metal Touches Ground Metal'
+    inputs = [DesignFormat.DEF]
+    outputs = []
+
+    def run(self, state_in, **kwargs):
+        with open(str(state_in[DesignFormat.DEF]), encoding='utf-8') as f: bad, n = shorts(f.read())
+        if bad: raise StepError(f'VPWR touches VGND in {len(bad)} places, the first on {bad[0][0]} at {bad[0][1]} and {bad[0][2]} (DEF units)')
+        info(f'{n} shapes of VPWR and VGND, none of one touches one of the other')
+        return {}, {'project__power_shorts__count': 0}

@@ -17,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-from origami.__main__ import as_dict, build
+from origami.__main__ import as_dict, build, total
 
 CLOCK_HZ = 60_000_000
 PERMISSIVE = {'MIT', 'MIT-0', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0'}
@@ -44,7 +44,7 @@ def published(names, pool):
             r = Held(j, files)
             proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n + '_moved' * bool(moves))), j['virtual_clock_hz']
             if not need or need * r.n > CLOCK_HZ: raise RuntimeError(f'{r.n} words a pass are too slow for {need} Hz')
-            rows.append(f'| {shown} | {r.n} | {len(r.words)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
+            rows.append(f'| {shown} | {r.n} | {total(r)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
         except Exception as e:
             rows.append(f'| {shown} | | | | FAILED |'); failed.append(shown); print(f'{shown}: FAILED: {e}')
     return '\n'.join(['| Published program | Words a pass | Words in all | Allowed | Proof of the file |', '|---|---|---|---|---|'] + rows), failed
@@ -79,7 +79,7 @@ def main():
             about = {'made_from': f"{core['repository']} at commit {core['commit']}, unchanged", 'licence': core['licence'], 'licence_text': text.splitlines()}
             json.dump({**about, **j}, open(os.path.join(HERE, n + '.json'), 'w'), indent=1)
         fits = 'unknown' if not need else 'yes' if need * r.n <= CLOCK_HZ else 'NO'
-        rows.append(f'| {n} | {r.n} | {len(r.words)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')
+        rows.append(f'| {n} | {r.n} | {total(r)} | {len(r.p.live)} | {need or ""} | {CLOCK_HZ // r.n} | {fits} | {"proved" if proof else "not proved"} |')
     table = '\n'.join(['| Program | Words a pass | Words in all | Flip-flops | Clock needed, Hz | Most at 60 MHz, Hz | Fits | Proof |', '|---|---|---|---|---|---|---|---|'] + rows)
     print(table)
     if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(table + '\n')
