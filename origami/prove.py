@@ -107,11 +107,12 @@ class Held:
     def __init__(self, j, files):
         from .compile import Problem
         from .front import Design
+        from .place import ports
         from types import SimpleNamespace as Space
         for f in files:
             if hashlib.sha256(open(f, 'rb').read()).hexdigest() != j['source'].get(os.path.basename(f)): raise RuntimeError(f'{f} is not the source of this program')
         d = Design(files, j['name'], j['parameters'])
-        self.p = Problem(d, j['fixed_inputs'])
+        self.p = Problem(d, j['fixed_inputs'], **dict(zip(('inputs', 'outputs'), ports(j.get('pins')))))
         if set(j['registers']) != set(d.regs): raise RuntimeError('the registers in the file are not those of the source')
         home = {b: a for n, bits in d.regs.items() for b, a in zip(bits, j['registers'][n], strict=True) if isinstance(a, list)}
         self.L = Space(addr={b: a[0] for b, a in home.items()}, inv={b: a[1] for b, a in home.items()})

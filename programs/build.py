@@ -5,7 +5,8 @@ Reads cores/pool.json for the sources (get them first with cores/fetch.py) and s
 Writes programs/build/NAME.json: the program, its starting state, the address of every register, and the proof report.
 With --publish a proved program is also written to programs/NAME.json, which is kept in the repository. A program is made from its core,
 so the file carries the core's own licence text. Only cores with a licence of PERMISSIVE are published; the others are built when needed.
-With --published nothing is compiled: the files programs/NAME.json themselves are proved again. So a change in the compiler cannot change or
+With --published nothing is compiled: the files programs/NAME.json themselves are proved again, and once more with the pins moved as in
+together.json. So a change in the compiler cannot change or
 break a published program.
 """
 import json
@@ -30,18 +31,22 @@ def sources(core):
 
 def published(names, pool):
     """Proves the kept files. One of a paged program's words, its starting state, or a register's place being wrong makes the proof fail."""
+    from origami.place import place
     from origami.prove import Held, prove
     rows, failed = [], []
-    for n in names or sorted(f[:-5] for f in os.listdir(HERE) if f.endswith('.json') and f != 'settings.json'):
-        j = json.load(open(os.path.join(HERE, n + '.json')))
+    kept = [(n, {}) for n in names or sorted(f[:-5] for f in os.listdir(HERE) if f.endswith('.json') and f[:-5] in pool)]
+    kept += [(c['program'], c['pins']) for c in json.load(open(os.path.join(HERE, 'together.json'))) if c['pins'] and (not names or c['program'] in names)]
+    for n, moves in kept:
+        j, shown = json.load(open(os.path.join(HERE, n + '.json'))), n + ' with its pins moved' * bool(moves)
+        if moves: j = place(j, moves)
         top, files = sources(pool[n])
         try:
             r = Held(j, files)
-            proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n)), pool[n].get('virtual_clock_hz')
+            proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n + '_moved' * bool(moves))), pool[n].get('virtual_clock_hz')
             if not need or need * r.n > CLOCK_HZ: raise RuntimeError(f'{r.n} words a pass are too slow for {need} Hz')
-            rows.append(f'| {n} | {r.n} | {len(r.words)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
+            rows.append(f'| {shown} | {r.n} | {len(r.words)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
         except Exception as e:
-            rows.append(f'| {n} | | | | FAILED |'); failed.append(n); print(f'{n}: FAILED: {e}')
+            rows.append(f'| {shown} | | | | FAILED |'); failed.append(shown); print(f'{shown}: FAILED: {e}')
     return '\n'.join(['| Published program | Words a pass | Words in all | Allowed | Proof of the file |', '|---|---|---|---|---|'] + rows), failed
 
 
