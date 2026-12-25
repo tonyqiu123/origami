@@ -21,6 +21,19 @@ What the planted faults showed about the benches themselves, all corrected since
   MDIO  A preamble with 31 ones and a bit that changes as MDC rises were rejected because the transceiver read nonsense, not because of the rule.
         Now the rules of the wire are judged before the data.
   JTAG  The bench of jtaglet wrote the one byte 0x5A, which is the same backwards, so a core that puts out the highest bit first got through. Now 0x35.
+  SPI, CAN  The same with 0x5A and 0xC3 for spireg, and with 0xA5, 0x00 and 0xFF for can_top. Now 0x35 and 0xC8 are among the bytes.
+  SPI   Controllers that take the lowest bit first, or read 0xFF whatever comes, got through: the flash of the bench answered nothing while they listened.
+        Now the other side sends a byte in each select.
+  UART  Receivers that look at a bit just after its beginning or just before its end got through, and in one of three benches one that is 6 % too fast.
+        The other side had the exact rate. Now it also sends 2.5 % too slowly and 2.3 % too fast, the ends of the extended range in V.14, section 3.
+  I2S   A receiver that takes left for right got through. The bench now looks at the place of the first word.
+  1-Wire  A controller that tells of a presence pulse although nobody is there got through. Now one reset is without a device.
+  1-Wire  "Reads just after the 15 us" got through, but it was no fault: it made the core read after 8 us, which is allowed. It is a control now, and another
+        one reads after 18 us. The other side held a 0 for 20 us before, now for the 15 us that a controller can count on.
+  CAN   "Does not acknowledge" and "acknowledges one bit late" got through because they never changed a bit. Corrected, they are found.
+  WS2812  For one round the bench asked the core for the pause between two refreshes, which is not its task. checkers/DISPUTES.md, 16
+A core that fails its bench as it is (spi_slave_nandland, uart8_hell03end, usb_hid_host_min_nand2mario) hides a fault that is added to it. Its list says how
+it fails, and the faults of the first two are in a reference core.
 """
 import os
 import re
@@ -217,7 +230,7 @@ def can_sheet(after=102, late=15, fault=None, shown="seen"):
 
 
 def reference(fault, core="usb_reference.v"):
-    """Another core of the same kind instead of ours. Some mistakes are in the middle of a core, where a wrapper cannot reach."""
+    """Another core of the same kind instead of the one of the pool. Some mistakes are in the middle of a core, where a wrapper cannot reach."""
     return {"core": core, "parameters": f"FAULT = {fault}"}
 
 
@@ -569,6 +582,323 @@ end""", "out_valid": "o_out_valid || waits", "out_data": "o_out_valid ? o_out_da
         "sends its flag one bit late": (0, r"a start right after a frame without data: txd is .* for 5\.00 bits, need .* for 6\.00 bits", node(17)),
     },
 }
+# The other 22 cores. Until the bench of jtaglet let a fault through, only the benches above had been tested with faults. These were chosen from the
+# protocols, before anybody knew which of them the benches find. Where a fault cannot be made at the pins of a core, a reference takes its place.
+TURNED = "{" + ", ".join(f"%s[{n}]" for n in range(8)) + "}"            # the bits of a byte the other way round
+COUNT = "reg [7:0] n = 0; always @(posedge clk) if (!rst && o_out_valid && out_ready && n != 255) n <= n + 1;"
+
+
+def loses(byte):
+    return {"extra": COUNT, "out_valid": f"o_out_valid && n != {byte}"}
+
+
+def slower(clocks):
+    """The core misses every clock with that number."""
+    return {"extra": f"reg [7:0] tick = 0; reg run = 1; always @(negedge clk) begin tick <= tick == {clocks - 1} ? 0 : tick + 1; run <= tick != 0; end",
+            "c_clk": "clk && run", "out_valid": "o_out_valid && run", "in_ready": "o_in_ready && run", "c_in_valid": "in_valid && run"}
+
+
+def uart(hz, baud, sends, receives, broken=None):
+    """What can be wrong with 8N1. X3.16 for the elements, X3.15 for the order of the bits, TL16C550C for a usual receiver.
+    `broken`: the bench rejects the core as it is, with this in the message. The faults are not in the core, so they count all the same."""
+    def fault(n):
+        return {"core": "uart_reference.v", "parameters": f"FAULT = {n}, HZ = {hz}, BAUD = {baud}"}
+    late = r"not done after \d+ clocks"
+    out = {"the core as it is: it fails" if broken else "none": (0, broken, {}), "none, another UART": (0, None, fault(0))}
+    if sends:
+        out |= {
+            "sends the highest bit first": (0, r"assert \[242, 0, 255, 170", fault(1)),
+            "sends a parity bit": (0, late, fault(2)),
+            "sends seven bits": (0, late + r"|assert \[207, 128", fault(3)),
+            "sends no stop element": (0, late, fault(4)),
+            "sends half a stop element": (0, r"uart\.stop", fault(5)),
+            "sends half a start element": (0, late + r"|'start'|uart\.(start|edge)", fault(6)),
+            "the line rests at 0": (0, late + r"|'(stop|break)'", fault(7)),
+            "sends every level the other way round": (0, late + r"|'(start|stop|break)'", fault(8)),
+            "a short wrong level in the middle of a bit": (0, r"assert \[71, 8, 247|uart\.edge", fault(9)),
+            "sends 6 % too slowly": (0, late + r"|'stop'|uart\.(speed|edge)|assert \[", fault(10)),
+            "sends 6 % too fast": (0, late + r"|'stop'|uart\.(speed|edge)|assert \[", fault(11)),
+            "does not send every fifth byte": (0, late, fault(12)),
+            "sends every fifth byte twice": (0, r"170, 170", fault(13)),
+            "sends a byte that nobody gave": (0, r"assert \[0, 79, 0, 255", fault(14)),
+        }
+    if receives:
+        wrong = late + r"|assert \["
+        out |= {
+            "takes the highest bit first": (0, r"assert \[242, 0, 255, 170", fault(21)),
+            "waits for a parity bit": (0, wrong, fault(22)),
+            "takes seven bits": (0, wrong, fault(23)),
+            # V.14, section 3 b: at -2.5 % or +2.3 % the last element is a quarter of a bit off its place, and these two look an eighth from its ends.
+            "looks at a bit just before its end": (0, r"from a sender that is [+]2\.3 % off", fault(24)),
+            "looks at a bit just after its beginning": (0, r"from a sender that is -2\.5 % off", fault(25)),
+            "needs a pause between two characters": (0, wrong, fault(26)),
+            "loses every fifth byte": (0, late, fault(27)),
+            "puts each byte out twice": (0, r"assert \[79, 79", fault(28)),
+            "takes every level the other way round": (0, wrong, fault(29)),
+        }
+        if not sends:
+            out |= {"receives 6 % too slowly": (0, wrong, fault(10)), "receives 6 % too fast": (0, wrong, fault(11))}
+    return out
+
+
+def spi_controller(late_select=False):
+    """Mode 0 of the Motorola SPI Block Guide, with one byte for each select. `late_select`: the select may rise with the last edge of SCK."""
+    def fault(n):
+        return reference(n, "spi_reference.v")
+    out = {
+        "none": (0, None, {}),
+        "none, another controller": (0, None, fault(0)),
+        "sends the lowest bit first": (0, r"assert \[249, 242", fault(1)),
+        "takes the lowest bit first": (0, r"received \[52, 150", fault(2)),
+        "SCK rests at 1": (0, r"spi\.(idle|phase)", fault(3)),
+        "MOSI changes as SCK rises": (0, r"spi\.(phase|setup|hold)", fault(4)),
+        "seven clocks": (0, r"spi\.word", fault(5)),
+        "nine clocks": (0, r"spi\.word", fault(6)),
+        "one select for all bytes": (0, r"spi\.cut", fault(7)),
+        "the select is 1 while it is meant": (0, r"spi\.\w+", fault(8)),
+        "SCK rises with the select": (0, r"spi\.(lead|idle)", fault(10)),
+        "does not send every fifth byte": (0, r"assert \[159, 79, 0, 255, 170", fault(11)),
+        "sends every fifth byte twice": (0, r"85, 85", fault(12)),
+        "does not listen, every reply is 0xFF": (0, r"received \[255, 255", fault(13)),
+        "takes MISO one bit late": (0, r"received \[\d+", fault(14)),
+        "puts each reply out twice": (0, r"assert \[159|spi\.\w+|received \[44, 44", fault(15)),
+        "SCK runs without a select": (0, r"spi\.(unselected|idle)", fault(16)),
+        "SCK at half the speed": (0, r"assert 2[45]\d{4}\.", fault(17)),
+    }
+    if not late_select:
+        out["the select rises before the last clock ends"] = (0, r"spi\.(trail|idle|hold)", fault(9))
+    return out
+
+
+# MOSI or MISO as it was in the clock of SCK before
+BIT_LATE = "reg [1:0] was = 0; always @(posedge ui_in[0]) was[0] <= %s; always @(negedge ui_in[0]) was[1] <= was[0];"
+FIRST_CLOCK = "reg seen = 0; always @(negedge ui_in[0] or posedge ui_in[2]) seen <= !ui_in[2];"
+
+
+def spi_target(miso, off_bus, instead=None):
+    """The same block guide from the other side. `miso` is the output with MISO on its bit 0. `off_bus`: it lets go of MISO without a select.
+    `instead` is a reference for a core that the bench rejects as it is. A fault in such a core would prove nothing: the first run showed the
+    message of the core itself for two of them."""
+    wrong = r"AssertionError: \["
+    width = {"uio_out": 8, "uo_out": 6}[miso]
+    out = {
+        "none": (0, None, {}),
+        "puts out the lowest bit first": (0, wrong, {"out_data": TURNED.replace("%s", "o_out_data")}),
+        "answers with the lowest bit first": (0, wrong, {"c_in_data": TURNED.replace("%s", "in_data")}),
+        "works on the other edge of SCK": (0, wrong, {"c_ui_in": "{ui_in[4:1], ~ui_in[0]}"}),
+        "does not begin anew with a select": (0, wrong, {"c_ui_in": "{ui_in[4:3], 1'b0, ui_in[1:0]}"}),
+        "works without a select only": (0, wrong, {"c_ui_in": "{ui_in[4:3], ~ui_in[2], ui_in[1:0]}"}),
+        "misses the first clock of a select": (0, wrong, {"extra": FIRST_CLOCK, "c_ui_in": "{ui_in[4:1], ui_in[0] && seen}"}),
+        "takes MOSI one bit late": (0, wrong, {"extra": BIT_LATE.replace("%s", "ui_in[1]"), "c_ui_in": "{ui_in[4:2], was[1], ui_in[0]}"}),
+        "MISO comes one bit late": (0, wrong, {"extra": BIT_LATE.replace("%s", f"o_{miso}[0]"), miso: f"{{{width - 1}'d0, was[1]}}"}),
+        "MISO is always 0": (0, wrong, {miso: f"{width}'d0"}),
+        "puts each byte out twice": (0, wrong, TWICE),
+        "loses the second byte": (0, wrong, loses(1)),
+    }
+    if off_bus:
+        out["drives MISO without a select"] = (0, r"miso is driven", {"uio_oe": "8'h01"})
+    if instead:
+        out = {"none, another target" if name == "none" else name: (variant, reason, {**change, "core": instead}) for name, (variant, reason, change) in out.items()}
+        out["the core as it is: it sends its first bit twice"] = (0, r"received=\[203\]", {})
+    return out
+
+
+# Follows an I2C bus. n: how many times SCL fell since the START, 9 is the acknowledge bit of the address and 18 the one of the first byte behind it.
+I2C_BITS = """
+reg scl = 1, sda = 1, open = 0, hide = 0;
+reg [5:0] n = 0;
+wire down = scl && uio_in[0] && sda && !uio_in[1], up = scl && uio_in[0] && !sda && uio_in[1];
+always @(posedge clk) begin
+    scl <= uio_in[0];
+    sda <= uio_in[1];
+    if (down) begin n <= 0; open <= 1; end
+    else if (scl && !uio_in[0] && n != 63) n <= n + 1;
+    if (up) open <= 0;
+    hide <= uio_in[0] && (hide || down && open);
+end"""
+
+# Counts the clocks of a pulse on the 1-Wire bus and knows which command it belongs to.
+OWM_PULSE = """
+reg pulse = 0, one = 0;         // the command was a reset pulse, a 1 or a read
+reg [9:0] age = 1023;           // clocks since the wire was pulled low
+reg was = 0;
+always @(posedge clk) begin
+    if (in_valid && in_ready) begin pulse <= in_data[1]; one <= in_data[0]; end
+    was <= o_uio_oe[0];
+    age <= o_uio_oe[0] && !was ? 1 : age == 1023 ? 1023 : age + 1;
+end"""
+
+# Follows what a CAN node sends: how long can_tx has been 1, whether it has sent a frame of its own, and the bits since its start.
+CAN_SENT = """
+reg [7:0] quiet = 0;            // clocks with can_tx at 1, ten are a bit. Nine bits in a row are the end of its frame, 5 is the most inside
+reg sent = 0;
+reg [10:0] age = 0;             // clocks since the first 0 of the frame
+always @(posedge clk) begin
+    quiet <= !o_uo_out[0] ? 0 : quiet == 255 ? 255 : quiet + 1;
+    age <= age == 0 ? !o_uo_out[0] : age == 2047 ? 2047 : age + 1;
+    sent <= !rst && (sent || age != 0 && quiet > 90);
+end"""
+
+FAULTS |= {
+    "uart_alexforencich": uart(921_600, 115_200, True, True),
+    "simpleuart_picorv32": uart(921_600, 115_200, True, True),
+    "rxuartlite_zipcpu": uart(1_843_200, 115_200, False, True),
+    "txuartlite_zipcpu": uart(921_600, 115_200, True, False),
+    "uart_rx_ben_marshall": uart(1_000_000, 9_600, False, True),
+    "uart_tx_ben_marshall": uart(1_000_000, 9_600, True, False),
+    "uart_rx_wangxuan": uart(1_000_000, 9_600, False, True),
+    "uart_tx_wangxuan": uart(1_000_000, 9_600, True, False),
+    # Its receiver looks at the end of a bit and takes 0x4F for 0xA7, see its notes in pool.json.
+    "uart8_hell03end": uart(1_111_111, 1_200, True, True, broken=r"got \[167, 0, 255, 85, 170, 129"),
+    "spi_master_nandland": spi_controller(late_select=True),
+    "spi_master_cs_nandland": spi_controller(),
+    "spi_module_janschiefer": spi_controller(),
+    "spi_slave_nandland": spi_target("uio_out", True, "spi_target_reference.v"),
+    "spireg_opensatellite": spi_target("uo_out", False),
+    # UM10204
+    "i2c_slave_alexforencich": {
+        "none": (0, None, {}),
+        "puts out the lowest bit first": (0, r"AssertionError: \[", {"out_data": TURNED.replace("%s", "o_out_data")}),
+        "answers with the lowest bit first": (0, r"assert \[72, 183\]", {"c_in_data": TURNED.replace("%s", "in_data")}),
+        "answers to every address": (0, r"\[True, True, True\]", {"extra": I2C_BITS, "uio_oe": "{6'd0, o_uio_oe[1] || n == 9 && open, o_uio_oe[0]}", "uio_out": "8'd0"}),
+        "does not acknowledge its address": (0, r"\[False, False, False\]", {"extra": I2C_BITS, "uio_oe": "{6'd0, o_uio_oe[1] && n != 9, o_uio_oe[0]}"}),
+        "does not acknowledge data": (0, r"\[False, False, True\]", {"extra": I2C_BITS, "uio_oe": "{6'd0, o_uio_oe[1] && n != 18, o_uio_oe[0]}"}),
+        "moves SDA 2.5 us later": (0, r"i2c\.(tVD_DAT|tVD_ACK|tSU_DAT)", {
+            "extra": "reg [2:0] way = 0; always @(posedge clk) way <= {way[1:0], o_uio_oe[1]};", "uio_oe": "{6'd0, way[2], o_uio_oe[0]}", "uio_out": "8'd0"}),
+        "drives its wires to 1": (0, r"two drivers on (scl|sda)", {"uio_oe": "8'h03", "uio_out": "{6'd0, ~o_uio_oe[1:0]}"}),
+        "never lets go of SCL when it has to answer": (0, r"assert \[|not done after", {"c_in_valid": "1'b0"}),
+        "puts each byte out twice": (0, r"AssertionError: \[53, 53", TWICE),
+        "loses the second byte": (0, r"AssertionError: \[53, 0\]", loses(1)),
+        "does not see a START without a STOP before it": (0, r"a repeated START|not done after", {
+            "extra": I2C_BITS, "c_uio_in": "{uio_in[7:2], uio_in[1] || hide || down && open, uio_in[0]}"}),
+    },
+    # WS2812B data sheet, pages 4 and 5. A clock is 167 ns: a 0 is high for 500 ns, a 1 for longer.
+    "ws2812_sequence_splinedrive": {
+        "none": (0, None, {}),
+        "sends the lowest bit first": (0, r"assert \[\[\(72, 255, 0\)\]", {"c_in_data": TURNED.replace("%s", "in_data")}),
+        "sends red before green": (0, r"assert \[\[\(255, 18, 0\)\]", {
+            "extra": """reg [7:0] held = 0; reg [1:0] at = 0;
+always @(posedge clk) if (rst) at <= 0; else if (at == 0 ? in_valid : at == 2 ? o_in_ready : in_valid && o_in_ready) begin at <= at + 1; if (at == 0) held <= in_data; end""",
+            "in_ready": "at == 0 || at != 2 && o_in_ready", "c_in_valid": "at == 2 || at != 0 && in_valid", "c_in_data": "at == 2 ? held : in_data"}),
+        "a 0 is high for 667 ns": (0, r"ws\.high", {"extra": "reg was = 0; always @(posedge clk) was <= o_uo_out[0];", "uo_out": "{5'd0, o_uo_out[0] || was}"}),
+        "a 1 is high for 600 ns": (0, r"ws\.high", {"extra": "wire late; assign #600 late = o_uo_out[0];", "uo_out": "{5'd0, o_uo_out[0] && !late}"}),
+        "the line rests at 1": (0, r"not done after|ws\.\w+", {"extra": "reg [5:0] low = 63; always @(posedge clk) low <= o_uo_out[0] ? 0 : low == 63 ? 63 : low + 1;",
+                                                              "uo_out": "{5'd0, o_uo_out[0] || low == 63}"}),
+        "sends 23 bits": (0, r"ws\.pixel", {
+            "extra": """reg was = 0; reg [4:0] n = 0; reg [5:0] low = 0;
+always @(posedge clk) begin was <= o_uo_out[0]; low <= o_uo_out[0] ? 0 : low == 63 ? 63 : low + 1; n <= low == 63 ? 0 : n + (was && !o_uo_out[0]); end""",
+            "uo_out": "{5'd0, o_uo_out[0] && n != 23}"}),
+        "every level the other way round": (0, r"not done after|ws\.\w+", {"uo_out": "o_uo_out ^ 6'd1"}),
+        "is a quarter too slow": (0, r"ws\.(high|low_0|low_1)", slower(4)),
+    },
+    # Philips I2S bus specification. The core makes SCK = clk / 2 and WS.
+    "i2s_top_rx_matejgomboc": {
+        "none": (0, None, {}),
+        "puts out the lowest bit first": (0, r"AssertionError: \[", {"out_data": TURNED.replace("%s", "o_out_data")}),
+        "WS changes with the first bit of a word": (0, r"AssertionError: \[", {
+            "extra": "reg [1:0] way = 0; always @(posedge clk) way <= {way[0], o_uo_out[1]};", "uo_out": "{4'd0, way[1], o_uo_out[0]}"}),
+        "WS changes as SCK rises": (0, r"i2s\.\w+|AssertionError: \[", {
+            "extra": "reg way = 0; always @(posedge clk) way <= o_uo_out[1];", "uo_out": "{4'd0, way, o_uo_out[0]}"}),
+        "takes SD one bit late": (0, r"AssertionError: \[", {
+            "extra": "reg [1:0] way = 0; always @(posedge clk) way <= {way[0], ui_in[0]};", "c_ui_in": "{ui_in[4:1], way[1]}"}),
+        "takes left for right": (0, r"left and right have changed places", {"uo_out": "o_uo_out ^ 6'd2"}),
+        "SCK the other way round": (0, r"i2s\.\w+|AssertionError: \[", {"uo_out": "o_uo_out ^ 6'd1"}),
+        "is a tenth too slow": (0, r"i2s\.(rate|period)", slower(10)),
+        "loses the fifth word": (0, r"AssertionError: \[", loses(4)),
+        "puts each word out twice": (0, r"AssertionError: \[", TWICE),
+    },
+    # Bosch CAN 2.0 and ISO 11898-1, ten clocks to a bit
+    "can_top_wangxuan": {
+        "none": (0, None, {}),
+        "puts out the lowest bit first": (0, r"AssertionError: \(\[172, 0, 19\]", {"out_data": TURNED.replace("%s", "o_out_data")}),
+        "sends the lowest bit first": (0, r"assert \[", {"c_in_data": TURNED.replace("%s", "in_data")}),
+        "does not acknowledge": (0, r"not done after|can\.(ack|node_ack)", {"extra": CAN_SENT, "uo_out": "{5'd0, o_uo_out[0] || sent}"}),
+        "acknowledges one bit late": (0, r"not done after|can\.\w+", {
+            "extra": CAN_SENT + "\nreg [9:0] way = 1023; always @(posedge clk) way <= {way[8:0], o_uo_out[0]};", "uo_out": "{5'd0, sent ? way[9] : o_uo_out[0]}"}),
+        "can_tx the other way round": (0, r"not done after|can\.\w+", {"uo_out": "o_uo_out ^ 6'd1"}),
+        "holds the bus at 0": (0, r"not done after|can\.\w+", {"uo_out": "6'd0"}),
+        "sends one wrong bit in its data": (0, r"not done after|can\.\w+|assert \[", {"extra": CAN_SENT, "uo_out": "{5'd0, o_uo_out[0] ^ (!sent && age >= 300 && age < 310)}"}),
+        "is 2 % too slow": (0, r"can\.(rate|edge)", slower(50)),
+        "loses the second byte": (0, r"not done after|\[53, 200\]", loses(1)),
+        "puts out one byte too many": (0, r"\[53, 0, 200, 0\]", TWICE),
+    },
+    # The PS/2 protocol, from the host. The core looks neither at the parity nor at the stop bit, so it cannot refuse a broken byte. That is a gap
+    # of the core which its shell tells, and no fault for this list.
+    "ps2_controller_jku": {
+        "none": (0, None, {}),
+        "puts out the lowest bit first": (0, r"assert \[|not done after", {"out_data": TURNED.replace("%s", "o_out_data")}),
+        "takes DATA the other way round": (0, r"assert \[|not done after|AssertionError: \[", {"c_ui_in": "ui_in ^ 5'd2"}),
+        "takes DATA one bit late": (0, r"assert \[|not done after|AssertionError: \[", {
+            "extra": BIT_LATE.replace("%s", "ui_in[1]"), "c_ui_in": "{ui_in[4:2], was[1], ui_in[0]}"}),
+        "misses one clock in each frame": (0, r"assert \[|not done after|AssertionError: \[", {
+            "extra": "reg [3:0] n = 0; always @(posedge ui_in[0]) n <= n == 10 ? 0 : n + 1;", "c_ui_in": "{ui_in[4:1], ui_in[0] || n == 4}"}),
+        "loses the fifth byte": (0, r"not done after", loses(4)),
+        "puts each byte out twice": (0, r"ps2\.cut", TWICE),
+    },
+    # USB 2.0, chapters 7 and 8, low speed: eight clocks to a bit
+    # The core as it is fails, checkers/DISPUTES.md, 7. So each reason here is one that the core alone does not give.
+    "usb_hid_host_min_nand2mario": {
+        "the core as it is: its ACK comes too late": (0, r"usb\.eop_width: SE0 lasts 2000 ns\s.*usb\.late: ACK starts 8\.4", {}),
+        "D+ for D-": (0, r"not done after", {"c_uio_in": "{uio_in[7:2], uio_in[0], uio_in[1]}", "uio_out": "{6'd0, o_uio_out[0], o_uio_out[1]}"}),
+        "drives the bus for five bits after a packet": (0, r"two drivers on d[pm]", {
+            "extra": "reg [39:0] on = 0; always @(posedge clk) on <= {on[38:0], o_uio_oe[0]};",
+            "uio_oe": "o_uio_oe[0] || on != 0 ? 8'h03 : 8'h00", "uio_out": "o_uio_oe[0] ? o_uio_out : 8'h02"}),
+        "the end of a packet has SE0 for one bit": (0, r"not done after \d+ clocks: got \[\]", {
+            "extra": "reg [3:0] se0 = 0; always @(posedge clk) se0 <= !o_uio_oe[0] || o_uio_out[1:0] != 0 ? 0 : se0 == 15 ? 15 : se0 + 1;",
+            "uio_out": "o_uio_oe[0] && o_uio_out[1:0] == 0 && se0 >= 8 ? 8'h02 : o_uio_out"}),
+        "is 2.5 % too slow": (0, r"usb\.rate", slower(40)),
+        # The packet that a host begins right after one of the device is ACK, 8.6.
+        "does not acknowledge data": (0, r"not done after \d+ clocks: got \[\]", {
+            "extra": """reg [7:0] since = 255; reg was = 0, blocked = 0;
+wire begins = o_uio_oe[0] && !was && since < 120;
+always @(posedge clk) begin
+    was <= o_uio_oe[0];
+    since <= !o_uio_oe[0] && uio_in[1:0] != 2 ? 0 : since == 255 ? 255 : since + 1;
+    blocked <= o_uio_oe[0] && (blocked || begins);
+end""", "uio_oe": "blocked || begins ? 8'h00 : o_uio_oe"}),
+        "the lowest bit of a key first": (0, r"AssertionError: \[32, 184\]", {"out_data": TURNED.replace("%s", "o_out_data")}),
+        "tells each key twice": (0, r"AssertionError: \[4, 4", TWICE),
+        "loses the first key": (0, r"not done after \d+ clocks: got \[29\]", loses(0)),
+    },
+    # DS18B20 data sheet. A clock is 1 us.
+    "sockit_owm_freecores": {
+        "none": (0, None, {}),
+        "a reset pulse of 400 us": (0, r"ow\.low|no presence|not done after", {"extra": OWM_PULSE, "uio_oe": "{7'd0, o_uio_oe[0] && !(pulse && was && age >= 400)}"}),
+        "a 0 is low for 30 us": (0, r"ow\.(write|start)|assert", {"extra": OWM_PULSE, "uio_oe": "{7'd0, o_uio_oe[0] && !(!pulse && !one && was && age >= 30)}"}),
+        "a 1 is low for 25 us": (0, r"ow\.(write|start)|assert", {"extra": OWM_PULSE, "uio_oe": "{7'd0, o_uio_oe[0] || !pulse && one && age < 25}"}),
+        # A bit is there from the moment the controller lets go of the line until 15 us after the start of the slot. By its source the core lets go after
+        # 5 us and reads after 15. A wire that comes to it later shows it an older level, so it reads too early then, or, with 7 us, in good time.
+        "none, takes the level 8 us after the start of a slot": (0, None, {
+            "extra": "reg [6:0] way = -1; always @(posedge clk) way <= {way[5:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[6]}"}),
+        "takes the level 15 us before the start of a slot": (0, r"assert b'\\xff\\xff", {
+            "extra": "reg [29:0] way = -1; always @(posedge clk) way <= {way[28:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[29]}"}),
+        "takes the level while it still pulls the line low": (0, r"assert b'\\x00\\x00", {
+            "extra": "reg [9:0] way = -1; always @(posedge clk) way <= {way[8:0], uio_in[0]};", "c_uio_in": "{uio_in[7:1], way[9]}"}),
+        "takes the level 18 us after the start of a slot": (0, r"assert b'\\xff\\xff", {
+            "extra": OWM_PULSE + "\nreg late = 1; always @(posedge clk) if (age == 17) late <= uio_in[0];", "out_data": "{o_out_data[7:1], pulse ? o_out_data[0] : late}"}),
+        "tells of a presence pulse although nobody is there": (0, r"although nobody is there", {"extra": OWM_PULSE, "out_data": "{o_out_data[7:1], o_out_data[0] && !pulse}"}),
+        "drives the wire to 1": (0, r"two drivers on dq", {"uio_oe": "8'h01", "uio_out": "{7'd0, ~o_uio_oe[0]}"}),
+        "tells every bit the other way round": (0, r"no presence|assert", {"out_data": "o_out_data ^ 8'd1"}),
+        "loses the reply of the twentieth command": (0, r"not done after", loses(19)),
+        "gives each reply twice": (0, r"assert|no presence|ow\.\w+", TWICE),
+    },
+    # IHI 0031, chapter B4. SWCLK is a pin here.
+    "swdcap_disdi": {
+        "none": (0, None, {}),
+        "SWDIO one clock late": (0, r"not done after|assert|swd\.\w+", {"extra": "reg late = 0; always @(posedge ui_in[0]) late <= o_uio_out[0];", "uio_out": "{7'd0, late}"}),
+        "works on the other edge of SWCLK": (0, r"not done after|assert|swd\.\w+", {"c_ui_in": "{ui_in[4:1], ~ui_in[0]}"}),
+        "drives SWDIO all the time": (0, r"two drivers on swdio", {"uio_oe": "8'h01"}),
+        "one wrong bit in the data of a read": (0, r"not done after|swd\.read_parity|assert", {
+            "extra": "reg [5:0] m = 0; always @(posedge ui_in[0]) m <= !o_uio_oe[0] ? 0 : m == 63 ? 63 : m + 1;", "uio_out": "{7'd0, o_uio_out[0] ^ (m == 10)}"}),
+        "answers a request with a wrong parity": (0, r"a request with a wrong parity has the answer", {
+            "extra": SWD_BITS.replace("posedge clk", "posedge ui_in[0]"), "c_uio_in": "{uio_in[7:1], n == 5 && ones < 5 ? even : uio_in[0]}"}),
+        "accepts data with a wrong parity": (0, r"a write with a wrong parity is carried out", {
+            "extra": SWD_BITS.replace("posedge clk", "posedge ui_in[0]"), "c_uio_in": "{uio_in[7:1], n == 45 && !reading ? even : uio_in[0]}"}),
+        "its eight inputs the other way round": (0, r"assert", {"c_in_data": TURNED.replace("%s", "in_data")}),
+        "its six outputs the other way round": (0, r"assert", {"uo_out": "{o_uo_out[0], o_uo_out[1], o_uo_out[2], o_uo_out[3], o_uo_out[4], o_uo_out[5]}"}),
+    },
+}
+
 # The benches of line_sim.py once read the links in the last quarter of the virtual clock, after its falling edge. So they lost each byte that came in the second
 # half, which no ordinary simulator showed. Two benches got not one byte from the chip.
 for _name in ("mdio_master_alexforencich", "tm1637_alangarf", "ir_remote_matthewpoh", "diff_manchester_encoder_alxlcv", "diff_manchester_decoder_alxlcv",
@@ -616,7 +946,7 @@ def main():
         parameters = core["variants"][variant] if "variants" in core else {}
         folder = fetch.BUILD / "sim" / "planted" / "_".join([name, *re.findall(r"\w+", fault)])
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "core.v").write_text((run.HERE / change["core"]).read_text() if change.get("core") else text)
+        (folder / "core.v").write_text((run.HERE / change["core"]).read_text().replace("NAME_inside", f"{name}_inside") if change.get("core") else text)
         (folder / "wrapper.v").write_text(wrapper(name, change, parameters))
         extra = {"VARIANT": str(variant), "LINK": "16" if change.get("link") or change.get("sheet") else "0", "LOCK": "1" if change.get("lock", True) else "0"}
         passed, why = run.judge(core, extra, parameters, folder / "build",

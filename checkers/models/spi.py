@@ -1,6 +1,7 @@
 """An SPI flash target and an SPI controller.
 
 Flash behaviour: Winbond W25Q128JV data sheet, revision F, section 8.2. Modes: Motorola SPI Block Guide V03.06, section 4.4.
+A target that answers at once: the same guide, V02.07, sections 4.1 and 4.4.2, with times of the nRF24L01+ product specification 1.0.
 """
 from typing import NamedTuple
 
@@ -98,6 +99,53 @@ class SpiFlash(Model):
     def _work(self, time):
         self.write_enabled = False
         self.busy_until = self.now + time
+
+
+class SpiPeer(Model):
+    """A target that sends while it listens, as the SPI module of a microcontroller in slave mode does: the shift registers of the two sides form
+    a ring, so a byte goes back in the same eight clocks in which one comes (Block Guide 4.1). With CPHA = 0 its first bit is there as soon as it
+    is selected (4.4.2). `replies` are the bytes that it sends in turn, 0 when it has none left. A reply of which no bit was clocked stays for
+    the next select. `received` has the bytes that came, `cut` counts the selects that ended inside a byte.
+
+    The times are Tcsd, Tcd and Tcdz of the nRF24L01+, table 22. That radio answers in the first byte too: its STATUS register is "serially
+    shifted out on the MISO pin simultaneously to the SPI command word", section 8.3.1."""
+    inputs = ("cs_n", "sck", "mosi")
+    outputs = {"miso": None}
+
+    def __init__(self, mode=0, replies=(), select_ns=38.0, output_ns=55.0, disable_ns=38.0, pins=None):
+        super().__init__(pins)
+        self.cpol, self.cpha = mode >> 1, mode & 1
+        self.replies, self.received, self.cut, self.sent = list(replies), [], 0, 0
+        self.select_ns, self.output_ns, self.disable_ns = select_ns, output_ns, disable_ns
+        self._bits, self._out = [], []
+
+    def _load(self):
+        self._out = bits_msb(self.replies[self.sent] if self.sent < len(self.replies) else 0, 8)
+
+    def _shift(self, delay):
+        self.drive("miso", self._out.pop(0) if self._out else 0, delay)     # a clock of another mode can ask for a ninth bit
+
+    def on_change(self, old, new):
+        if old["cs_n"] != new["cs_n"]:
+            if new["cs_n"]:
+                self.cut += bool(self._bits)
+                self.drive("miso", None, self.disable_ns)
+            else:
+                self._bits = []
+                self._load()
+                if not self.cpha:
+                    self._shift(self.select_ns)
+        elif not new["cs_n"] and old["sck"] != new["sck"]:
+            leading = new["sck"] != self.cpol
+            if leading == bool(self.cpha):                      # the edge on which data moves
+                self._shift(self.output_ns)
+                return
+            self.sent += not self._bits                         # the first bit of a byte is taken by both sides
+            self._bits.append(old["mosi"])                      # the level from before the edge
+            if len(self._bits) == 8:
+                self.received.append(from_msb(self._bits))
+                self._bits = []
+                self._load()
 
 
 class SpiResult(NamedTuple):

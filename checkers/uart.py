@@ -4,9 +4,12 @@ Sources
   X3.16  ANSI X3.16-1976, character structure and parity sense (adopted as FIPS PUB 17-1)
   X3.15  ANSI X3.15-1976, bit order (adopted as FIPS PUB 16-1)
   16550  Texas Instruments TL16C550C data sheet, the usual receiver: 1, 1.5 or 2 stop bits, break
+  V.14   ITU-T V.14 (03/93), start-stop characters over synchronous channels
 
-The standards ask for elements of equal length and give no tolerance. The limits here come from the
-receiver: it samples near the middle of a bit, so an edge half a bit away from its place is read wrong.
+X3.16 asks for elements of equal length and gives no tolerance. V.14, section 3, says how far the speed of
+a sender may be off for the receiver in a converter: +1 % to -2.5 % in the basic range, +2.3 % to -2.5 % in the
+extended one. SENDER_RANGE is the second, for tests of a receiver. The limits for a sender come from the receiver:
+it samples near the middle of a bit, so an edge half a bit away from its place is read wrong.
 A sender may use half of that, a quarter of a bit (EDGE_TOLERANCE). A speed error of 2 % (SPEED_TOLERANCE)
 moves the middle of the stop bit of an 8N1 character by 0.19 bits, which is inside that share.
 """
@@ -17,6 +20,7 @@ from .trace import Report, from_lsb
 
 EDGE_TOLERANCE = 0.25
 SPEED_TOLERANCE = 0.02
+SENDER_RANGE = (-0.025, 0.023)      # V.14, 3 b
 
 RULES = {
     "uart.idle": "The line is 1 (marking) between characters. X3.16 3.1.1",

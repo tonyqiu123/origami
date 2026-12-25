@@ -23,24 +23,24 @@ class UartPeer(Model):
         self.spawn(self._sender())
         self.spawn(self._receiver())
 
-    def send(self, data, gap_bits=0.0, flip_parity=False, bad_stop=False):
-        """Queue characters. The last two arguments send wrong ones on purpose."""
-        self._queue += [(value, gap_bits, flip_parity, bad_stop) for value in data]
+    def send(self, data, gap_bits=0.0, flip_parity=False, bad_stop=False, speed_error=None):
+        """Queue characters. flip_parity and bad_stop send wrong ones on purpose, speed_error is for these characters only."""
+        bit = self.sender_bit if speed_error is None else self.bit / (1 + speed_error)
+        self._queue += [(value, gap_bits, flip_parity, bad_stop, bit) for value in data]
 
     def send_break(self, bits=12):
-        self._queue.append((None, bits, False, False))
+        self._queue.append((None, bits, False, False, self.sender_bit))
 
     @property
     def idle(self):
         return not self._queue and self.next_time is None
 
     def _sender(self):
-        bit = self.sender_bit
         while True:
             yield Wait(when=lambda pins: self._queue)
             start = self.now
             while self._queue:
-                value, gap, flip, bad_stop = self._queue.pop(0)
+                value, gap, flip, bad_stop, bit = self._queue.pop(0)
                 if value is None:
                     levels, length = [0], gap
                     tail = 1

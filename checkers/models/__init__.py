@@ -11,7 +11,7 @@ from .onewire import OneWireMaster, OneWireThermometer
 from .ps2 import Ps2Device, Ps2Host
 from .quadrature import QuadratureEncoder
 from .spdif import SpdifSource
-from .spi import SpiController, SpiFlash
+from .spi import SpiController, SpiFlash, SpiPeer
 from .swd import SwdHost, SwdTarget
 from .tm1637 import Tm1637, Tm1637Host
 from .uart import UartPeer
@@ -20,5 +20,5 @@ from .ws2812 import Ws2812Chain, Ws2812Source
 
 __all__ = ["Model", "CanMessage", "CanNode", "ClockStretcher", "DiffManchesterSource", "Eeprom", "EthernetPeer", "I2cController", "I2sClock",
            "I2sReceiver", "I2sTransmitter", "JtagHost", "JtagTap", "MdioHost", "MdioPhy", "OneWireMaster", "OneWireThermometer", "Ps2Device", "Ps2Host",
-           "QuadratureEncoder", "SpdifSource", "SpiController", "SpiFlash", "SwdHost", "SwdTarget", "Tm1637", "Tm1637Host", "UartPeer", "UsbDevice", "UsbHost",
+           "QuadratureEncoder", "SpdifSource", "SpiController", "SpiFlash", "SpiPeer", "SwdHost", "SwdTarget", "Tm1637", "Tm1637Host", "UartPeer", "UsbDevice", "UsbHost",
            "Ws2812Chain", "Ws2812Source", "make_frame"]
