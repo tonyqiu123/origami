@@ -24,9 +24,7 @@ class Board:
 
     def __init__(self, dut, half=4 * CLOCK):
         self.dut, self.port = dut, Port(dut, half)
-        self.inputs, self.shown, self.lines = [], [], []
-        cocotb.start_soon(self._watch(dut.seen, self.shown))
-        cocotb.start_soon(self._watch(dut.irq, self.lines))
+        self.inputs, self.shown, self.lines, self.watched = [], [], [], False
 
     @staticmethod
     async def _watch(signal, record):
@@ -38,9 +36,18 @@ class Board:
             record.append((clock, value))
 
     async def start(self):
-        """Reset. All that follows is changed in the middle of a clock, so the clocks can be counted."""
+        """Reset. All that follows is changed in the middle of a clock, so the clocks can be counted. Before the first reset the pins may be undefined.
+        They are 0 as soon as rst_n falls, without an edge of the clock, and from then on an undefined level is an error."""
+        await Timer(1, "ps")
         self.dut.rst_n.value = 0
-        await Timer(10 * CLOCK, "ps")
+        await Timer(1, "ps")
+        pins = f"{self.dut.uo.value} {self.dut.oe.value}"
+        assert pins == f"{0:08b} {0:08b}", f"uo (MISO is bit 0, the interrupt bit 1) and uio_oe right after rst_n fell: {pins}"
+        if not self.watched:
+            self.watched = True
+            cocotb.start_soon(self._watch(self.dut.seen, self.shown))
+            cocotb.start_soon(self._watch(self.dut.irq, self.lines))
+        await Timer(10 * CLOCK - 2, "ps")
         self.dut.rst_n.value = 1
         await self.rest(10)
         self.begin = self.clock()

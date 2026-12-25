@@ -511,8 +511,8 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 | I2C target, 100 kHz | alexforencich, unchanged, 8 pages | 1 | 31 | 50 | 202 | yes | passes |
 | I2C controller, 400 kHz | **ours**, 6 pages | 1 | 29 | 50 | 99 | yes | passes, 400.0 kHz |
 | I2C controller, 100 kHz | **ours** | 1 | 75 | 150 | 75 | yes | passes, 100.0 kHz |
-| SPI controller, 500 kHz clock | nandland, unchanged | 1 | 29 | 30 | 29 | yes | passes |
-| SPI controller, 500 kHz clock | janschiefer, unchanged | 1 | 20 | 30 | 20 | yes | passes |
+| SPI controller, 500 kHz clock | nandland, unchanged | 1 | 29 | 30 | 29 | yes | passes, tested only for sending |
+| SPI controller, 500 kHz clock | janschiefer, unchanged | 1 | 20 | 30 | 20 | yes | passes, tested only for sending |
 | SPI target, 1 MHz clock, modes 0 to 3 | **ours** | 1 | 24 | 25 | 24 | yes, all four | passes in all four modes |
 | JTAG target, 500 kHz clock | **ours** | 1 | 46 | 50 | 46 | yes | passes |
 | SWD target, 1 MHz clock | **ours**, 7 pages | 1 | 37 | 60 | 204 | yes | passes, also at 500 kHz |

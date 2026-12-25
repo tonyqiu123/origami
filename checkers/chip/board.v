@@ -3,7 +3,7 @@
 `timescale 1ps / 1ps
 module board;
     parameter HALF = 8333;              // half a chip clock in ps, 60 MHz
-    reg        clk = 0, rst_n = 0, sck = 0, cs_n = 1, mosi = 0;
+    reg        clk = 0, rst_n = 1, sck = 0, cs_n = 1, mosi = 0;       // rst_n has to fall: a reset that is there from the start has no edge
     reg  [4:0] inputs = 0;                // ui[3..7]
     reg  [7:0] other = 8'hFF;           // what the other side, or a pull-up, puts on a uio pin that the chip does not drive
     wire [7:0] uo, out, oe;

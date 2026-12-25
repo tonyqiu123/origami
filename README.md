@@ -20,7 +20,7 @@ turns one clock of the design into a list of up to 256 small operations, and the
 |---|---|---|
 | UART | both directions, 115,200 baud | open core |
 | I2C | target at 100 kHz, controller at 100 and 400 kHz | open core, ours |
-| SPI | controller at 500 kHz, target in all four modes at 1 MHz | two open cores, ours |
+| SPI | controller at 500 kHz (only its sending is tested, see below), target in all four modes at 1 MHz | two open cores, ours |
 | JTAG, SWD | targets, 500 kHz and 1 MHz | ours |
 | CAN 2.0 | node at 125 and 500 kbit/s: receives, acknowledges, sends, arbitrates | ours |
 | Low-speed USB | receiver, 1.5 Mbit/s | ours |
@@ -29,6 +29,7 @@ turns one clock of the design into a list of up to 256 small operations, and the
 | PS/2 | host, receive | open core |
 
 All of these are proved, and pass on the chip's RTL against checkers and device models that a second agent wrote from the protocol standards. The open cores are unchanged.
+The bench of the SPI controllers has a gap: the flash model that they talk to never answered while they listened. So what they receive is proved equal to the Verilog, and not tested against a device.
 Two designs run at the same time, one on each sheet. The slots each one needs, what is tight and what does not work are in [SPEC.md, section 12](SPEC.md).
 
 ## The hold-out test

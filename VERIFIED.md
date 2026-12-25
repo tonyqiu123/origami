@@ -131,10 +131,11 @@ and neither said a word. Our compiler took the first one. Now it refuses a regis
 Once the proof rejected a program that was right: that of the open core `i2c_master_alexforencich`. The core reads a bit past the end of a vector, which Verilog leaves unknown. The compiler took 0 and
 the proof took any value. Both now take 0, and SPEC.md section 5 says so.
 
-Twice more it rejected a program that was right, for one reason. An empty link promises no byte, and the proof let the chip see one byte and the source another. `spireg_opensatellite` and
-`uart_tx_wangxuan` load such a byte and never use it, so a register was different without any effect. Now the source gets the byte that the program saw in the word that reads it. If a program
+Another core, `uart_tx_wangxuan`, was rejected although its program was right. An empty link promises no byte, and the proof let the chip see one byte and the source another. The core loads
+such a byte and never uses it, so a register was different without any effect. Now the source gets the byte that the program saw in the word that reads it. If a program
 reads a bit twice and depends on both, it is still rejected: `python test/compiler/empty_link.py` proves a design that loads the byte once, and must reject one that loads it into two registers.
-@@EMPTY@@
+With this rule `uart_tx_wangxuan` is proved, 45 words of 60 ([run](https://github.com/tonyqiu123/origami/actions/runs/51784990827)). `spireg_opensatellite` had been rejected too, and there the proof was right: see the link of two sheets in the table of
+compiler faults. Corrected, it is proved with 29 words of 30 on two sheets ([run](https://github.com/tonyqiu123/origami/actions/runs/51789595034)).
 
 ## The chip
 

@@ -33,7 +33,8 @@ def build(folder, where):
     from cocotb_tools.runner import get_runner
     runner = get_runner("icarus")
     where.mkdir(parents=True, exist_ok=True)
-    runner.build(sources=[*sources(folder), *MODEL, HERE / "board.v"], hdl_toplevel="board", build_dir=where, build_args=["-g2012"],
+    # Without FUNCTIONAL the model of the memory takes its inputs through timing checks, and what these do depends on the version of the simulator.
+    runner.build(sources=[*sources(folder), *MODEL, HERE / "board.v"], hdl_toplevel="board", build_dir=where, build_args=["-g2012"], defines={"FUNCTIONAL": 1},
                  timescale=("1ps", "1ps"), always=True, log_file=where / "build.log")
     return runner
 
