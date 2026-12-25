@@ -13,7 +13,7 @@ import random
 
 from . import isa
 from .aig import Aig
-from .front import Design
+from .front import Design, SourceError
 from .invariant import find
 from .isa import OP, Word
 from .resub import shrink
@@ -1088,12 +1088,16 @@ def bit_reads(p, units):
 
 def compares(p, units):
     """Comparisons of byte registers with the constants that the source mentions: [(literal, [fields of each operation])]."""
-    consts = {0}
+    consts, about = {0}, []                 # about: (number, the flip-flops that the source compares with it)
     for c in p.d.cells.values():
         if c['type'] in ('$eq', '$ne', '$lt', '$le', '$gt', '$ge', '$eqx', '$nex'):
-            for k in 'AB':
-                b = c['connections'][k]
-                if b and all(x in ('0', '1') for x in b): consts.add(sum((x == '1') << i for i, x in enumerate(b)))
+            try: a, b = (p.lit(c['connections'][k]) for k in 'AB')
+            except SourceError: continue        # not a part that the program needs
+            for x, y in ((a, b), (b, a)):
+                if x and all(l < 2 for l in x):
+                    low = next((i for i, l in enumerate(y) if l > 1), 0)        # a shifted register
+                    n = sum(l << i for i, l in enumerate(x)) >> low
+                    consts.add(n); about.append((n, p.g.support(y)))
     out, seen = [], set()
     for u in units:
         if len(u.live) < 2 or u.free or isinstance(u, Crc): continue
@@ -1119,7 +1123,8 @@ def compares(p, units):
         for m in range(2, len(us) + 1):
             cur, top = [x for u in us[:m] for x in u.cur], 1 << (8 * (m - 1) + max(us[m - 1].live) + 1)
             bits = lambda c: [c >> i & 1 for i in range(8 * m)]
-            for c in sorted(consts | {top - 1} if m == len(us) else {0, top - 1}):
+            here = {l >> 1 for l in cur}
+            for c in sorted({0, top - 1} | ({n for n, x in about if x & here} if m == len(us) else set())):
                 cand = [('ceqi', c, p.g.eq(cur, bits(c)))] if c < top else []
                 if m == len(us): cand += [('clti', lim, p.g.ult(cur, bits(lim))) for lim in (c, c + 1) if 1 < lim < top]
                 for op, k, l in cand:
@@ -1135,17 +1140,19 @@ def map_tests(p, lits, effort, extras, size, nbytes):
     here = set(g.cone(lits))
     use = [k for k, l in enumerate(extras) if l >> 1 in here and not g.is_pi(l)]
     use.sort(key=lambda k: (-len(g.support([extras[k]])), k))
+    done = False
     while True:
         for k in use:
             if extras[k] not in p.tests: p.tests[extras[k]] = g.pi(('test', extras[k]))
         pi = {k: p.tests[extras[k]] for k in use}
-        luts, outs = g.map_luts(g.subst(lits, {extras[k] >> 1: x ^ (extras[k] & 1) for k, x in pi.items()}), 3, effort)
+        luts, outs = g.map_luts(g.subst(lits, {extras[k] >> 1: x ^ (extras[k] & 1) for k, x in pi.items()}), 3, effort if done else min(effort, 0))
         back = {x >> 1: k for k, x in pi.items()}
         ref = lambda r: ('x', back[r[1]], *r[2:]) if r[0] == 'pi' and r[1] in back else r
         luts, outs = [(i, [ref(x) for x in ins], tt) for i, ins, tt in luts], [ref(o) for o in outs]
         used = {r[1] for r in [x for _, ins, _ in luts for x in ins] + outs if r[0] == 'x'}
         over = nbytes + sum(size[k] for k in used) - max(len(luts), nbytes)
-        if over <= 0: return luts, outs
+        if done: return luts, outs
+        done = over <= 0                        # a quick mapper finds out which ones to use
         use = [k for k in use if k in used]
         while over > 0 and use: over -= 2 * size[use.pop()]
 

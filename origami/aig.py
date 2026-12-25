@@ -82,7 +82,11 @@ class Aig:
         """all_, byte by byte, so that a wide test contains the tests of its bytes."""
         xs = list(xs); return self.all_([self.all_(xs[i:i + 8]) for i in range(0, len(xs), 8)])
 
-    def eq(self, A, B): return self.every([self.xor(a, b) ^ 1 for a, b in zip(A, B)])
+    def eq(self, A, B):
+        same = [self.xor(a, b) ^ 1 for a, b in zip(A, B)]
+        while same and same[0] == 1: same.pop(0)            # a shifted register against a constant
+        return self.every(same)
+
     def add(self, A, B, c=0):
         out = []
         for a, b in zip(A, B):
@@ -93,6 +97,19 @@ class Aig:
 
     def ult(self, A, B):
         """A < B, byte by byte: a wide comparison contains those of its bytes with a constant, always as `byte < number`."""
+        A, B, num = list(A), list(B), lambda X: sum(x << i for i, x in enumerate(X))
+        if any(all(x < 2 for x in X) for X in (A, B)):
+            while len(A) > 1 and A[0] < 2 and B[0] < 2:     # a shifted register against a constant: leave out the lowest bit
+                turn = (A[0], B[0]) == (0, 1)
+                A, B = A[1:], B[1:]; full = 1 << len(A)
+                if turn and all(x < 2 for x in B):          # A <= B
+                    n = num(B) + 1
+                    if n == full: return 1
+                    B = [n >> i & 1 for i in range(len(B))]
+                elif turn:
+                    n = num(A) - 1
+                    if n < 0: return 1
+                    A = [n >> i & 1 for i in range(len(A))]
         lt = 0
         for i in range(0, len(A), 8):
             a, b, new, turned = A[i:i + 8], B[i:i + 8], 0, 0
