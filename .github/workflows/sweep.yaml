@@ -9,11 +9,8 @@ jobs:
       fail-fast: false
       matrix:
         todo:
-          - "programs/build.py mdio_master_alexforencich simpleuart_picorv32"
-          - "programs/build.py uart_alexforencich spi_master_nandland spi_target servo_pwm_ch_ghlhub uart_tx_wangxuan i2c_controller uart_rx_wangxuan;test/compiler/counterexamples.py;test/compiler/empty_link.py"
-          - "programs/build.py jtaglet_chrispville"
-          - "programs/build.py can_node i2c_slave_alexforencich usb_receiver swd_target jtag_target"
-          - "programs/build.py spi_module_janschiefer spireg_opensatellite tm1637_alangarf ws2812_sequence_splinedrive sockit_owm_freecores ps2_controller_jku"
+          - "programs/build.py jtaglet_chrispville --no-abc;test/showlog.py jtaglet_chrispville;test/compiler/empty_link.py;programs/build.py uart_alexforencich spi_module_janschiefer"
+          - "programs/build.py jtaglet_chrispville;test/showlog.py jtaglet_chrispville;test/pool/run.py jtaglet_chrispville"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

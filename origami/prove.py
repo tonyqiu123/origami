@@ -213,6 +213,7 @@ def prove(r, files, top, params=None, keep=None):
     commit = r.commit if pair else r.s.commit if isinstance(r, Held) else AFTER if p.after else r.s.commit
     if (commit == AFTER) != p.after: raise RuntimeError('the file does not say when the pins are shown')
     nl = ',\n    '
+    ports_in = {f'i_{n}' for n, (dr, _) in ports.items() if dr == 'input' and n not in p.fixed}
 
     # ---- facts: true after reset, and kept by every clock
     def value(sig, reg): return '{' + ', '.join(f'{sig}[{idx[b]}]' for b in reversed(p.d.regs[reg])) + '}'
@@ -335,6 +336,25 @@ sat -verify -show S,why -prove bad 0 -set-def-inputs proof
         if not ok:
             m = re.search(r'\\why\s+\S+\s+\S+\s+([01x]+)', log)
             which = [bad[i] for i, c in enumerate(m.group(1)[::-1]) if c == '1'] if m else log[-600:]
+            if seen and 'i_in_valid' in ports_in:
+                full = run(f"""read_verilog {SRC}/exec.v
+read_verilog {d}/chain.v
+proc
+flatten word_*
+delete origami_exec
+hierarchy -top program_chain
+flatten
+opt -full
+design -stash chain
+read_json {d}/cut.json
+read_verilog -sv {d}/proof.v
+design -import chain -as program_chain program_chain
+hierarchy -check -top proof
+flatten
+opt -full
+sat -verify -set i_in_valid 1 -prove bad 0 -set-def-inputs proof
+""", d, name + '_full_link', 1)[0]
+                if full: which = f'only with an empty link, of which it reads a bit twice: {which}'
             raise RuntimeError(f'{name} is not proved, see {d}/{name}.log: {which}')
     return dict(proved=True, seconds=round(time.time() - t0, 1), pages=len(passes), state_bits=len(homes),
                 constant_bits=len(p.facts.const), ranges=len(p.facts.sets))
