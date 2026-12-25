@@ -53,7 +53,7 @@ def find(design, free_inputs, max_bits=5):
         while const:
             bad = g.any_([nxt[q] ^ v for q, v in const.items()])
             if not s.sat(assume + [bad]): break
-            gone = [q for q, v in const.items() if s.value(nxt[q]) != v]
+            gone = [q for (q, v), x in zip(const.items(), s.values([nxt[q] for q in const])) if x != v]
             for q in gone: del const[q]
             assume = [csel[q] for q in const] + assume[len(assume) - len(sets):]
             changed = True
@@ -61,7 +61,7 @@ def find(design, free_inputs, max_bits=5):
             while True:
                 out = g.all_([vlit(n, t, 'd') ^ 1 for t in sets[n]])
                 if not s.sat(assume + [out]): break
-                sets[n].add(tuple(s.value(nxt[b]) for b in small[n])); changed = True
+                sets[n].add(tuple(s.values([nxt[b] for b in small[n]]))); changed = True
                 if len(sets[n]) == 1 << len(small[n]): break
         if not changed: break
     facts.const = const
