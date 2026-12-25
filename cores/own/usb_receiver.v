@@ -7,10 +7,10 @@
 // The bits of a packet, from the first bit of its PID to the last bit before SE0, leave on out_* seven at a time. The top bit marks the end:
 //   0 b6 b5 b4 b3 b2 b1 b0    seven bits, b0 came first
 //   1 then the n bits that were left over (0 to 6), the last one highest, then a 1, then only 0s. For example 1 r2 r1 r0 1 0 0 0 for n = 3
-//   1 0 0 0 0 0 0 0           the packet had seven 1s in a row, which bit stuffing never lets happen: it is broken
+//   1 0 0 0 0 0 0 0           the packet is broken: after six 1s in a row there was no 0, which bit stuffing never lets happen
 // So the host knows the exact number of bits. Checking the PID and the check sum is its work.
 // Hubs may stretch the last bit of a packet, so that it is seen twice (USB 2.0, 7.1.9.1): one bit more than whole bytes is allowed.
-// uo_out[0] is 1 during a packet. in_* is not used.
+// in_* and the outputs on pins are not used.
 // The core never waits: out_valid is 1 for one clock a byte, whatever out_ready is, because a packet cannot be stopped. The time to spare
 // comes from the chip, whose link holds four bytes until the host takes them.
 `default_nettype none
@@ -43,21 +43,22 @@ module usb_receiver (
     reg        bad;
 
     wire one   = dm == last;    // NRZI: no change is a 1
-    wire stuff = ones == 3'b100 && !se0;        // this bit is a stuffed 0 and carries nothing
+    wire stuff = ones == 3'b100;                // this bit is a stuffed 0 and carries nothing
+    wire full  = data[0];                       // seven bits and the mark: they leave now
+    wire take  = !stuff && !se0;
 
     always @(posedge clk) begin
         last <= dm;
         ones <= one ? {ones[1:0], ones[2] == ones[1]} : 3'b000;
         case (state)
             BODY: begin
-                if (se0) data <= bad ? 8'd0 : data[0] ? EMPTY : data;
-                else if (!stuff) data <= {one, data[0] ? EMPTY[7:1] : data[7:1]};
+                if (take) data <= {one, full ? EMPTY[7:1] : data[7:1]};
                 if (stuff && one) bad <= 1'b1;
                 if (se0) state <= END;
             end
-            END: begin
-                data  <= 8'hFF;
-                state <= WAIT;
+            END: begin                          // twice if there are seven bits left
+                data <= full ? EMPTY : 8'hFF;
+                if (!full) state <= WAIT;
             end
             default: begin
                 bad  <= 1'b0;
@@ -74,11 +75,11 @@ module usb_receiver (
     end
 
     assign in_ready  = 1'b0;
-    assign out_valid = state == END || (state == BODY && data[0] && !stuff);
-    assign out_data  = {state == END, data[7:1]};
+    assign out_valid = state == END || (state == BODY && full && take);
+    assign out_data  = state == END ? {!full, bad && !full ? 7'd0 : data[7:1]} : {1'b0, data[7:1]};
     assign uio_out   = 8'd0;
     assign uio_oe    = 8'd0;
-    assign uo_out    = {5'd0, state == BODY};
+    assign uo_out    = 6'd0;
     wire _unused = &{1'b0, uio_in, ui_in[4:2], in_data, in_valid, out_ready, 1'b0};
 endmodule
 

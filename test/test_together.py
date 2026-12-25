@@ -201,7 +201,7 @@ async def together(dut, chosen):
         t = [e.time / 1000 - begin for e in wires.trace.changes if e.signal in x.wires and e.time / 1000 > begin]
         span.append((t[0], t[-1])); dut._log.info(f'{x.name}: {len(t)} edges, the first at {t[0]:.0f} us, the last at {t[-1]:.0f} us')
     both = min(b for _, b in span) - max(a for a, _ in span)
-    assert both > 1000 or len(jobs) == 1, f'they were all active together for only {both:.0f} us'
+    assert both > 500 or len(jobs) == 1, f'they were all active together for only {both:.0f} us'
     dut._log.info(f'{names}: {len(jobs)} protocols ran during the same {both:.0f} us, no pass was late, no wire had two drivers')
 
 

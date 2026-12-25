@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer, spi_slave_nandland,
-               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, i2c_controller, usb_receiver, sockit_owm_freecores,
+               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, swd_target, i2c_controller, usb_receiver, sockit_owm_freecores,
                i2s_top_tx_matejgomboc, i2s_top_rx_matejgomboc, i2c_controller_FAST0]
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +72,7 @@ jobs:
       matrix:
         # not spi_slave_nandland: it sends its first bit twice, in a normal simulator too, so its bench fails in both places
         core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer,
-               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, i2c_controller, sockit_owm_freecores,
+               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, swd_target, i2c_controller, sockit_owm_freecores,
                i2s_top_tx_matejgomboc, i2s_top_rx_matejgomboc, i2c_controller_FAST0]
     steps:
       - uses: actions/checkout@v7
@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [spi_target, i2c_controller, jtag_target, swd_target]
+        core: [spi_target, i2c_controller, jtag_target, swd_target, usb_receiver]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -30,44 +30,26 @@ always @(posedge clk) if (!rst && moves) begin
     if (command) begin reading <= in_data[1]; open <= !in_data[2]; end
 end"""
 
-# Follows the bits of SWD, to put right what the host sent wrong. n is the number of the bit that comes next: 0 waits for a start bit,
+# Follows the bits of SWD, whose SWCLK is clk, to put right what the host sent wrong. n is the number of the bit that comes next: 0 waits for a start bit,
 # 5 is the parity of a request, 45 the parity of the data of a write.
 # Five ones may be the start of a line reset, which must stay whole, so a request that begins with them is left as it is.
 SWD_BITS = """
-reg swclk = 0, reading = 0, even = 0;
+reg reading = 0, even = 0;
 reg [5:0] n = 0, row = 0;       // n: which bit of a transaction comes next. row: 1s in a row, 50 are a line reset
 reg [3:0] ones = 0;             // 1s in a row since the start bit. A request has at most 5, then its stop bit is 0
 wire dio = uio_in[0];
 always @(posedge clk) begin
-    swclk <= ui_in[0];
-    if (ui_in[0] && !swclk) begin
-        row <= !dio ? 0 : row == 50 ? 50 : row + 1;
-        ones <= !dio ? 0 : n == 0 ? 1 : ones == 15 ? 15 : ones + 1;
-        if (dio && row >= 49) n <= 0;
-        else if (n == 0) begin n <= dio; even <= 0; end
-        else if ((n == 6 && dio) || (n == 7 && !dio) || n == 45) n <= 0;
-        else begin
-            n <= n + 1;
-            if (n == 2) reading <= dio;
-            if (n == 8) even <= 0;
-            else if (n < 5 || n > 12) even <= even ^ dio;
-        end
+    row <= !dio ? 0 : row == 50 ? 50 : row + 1;
+    ones <= !dio ? 0 : n == 0 ? 1 : ones == 15 ? 15 : ones + 1;
+    if (dio && row >= 49) n <= 0;
+    else if (n == 0) begin n <= dio; even <= 0; end
+    else if ((n == 6 && dio) || (n == 7 && !dio) || n == 45) n <= 0;
+    else begin
+        n <= n + 1;
+        if (n == 2) reading <= dio;
+        if (n == 8) even <= 0;
+        else if (n < 5 || n > 12) even <= even ^ dio;
     end
-end"""
-
-# Reads what the USB receiver puts out: `last` is an end byte, `count` the number of bytes of the packet before this one, `head` the first
-# seven bits, `pid` whether both halves of the PID agree.
-USB_BYTES = """
-reg [6:0] head = 0;
-reg [4:0] count = 0;
-reg agree = 0;
-wire last = o_out_data[7];
-wire half = head[6:4] == ~head[2:0] && o_out_data[0] != head[3];
-wire pid = count == 1 ? half : agree;
-always @(posedge clk) if (!rst && o_out_valid) begin
-    count <= last ? 0 : count + 1;
-    if (count == 0) head <= o_out_data[6:0];
-    if (count == 1) agree <= half;
 end"""
 
 # Follows the pins of the USB receiver: how many clocks SE0 has lasted, and how many J or K since then.
@@ -95,14 +77,9 @@ end""", "in_ready": "o_in_ready || ui_in[2] && !cs && !clocked"}
 TWICE = {"extra": "reg again = 0; always @(posedge clk) again <= o_out_valid && !again;", "out_valid": "o_out_valid || again"}
 
 
-def usb_ok(when, ok=1):
-    """The receiver gives this ok bit when that is true."""
-    return {"extra": USB_BYTES, "out_data": f"last && count != 0 && ({when}) ? {{1'b1, 1'b{ok}, o_out_data[5:0]}} : o_out_data"}
-
-
 def usb_false_end(when):
     """The receiver puts out an end when that is true."""
-    return {"extra": USB_PINS, "out_valid": f"o_out_valid || {when}", "out_data": f"{when} ? 8'h80 : o_out_data"}
+    return {"extra": USB_PINS, "out_valid": f"o_out_valid || {when}", "out_data": f"{when} ? 8'hC0 : o_out_data"}
 
 
 # The link of the chip, SPEC.md section 5: a buffer of four bytes, one for each way. A change with "link" puts the core behind two of them
@@ -122,6 +99,47 @@ always @(posedge clk) if (rst) begin count <= 0; first <= 0; end else begin
 end
 endmodule
 """
+
+# A sheet of the chip as a USB receiver sees it: a chip clock of 60 MHz, two flip-flops at the pins, a clock for the core that starts anew at
+# the edges of D- and goes on without them, and the link behind it. clk only takes the bytes out of the link. This is a model for the bench,
+# it is not made from the chip. PHASE is where a bit is sampled, in fortieths of a bit and about two early. LOCKS says when an edge counts.
+SHEET = """
+reg chip = 0, seen = 1, tick = 0, run = 0;
+reg [4:0] first = 1, pins = 1;
+reg [5:0] left = 40;
+reg [8:0] quiet = 0;            // chip clocks since the last edge of D-
+always #8.333 chip = !chip;
+always @(posedge chip) begin
+    first <= ui_in;
+    pins <= first;
+    seen <= pins[0];
+    quiet <= pins[0] != seen ? 0 : quiet == 511 ? 511 : quiet + 1;
+    tick <= left == 1;
+    left <= pins[0] != seen && (LOCKS) ? PHASE : left == 1 ? 40 : left - 1;
+end
+always @(negedge chip) run = tick;
+reg [7:0] held [0:3];
+reg [2:0] put = 0, took = 0;
+wire [2:0] waiting = put - took;
+wire [7:0] from_data;
+wire from_valid;
+assign out_valid = waiting != 0, out_data = out_valid ? held[took[1:0]] : 8'd0;
+always @(posedge run) if (rst) put <= 0; else if (from_valid && waiting != DEPTH) begin
+    held[put[1:0]] <= from_data;
+    put <= put + 1;
+end
+always @(posedge clk) if (rst) took <= 0; else if (out_valid && out_ready) took <= took + 1;
+"""
+
+
+def reference(fault):
+    """usb_reference.v instead of the core. Some mistakes are in the middle of a receiver, where a wrapper cannot reach."""
+    return {"core": "usb_reference.v", "parameters": f"FAULT = {fault}"}
+
+
+def sheet(phase=19, locks="1", depth=4):
+    return {"sheet": SHEET.replace("PHASE", str(phase)).replace("LOCKS", locks).replace("DEPTH", str(depth))}
+
 
 # core: {fault: (which variant, what must be in the message of the bench, what is changed)}
 FAULTS = {
@@ -201,13 +219,15 @@ always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_i
     "swd_target": {
         "none": (0, None, {}),
         "has another DPIDR": (0, r"read of DP 0x0: got 001 0xbc11003", {"parameters": "DPIDR = 32'h0BC11003"}),
-        "answers a request with a wrong parity": (0, r"step 1, read of AP 0x4: got 001", {"extra": SWD_BITS, "c_uio_in": "{uio_in[7:1], n == 5 && ones < 5 ? even : uio_in[0]}"}),
-        "accepts data with a wrong parity": (0, r"read of DP 0x4: got 001 0x40, need 001 0xc0", {"extra": SWD_BITS, "c_uio_in": "{uio_in[7:1], n == 45 && !reading ? even : uio_in[0]}"}),
-        # One clock late passes: a bit goes out behind one rising edge and is read at the next, 2.5 clocks later.
-        "SWDIO two clocks late": (0, r"read of DP 0x0: got 001", {"extra": "reg [1:0] late = 0; always @(posedge clk) late <= {late[0], o_uio_out[0]};",
-                                          "uio_out": "{7'd0, late[1]}"}),
-        "holds SWDIO into the turnaround": (0, r"SWDIO is driven by the target at clock", {"extra": "reg [2:0] on = 0; always @(posedge clk) on <= {on[1:0], o_uio_oe[0]};",
-                                                    "uio_oe": "{7'd0, o_uio_oe[0] || on != 0}"}),
+        "answers a request with a wrong parity": (0, r"step 1, read of AP 0x4: got 001", {
+            "extra": SWD_BITS, "c_uio_in": "{uio_in[7:1], n == 5 && ones < 5 ? even : uio_in[0]}"}),
+        "accepts data with a wrong parity": (0, r"read of DP 0x4: got 001 0x40, need 001 0xc0", {
+            "extra": SWD_BITS, "c_uio_in": "{uio_in[7:1], n == 45 && !reading ? even : uio_in[0]}"}),
+        "SWDIO one clock late": (0, r"step 1, read of DP 0x0: got", {"extra": "reg late = 0; always @(posedge clk) late <= o_uio_out[0];",
+                                                                    "uio_out": "{7'd0, late}"}),
+        "works on the other edge of SWCLK": (0, r"step 1, read of DP 0x0: got", {"c_clk": "~clk"}),
+        "holds SWDIO into the turnaround": (0, r"SWDIO is driven by the target at clock", {
+            "extra": "reg on = 0; always @(posedge clk) on <= o_uio_oe[0];", "uio_oe": "{7'd0, o_uio_oe[0] || on}"}),
         "none, behind the link": (0, None, {"link": True}),
         "takes a byte for each request": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1"}),
         "takes a byte for each request, behind the link": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1", "link": True}),
@@ -217,13 +237,25 @@ always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_i
         "none": (0, None, {}),
         # The pins one clock later change nothing: every bit is still there once.
         "none, pins one clock late": (0, None, {"extra": "reg [4:0] pins = 1; always @(posedge clk) pins <= ui_in;", "c_ui_in": "pins"}),
-        "does not check CRC5": (0, r"one wrong bit: packet \d+, SETUP with bit 8 wrong, ok is 1, need 0", usb_ok("pid && head[1:0] == 1")),
-        "does not check CRC16": (0, r"one wrong bit: packet \d+, DATA0 with bit 8 wrong, ok is 1, need 0", usb_ok("pid && head[1:0] == 3")),
-        "does not compare the halves of the PID": (0, r"one wrong bit: packet \d+, SETUP with bit 1 wrong, ok is 1, need 0",
-                                                   usb_ok("!pid && head[1:0] != 0")),
-        "takes a special PID": (0, r"every PID: packet \d+, PID byte 0x[0-9a-f]+, ok is 1, need 0", usb_ok("pid && head[1:0] == 0")),
+        "none, on a sheet": (0, None, sheet()),
+        "none, the second receiver": (0, None, reference(0)),
+        "takes four 0s for SYNC": (0, r"every kind of packet: packet 0, .* bits 0001[01]{24}, need [01]{24}\.", reference(1)),
+        "takes a 0 and a 1 for SYNC": (0, r"keep-alive, reset and resume: packet \d+, ", reference(2)),
+        "sees SYNC one bit late": (0, r"every kind of packet: packet 0, .* bits [01]{23}, need [01]{24}\.", reference(3)),
+        # The first packet with six 1s in a row is number 4, SETUP 0x7f 0xf, and its stuffed bit comes right behind a whole byte.
+        "keeps a stuffed bit": (0, r"every kind of packet: packet 4, .* bits [01]{25}, need [01]{24}\.", reference(4)),
+        "drops the bit after five 1s": (0, r"every kind of packet: packet 4, .* bits [01]+, need [01]{24}\.", reference(5)),
+        "does not see SE0 after K": (0, r"every kind of packet: packet 1, IN ", reference(6)),
+        "puts a byte out twice if a stuffed bit follows": (0, r"every kind of packet: packet 4, .* bits [01]{31}, need [01]{24}\.", reference(7)),
+        # The first packet whose bits are a multiple of seven is number 14, with 56.
+        "loses the last byte at SE0": (0, r"every kind of packet: packet 14, .* bits [01]{49}, need [01]{56}\.", reference(8)),
+        "no mark for seven 1s": (0, r"seven 1s in a row: packet 0, .* bits [01]+, need broken", reference(9)),
+        # Six bits without an edge of D- and a sender 1.5 % off need the clock to start anew inside a packet too.
+        "on a sheet, locks only when a packet begins": (0, r"(every kind of packet|random traffic): packet \d+", sheet(locks="quiet > 290")),
+        "on a sheet, samples at the end of each bit": (0, r"random traffic: packet \d+", sheet(phase=36)),
+        "on a sheet, with a link of three bytes": (0, r"a host that takes each byte 14\.\d+ us after it came loses some", sheet(depth=3)),
         # Turns the level round at a seventh 1 in a packet, so that the core sees the 0 that should be there.
-        "does not notice a seventh 1": (0, r"seven 1s in a row: packet 0, .* ok is 1, need 0", {"extra": """
+        "does not notice a seventh 1": (0, r"seven 1s in a row: packet 0, .* bits [01]+, need broken", {"extra": """
 reg old = 1, turned = 0, busy = 0;
 reg [2:0] ones = 0;
 wire seventh = busy && ones == 6 && ui_in[0] == old;
@@ -234,17 +266,21 @@ always @(posedge clk) begin
     ones <= seventh || ui_in[0] != old ? 0 : ones == 7 ? 7 : ones + 1;
     turned <= ui_in[1:0] != 0 && turn;
 end""", "c_ui_in": "ui_in[1:0] != 0 && turn ? ~ui_in : ui_in"}),
-        # With 6 bits left over, one more makes a byte of the first kind, and the count is 7.
-        "counts one more bit in the check sum": (0, r"one more bit before SE0: packet 0, .* ok is 0, need 1",
-                                                 usb_ok("count[2:0] == 7 || count[2:0] != 6 && o_out_data[count[2:0]]", 0)),
-        "takes two more bits": (0, r"one more bit before SE0: packet \d+, SETUP with two more bits, ok is 1, need 0",
-                                usb_ok("count[2:0] < 5 && o_out_data[count[2:0]] && o_out_data[count[2:0] + 1]")),
-        "forgets the bits that are left over": (0, r"every kind of packet: packet 1, IN .* bits [01]+, need",
-                                                {"out_data": "o_out_data[7] ? o_out_data & 8'hC0 : o_out_data"}),
+        # Six 1s and then SE0 are allowed, if the sixth is the last bit seen twice.
+        "takes six 1s at the end for broken": (0, r"one more bit before SE0: packet 0, .* bits broken, need [01]+", {"extra": """
+reg old = 1;
+reg [2:0] ones = 0;
+always @(posedge clk) if (ui_in[1:0] != 0) begin
+    old <= ui_in[0];
+    ones <= ui_in[0] != old ? 0 : ones == 7 ? 7 : ones + 1;
+end""", "out_data": "o_out_data[7] && ones == 6 ? 8'h80 : o_out_data"}),
+        "forgets the bits that are left over": (0, r"every kind of packet: packet 0, .* bits [01]{21}, need [01]{24}\.",
+                                                {"out_data": "o_out_data[7] ? 8'hC0 : o_out_data"}),
+        "leaves out the last bit": (0, r"every kind of packet: packet 0, .* bits [01]{23}, need [01]{24}\.",
+                                    {"out_data": "o_out_data[7] && o_out_data[5:0] != 0 ? {1'b1, o_out_data[5:0], 1'b0} : o_out_data"}),
+        "calls a good packet broken": (0, r"every kind of packet: packet 0, .* bits broken, need", {"out_data": "o_out_data[7] ? 8'h80 : o_out_data"}),
         "highest bit first": (0, r"every kind of packet: packet 0, .* bits [01]+, need",
                               {"out_data": "o_out_data[7] ? o_out_data : {1'b0, " + ", ".join(f"o_out_data[{n}]" for n in range(7)) + "}"}),
-        "fills an unused place": (0, r"every kind of packet: packet 0, .* unused places are \[0, 0, 1\]",
-                                  {"out_data": "o_out_data[7] ? o_out_data | 8'h20 : o_out_data"}),
         "puts each byte out twice": (0, r"every kind of packet: packet 0, .* bits [01]+, need", TWICE),
         "needs two clocks of SE0": (0, r"short and long SE0: packet 0, ", {
             "extra": "reg [4:0] now = 1, old = 1; always @(posedge clk) begin now <= ui_in; old <= now; end",
@@ -267,7 +303,7 @@ end""", "c_ui_in": "blind != 0 ? 5'd1 : ui_in"}),
         "takes a resume for a packet": (0, r"keep-alive, reset and resume: packet 7, .* an end came at \d+ ns, too early", {"extra": """
 reg [7:0] k = 0;
 always @(posedge clk) k <= !ui_in[1] ? 0 : k == 255 ? 255 : k + 1;""",
-                                        "out_valid": "o_out_valid || k == 200", "out_data": "k == 200 ? 8'h80 : o_out_data"}),
+                                        "out_valid": "o_out_valid || k == 200", "out_data": "k == 200 ? 8'hC0 : o_out_data"}),
         "keeps a byte until the host takes it": (0, r"with out_ready at 0 the bytes from number 1 on.* it gave \[\(46, 45\), \(47, 45\)", {"extra": """
 reg waits = 0;
 reg [7:0] kept = 0;
@@ -294,8 +330,13 @@ def wrapper(name, change, parameters):
     lines += [f"wire [{width - 1}:0] c_{p};" for p, width in INTO.items()] + [f"wire [{width - 1}:0] o_{p};" for p, width in OUT.items()]
     lines += [change.get("extra", "")]
     lines += [f"assign c_{p} = {change.get('c_' + p, p)};" for p in INTO] + [f"assign {p} = {change.get(p, 'o_' + p)};" for p in OUT]
-    links = ", ".join([".clk(clk)", ".rst(rst)", *(f".{p}(c_{p})" for p in INTO), *(f".{p}(o_{p})" for p in OUT)])
+    links = ", ".join([f".clk({change.get('c_clk', 'clk')})", ".rst(rst)", *(f".{p}(c_{p})" for p in INTO), *(f".{p}(o_{p})" for p in OUT)])
     lines += [f"{name}_inside{' #(' + inner + ')' if inner else ''} core ({links});", "endmodule", ""]
+    if change.get("sheet"):
+        lines[0] = lines[0].replace(f"module {name}", f"module {name}_linked", 1)
+        lines += [f"module {name} (\n    {PORTS}\n);", change["sheet"],
+                  f"{name}_linked linked (run, rst, uio_in, uio_out, uio_oe, pins, uo_out, in_data, in_valid, in_ready, from_data, from_valid,",
+                  "    waiting != 4);", "endmodule", ""]
     if change.get("link"):
         given = "".join(f", .{n}({n})" for n in names)[2:]
         lines[0] = lines[0].replace(f"module {name}", f"module {name}_linked", 1)
@@ -319,9 +360,9 @@ def main():
         parameters = core["variants"][variant]
         folder = fetch.BUILD / "sim" / "planted" / "_".join([name, *re.findall(r"\w+", fault)])
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "core.v").write_text(text)
+        (folder / "core.v").write_text((run.HERE / change["core"]).read_text() if change.get("core") else text)
         (folder / "wrapper.v").write_text(wrapper(name, change, parameters))
-        extra = {"VARIANT": str(variant), "LINK": "4" if change.get("link") else "0", "LOCK": "1" if change.get("lock", True) else "0"}
+        extra = {"VARIANT": str(variant), "LINK": "4" if change.get("link") or change.get("sheet") else "0", "LOCK": "1" if change.get("lock", True) else "0"}
         passed, why = run.judge(core, extra, parameters, folder / "build", [folder / "wrapper.v", folder / "core.v"])
         good = passed if reason is None else not passed and "Error" in why.split(":")[0] and re.search(reason, why) is not None
         bad += not good

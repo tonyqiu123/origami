@@ -20,11 +20,11 @@ TYPES = {0b01: "token", 0b11: "data", 0b10: "handshake", 0b00: "special"}       
 
 
 class Sent(NamedTuple):
-    """What a receiver has to say about one packet."""
+    """What a receiver has to say about one packet. Bits are None for a packet with seven 1s in a row."""
     what: str
-    bits: list          # from the PID to the check sum, or None if they are not judged
-    ok: bool
-    extra: bool         # the last bit was so long that a receiver sees it twice, 7.1.9.1
+    bits: list          # as the recovered clock of this file sees them, without SYNC and stuffed bits
+    fine: list          # all the lists of bits that a receiver may see
+    ok: bool            # whether a host may use the packet
     start: float        # ns, the first K
     pid: float          # the end of SYNC
     se0: float
@@ -54,7 +54,7 @@ class Bus:
         """The shortest gap between two packets is two bit times of J. 7.1.18.1"""
         self.hold("J", bits * BIT)
 
-    def packet(self, bits, ok=True, what="", wire=None, judged=True, late=0.0, se0=2 * BIT, gap=2.0, rate=0.0, jitter=0.0):
+    def packet(self, bits, ok=True, what="", wire=None, late=0.0, se0=2 * BIT, gap=2.0, rate=0.0, jitter=0.0):
         """One packet and the J after it. `wire` changes the bits after stuffing, `late` is how many ns the SE0 comes late,
         `rate` the error of the sender's clock, `jitter` how many ns each edge may be off."""
         line = SYNC + bits
@@ -71,7 +71,10 @@ class Bus:
             self._put(state)
         begin = self.time = start + len(line) * bit + late
         self.hold("SE0", se0)
-        self.sent.append(Sent(what, bits if judged else None, ok, late > BIT / 2, start, start + 8 * bit, begin, self.time))
+        # A receiver samples in the middle of a bit, and must stand edges that are a quarter of a bit off, 7.1.15.1.
+        more = [int(late / BIT + part) for part in (0.5, 0.25, 0.75)]
+        seen = [received(line, max(n, 0)) for n in more]
+        self.sent.append(Sent(what, seen[0], seen, ok, start, start + 8 * bit, begin, self.time))
         self.idle(gap)
 
     def send(self, name, address=0, endpoint=0, data=b"", **options):
@@ -102,36 +105,47 @@ def recovered_clock(trace, start=0.0):
     return out
 
 
+def received(line, more=0):
+    """The bits behind SYNC as a receiver gets them, without the stuffed ones, if it sees the last bit `more` times more. None if there
+    are seven 1s in a row, 7.1.9.1."""
+    out, ones = [], 0
+    for bit in line + [1] * more:
+        if ones == 6:
+            if bit:
+                return None
+            ones = 0
+            continue
+        ones = ones + 1 if bit else 0
+        out.append(bit)
+    return out[8:]
+
+
 def unpack(got):
-    """Undo the packing by sevens of own/usb_receiver.v. `got` is [(clock, byte)]. Returns [(clock of the end, bits, free places, ok)]
-    and the bytes after the last end. After k bytes of the first kind k modulo 8 bits are left over. 7 cannot be: then the last bit of
-    the last byte is one more than whole bytes, and it counts as a free place."""
+    """Undo the packing of own/usb_receiver.v. `got` is [(clock, byte)]. Returns [(clock of the end, bits or None for a broken packet)]
+    and the number of bytes after the last end."""
     out, bits, count = [], [], 0
     for clock, byte in got:
+        count += 1
         if byte < 128:
-            bits, count = bits + bits_lsb(byte, 7), count + 1
+            bits += bits_lsb(byte, 7)
             continue
-        rest, left = bits_lsb(byte & 63, 6), count % 8
-        if left == 7:
-            bits, free = bits[:-1], bits[-1:] + rest
+        rest = bits_lsb(byte & 127, 7)
+        if 1 in rest:
+            out.append((clock, bits + rest[rest.index(1) + 1:]))
         else:
-            bits, free = bits + rest[:left], rest[left:]
-        out.append((clock, bits, free, bool(byte & 64)))
+            out.append((clock, None))
         bits, count = [], 0
     return out, count
 
 
-def sum_is_right(bits):
-    """Whether a packet of whole bytes is good by the text of own/usb_receiver.v, which leaves its length to the host. The remainder
-    after a good check sum is 01100 or 1000000000001101, 8.3.5.1 and 8.3.5.2. usb.crc returns it inverted."""
-    if len(bits) < 8 or any(a == b for a, b in zip(bits[:4], bits[4:8])):
-        return False
-    kind, rest = TYPES[from_lsb(bits[:2])], bits[8:]
-    if kind == "token":
-        return usb.crc5(rest) == [1, 0, 0, 1, 1]
-    if kind == "data":
-        return usb.crc16(rest) == [0] + [1] * 11 + [0, 0, 1, 0]
-    return kind == "handshake"
+def fields(bits):
+    """(name, address, endpoint, data, good) of a packet by the checker, which has no code in common with usb_packets.py. One bit more than
+    whole bytes is the stretched last bit of 7.1.9.1."""
+    if bits is None:
+        return "?", None, None, None, False
+    if len(bits) % 8 == 1 and bits[-1]:
+        bits = bits[:-1]
+    return usb._fields(bits, lambda *_: False)
 
 
 def stuffed(bits):
@@ -216,6 +230,9 @@ def short_and_long_se0():
         for name, options in (("ACK", {}), ("NAK", {}), ("STALL", {}), ("SETUP", {"address": 5}), ("SETUP", {"address": 6}),
                               ("DATA1", {"data": b"\x12\x01"}), ("DATA1", {"data": b""}), ("DATA0", {"data": b"\xa5\x5a\x01\x80"})):
             bus.send(name, se0=width, **options)
+    for n in range(67):                                         # the shortest one, 0 to 330 ns late: at every point of a receiver's clock
+        for name in ("ACK", "NAK"):                             # one ends with J, the other with K, where D- has no edge at the SE0
+            bus.send(name, se0=670, late=5.0 * n)
     return bus
 
 
@@ -242,8 +259,8 @@ def one_wrong_bit():
 
 
 def every_pid():
-    """All 256 first bytes, alone and with the rest that fits their type. Table 8-1: the types token, data and handshake are good if
-    the upper half is the inverse of the lower, the special ones never. Two wrong bits in SYNC and PID can put a stuffed bit there."""
+    """All 256 first bytes, alone and with the rest that fits their type. Table 8-1: the PID is good if the upper half is the inverse of
+    the lower. Two wrong bits in SYNC and PID can put a stuffed bit there."""
     bus = Bus(6)
     body = packet_bits("SETUP", 0x15, 0xE)[8:]
     data = packet_bits("DATA0", 0, 0, b"\xc3\x18")[8:]
@@ -252,7 +269,7 @@ def every_pid():
         kind = TYPES[first & 3]
         for rest in ([], data if kind == "data" else body if kind != "handshake" else None):
             if rest is not None:
-                bus.packet(pid + rest, ok=sum_is_right(pid + rest), what=f"PID byte {first:#04x}{' with a rest' * bool(rest)}")
+                bus.packet(pid + rest, ok=fields(pid + rest)[4], what=f"PID byte {first:#04x}{' with a rest' * bool(rest)}")
     return bus
 
 
@@ -266,7 +283,7 @@ def seven_ones():
         line, ones = stuff(SYNC + packet_bits(*sample)), 0
         for place, bit in enumerate(line):
             if ones == 6:
-                bus.packet(packet_bits(*sample), ok=False, judged=False, what=f"{sample[0]} with seven 1s, the last is bit {place} on the wire",
+                bus.packet(packet_bits(*sample), ok=False, what=f"{sample[0]} with seven 1s, the last is bit {place} on the wire",
                            wire=lambda bits, place=place: [b or i == place for i, b in enumerate(bits)])
                 _good_after(bus, n)
                 n += 1
@@ -275,12 +292,12 @@ def seven_ones():
 
 
 def cut_short():
-    """Packets that end too early, after every number of bits below a PID and after every whole byte."""
+    """Packets that end too early, after every number of bits. By chance a check sum can still be right there."""
     bus = Bus(8)
     for sample in SAMPLES:
         bits = packet_bits(*sample)
-        for n in (*range(8), *range(8, len(bits), 8)):
-            bus.packet(bits[:n], ok=sum_is_right(bits[:n]), judged=n >= 8, what=f"{sample[0]} that ends after {n} bits")
+        for n in range(len(bits)):
+            bus.packet(bits[:n], ok=fields(bits[:n])[4], what=f"{sample[0]} that ends after {n} bits")
             _good_after(bus, n)
     return bus
 
@@ -299,7 +316,7 @@ def no_packets():
         bus.send("IN", 0, 0)
         bus.idle(20)
     bits = packet_bits("DATA1", data=b"\x12\x34\x56")
-    bus.packet(bits[:20], ok=False, judged=False, what="DATA1 cut off by a reset", se0=50e3, gap=30)
+    bus.packet(bits[:20], ok=False, what="DATA1 cut off by a reset", se0=50e3, gap=30)
     bus.send("ACK")
     bus.idle(3e6 / BIT)                                         # suspended, 7.1.7.6
     bus.hold("K", 1e6)                                          # 20 ms in the standard, shorter here
@@ -328,7 +345,7 @@ def extra_bit():
     n = 0
     for sample in SAMPLES:                                      # two bits more are no dribble
         bits = packet_bits(*sample)
-        bus.packet(bits, ok=False, judged=False, what=f"{sample[0]} with two more bits", late=1.6 * BIT)
+        bus.packet(bits, ok=False, what=f"{sample[0]} with two more bits", late=2 * BIT)
         _good_after(bus, n)
         n += 1
     for sample in SAMPLES:                                      # and a wrong bit is still found
@@ -369,7 +386,7 @@ def enumeration():
     assert report.ok, report.violations[:5]
     for p in report.packets:
         bits = packet_bits(p.name, p.address or 0, p.endpoint or 0, p.data or b"")
-        bus.sent.append(Sent(f"{p.name} from the {p.sender}", bits, True, False, p.time, p.time + 8 * BIT, p.end - 2 * BIT, p.end))
+        bus.sent.append(Sent(f"{p.name} from the {p.sender}", bits, [bits], True, p.time, p.time + 8 * BIT, p.end - 2 * BIT, p.end))
     return bus
 
 
@@ -379,6 +396,29 @@ def two_packets():
     bus.send("DATA0", data=b"\x80\x06\xff\x01\x00\xff\x12\x00")
     bus.send("SETUP", 0x15, 0xE)
     bus.idle(20)
+    return bus
+
+
+def fast_bytes():
+    """Data packets of 4 bytes without a stuffed bit, from a sender with a clock 1.5 % fast. Their 56 bits fill the last byte of the first
+    kind, and the end byte follows one bit later: five bytes in the shortest time."""
+    bus = Bus(12)
+    for n in range(24):
+        bits = packet_bits("DATA1", data=b"\x40\x12\x34\x56")
+        assert not stuffed(bits)
+        bus.packet(bits, what="DATA with 4 bytes", rate=0.015)
+    bus.idle(200)
+    return bus
+
+
+def long_transfer():
+    """IN tokens, 8 bytes of data for each and an ACK, with the shortest gaps."""
+    bus = Bus(13)
+    for n in range(12):
+        bus.send("IN", 5, 1)
+        bus.send(["DATA0", "DATA1"][n % 2], data=bus.random.randbytes(8))
+        bus.send("ACK")
+    bus.idle(200)
     return bus
 
 

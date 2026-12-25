@@ -28,7 +28,7 @@ async def both_ways(dut):
     await c.send_all(host.free_run(0, CLOCK_HZ, j['virtual_clock_hz']))
     await Timer(20, 'us')
     rng = random.Random(5)
-    out, back = [rng.getrandbits(8) for _ in range(12)] + [0x00, 0xFF], [rng.getrandbits(8) for _ in range(12)] + [0xFF, 0x00]
+    out, back = [rng.getrandbits(8) for _ in range(12)] + [0x00, 0xFF], [rng.getrandbits(8) for _ in range(12)] + [0xFF, 0x00, 0x5A]
     peer.send(back)
     todo, got = list(out), []
     while len(got) < len(back) or len(peer.received) < len(out):
@@ -47,4 +47,8 @@ async def both_ways(dut):
     assert report.ok and report.data == out, report
     r = await c.transfer(host.cmd(0, 0))
     assert r[0] >> 4 == 0, 'a pass was still running at a tick'
+    # stop the sheet and look at the registers of the Verilog by name
+    await c.transfer(host.config(0, host.MODE, 0))
+    seen = host.registers(j, [await c.peek(0, b) for b in range(32)])
+    assert (seen['core.uart_rx_inst.data_reg'], seen['core.uart_tx_inst.bit_cnt'], seen['txd'], seen['out_valid']) == (0x5A, 0, 1, 0), seen
     dut._log.info(f'{len(out)} bytes out and {len(back)} back at {BAUD} baud, measured bit {report.bit_ns:.1f} ns')
