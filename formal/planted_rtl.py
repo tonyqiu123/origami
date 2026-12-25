@@ -25,6 +25,7 @@ FAULTS = [
     ('a follower starts by itself', 'wire         start  = follow ? peer_start : own_start;', 'wire         start  = own_start;'),
     ('a follower that is started too early does not say so', '((tick | start) & ~idle)', '(tick & ~idle)'),
     ('a locked clock ticks in the clock of its edge', ' & ~(lock_en & pedge)', ''),
+    ('the lock delay loses its high byte', 'cnt <= lock_at;', "cnt <= {8'd0, lock_at[7:0]};"),
     ('inputs are those of the clock after the tick', 'pin_s <= pin_q;', 'pin_s <= pins;'),
     ('a commit without a word', 'assign commit   = irv & cmt;', 'assign commit   = cmt;'),
 ]

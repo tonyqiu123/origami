@@ -6,7 +6,7 @@ The `prove` workflow runs the same commands on every push.
 
 ## Programs proved equal to their source
 
-The sources are the authors' own files, unchanged, at the commits in `cores/pool.json`. The proof covers every state the core can reach and every
+The sources are the authors' own files, unchanged, at the commits in `cores/pool.json`. Rows marked "ours" are cores that we wrote, in `cores/own/`. The proof covers every state the core can reach and every
 level of the inputs (SPEC.md section 9, step 1). It is about the program words that the file holds, run by the datapath `src/exec.v` itself.
 
 | Core | Words in the longest pass | Words in all | Fastest virtual clock at 60 MHz | Clock the core needs | Proof |
@@ -14,10 +14,37 @@ level of the inputs (SPEC.md section 9, step 1). It is about the program words t
 | uart_alexforencich, both directions | 26 | 26 | 2,307,692 Hz | 921,600 Hz, 115,200 baud | proved, 3 s |
 | i2c_slave_alexforencich, 8 pages | 31 | 202 | 1,935,483 Hz | 1,200,000 Hz, 100 kHz bus | proved, 26 s |
 | spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz, 500 kHz clock | proved, 8 s |
+| spi_module_janschiefer, a second SPI controller | 20 | 20 | 3,000,000 Hz | 2,000,000 Hz, 500 kHz clock | proved |
+| ps2_controller_jku, host, receive only | 12 | 12 | 5,000,000 Hz | 1,000,000 Hz | proved, 1 s |
+| sockit_owm_freecores, 1-Wire controller, on two sheets | 47 | 94 | 1,276,595 Hz | 1,000,000 Hz | proved |
+| i2s_top_tx_matejgomboc | 18 | 18 | 3,333,333 Hz | 2,000,000 Hz | proved |
+| i2s_top_rx_matejgomboc | 13 | 13 | 4,615,384 Hz | 256,000 Hz | proved |
+| **ours:** i2c_controller, 6 pages, 400 kHz bus | 29 | 99 | 2,068,965 Hz | 1,200,000 Hz | proved |
+| **ours:** i2c_controller_FAST0, 100 kHz bus | 75 | 75 | 800,000 Hz | 400,000 Hz | proved |
+| **ours:** spi_target, modes 0 to 3 | 24 | 24 | 2,500,000 passes a second | 2,400,000 | proved, all four |
+| **ours:** jtag_target | 46 | 46 | 1,304,347 passes a second | 1,200,000 | proved |
+| **ours:** swd_target, 7 pages | 37 | 204 | 1,621,621 Hz | 1,000,000 Hz | proved |
+| **ours:** usb_receiver, 4 pages | 21 | 51 | 2,857,142 Hz | 1,500,000 Hz | proved |
+| **ours:** can_node, 4 pages | 79 | 187 | 759,493 Hz | 500,000 Hz | proved, 19 s |
 | uart_rx, alone, all ports on pins | 19 | 19 | | test bench only | proved |
 | uart_tx, alone, all ports on pins | 45 | 45 | | test bench only | proved |
 
 Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
+
+The kept files `programs/NAME.json` are also proved as they are, without compiling: `python programs/build.py --published`. So a later change in the compiler
+cannot change or break them. The same command moves pins as in `programs/together.json` and proves the moved programs. `python test/compiler/planted_file.py` damages
+a kept file in 8 ways, and all 8 are rejected.
+
+### How much luck is in a program's length?
+
+`python programs/sweep.py spi_master_nandland --seeds 1-64`, run in 8 parts by the `sweep` workflow. 30 words are allowed.
+
+| Words a pass | 29 | 30 | 31 | 32 | 33 |
+|---|---|---|---|---|---|
+| Programs out of 128 | 25 | 19 | 74 | 6 | 4 |
+
+The best program of each of the 8 parts has 29 words and is proved. At 31 words the SPI clock would be 484 kHz instead of 500: this side makes the clock, so the
+link still works, only slower.
 
 ## The cores' own test benches, run on the chip
 
@@ -39,16 +66,53 @@ bench leaves unknown get a random level in every pass, because a real pin is alw
 `python test/compiler/planted.py NAME COUNT` plants faults in a compiled program: a second commit, a commit in the wrong word, a wrong next page, a page
 byte put right too late, a false fact, and random one-bit faults. An accepted fault that shows a difference on random states fails the test.
 
-| Program | Faults that must be rejected | Harmless changes | Random one-bit faults |
+| Program | Faults that must be rejected | Harmless changes | 40 random one-bit faults |
 |---|---|---|---|
-| uart_alexforencich | 5 of 5 rejected | 2 of 2 accepted | 40: 29 rejected, 11 accepted. The 11 agree with the core on random states |
-| spi_master_nandland | 5 of 5 rejected | 2 of 2 accepted | 40: 26 rejected, 14 accepted. The 14 agree with the core on random states |
-| i2c_slave_alexforencich | 6 of 6 rejected | 1 of 1 accepted | 40: 20 rejected, 20 accepted. The 20 agree with the core on random states |
+| uart_alexforencich | 5 of 5 rejected | 2 of 2 accepted | 33 rejected, 7 accepted |
+| spi_master_nandland | 5 of 5 rejected | 2 of 2 accepted | 28 rejected, 12 accepted |
+| i2c_slave_alexforencich, pages | 6 of 6 rejected | 1 of 1 accepted | 19 rejected, 21 accepted |
+| spi_target (ours), pins in the same pass | 5 of 5 rejected | 3 of 3 accepted | 23 rejected, 17 accepted |
+| i2c_controller (ours), both | 6 of 6 rejected | 2 of 2 accepted | 16 rejected, 24 accepted |
+| spi_slave_nandland, two sheets | 8 of 8 rejected | 2 of 2 accepted | 21 rejected, 19 accepted |
+
+All 100 random faults that the proof accepted agree with the core on random states, so no verdict was wrong. From the `planted` jobs of
+[prove, ae25bd3](https://github.com/tonyqiu123/origami/actions/runs/51739294936).
 
 A flipped bit can be harmless: an operand that the word does not use, or a state that cannot happen.
 
-The proof has already found a real compiler bug. In `uart_rx`, in one idle state, a register became 128 where the source gives 0, because two updates of the
-register shared a word. Random testing had passed that program. `python test/compiler/counterexamples.py` keeps the case.
+### Compiler bugs found so far
+
+The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Four faults of the compiler have been found, all are
+fixed, and `python test/compiler/counterexamples.py` keeps a case for each of the first three.
+
+| Fault | Found by | Would 200 random states have shown it? |
+|---|---|---|
+| Two updates of a register shared a word, so in one idle state a register became 128 where the source gives 0 | proof of `uart_rx` | no |
+| A table that keeps one bit of a shifted register ran after the shift and read the new byte | proof of `uart_tx_ben_marshall` | no |
+| A value that guards a byte operation was put where a guard cannot be read | the compiler's own check, 3 of 128 programs in a sweep | yes |
+| A program could start in a state that needs more than two clocks of reset | proof of `rxuartlite_zipcpu` | no, but no wrong program came of it |
+
+**A fault that the proof could not see.** The compiler and the proof start from the same netlist, and the step that makes it treated a clock that a design makes itself one
+virtual clock too late. The program of `i2s_top_rx_matejgomboc` was proved, and its bench on the chip rejected it. What each correction does, `python test/pool/run.py i2s_top_rx_matejgomboc`:
+
+| Clock of the design | Pins | First byte sent 0x4F, received | Verdict |
+|---|---|---|---|
+| late, as before | one virtual clock late | 0x13, two bits off | fails |
+| late, as before | in the same pass | 0x13, two bits off | fails |
+| exact | one virtual clock late | 0x27, one bit off | fails |
+| exact | in the same pass | 0x4F | passes, 13 words of 234 |
+
+`python test/compiler/source.py` now compares that netlist with the source for every core, in an ordinary simulator, and `--planted` must reject the old step. On GitHub
+([run 51752675904](https://github.com/tonyqiu123/origami/actions/runs/51752675904), job `source`) it compares 18 cores with 3 times 5,000 random clocks each: 0 of 33.9 million output bits differ.
+0.7 million more bits are unknown in the source, because a register has no value yet, and are not compared; most of them belong to `swd_target`. With the old step 60,099 bits of the I2S receiver differ,
+the first one 20 clocks after the start. This is a test with random inputs, not a proof.
+The two cores whose clock is a pin (`jtaglet_chrispville`, `spi_slave_nandland`) are left out of it.
+
+Once the proof rejected a program that was right: that of the open core `i2c_master_alexforencich`. The core reads a bit past the end of a vector, which Verilog leaves unknown. The compiler took 0 and
+the proof took any value. Both now take 0, and SPEC.md section 5 says so.
+
+The proof also rejects programs whose shell uses a link byte while the chip does not vouch for it. That is a fault of the shell, not of the compiler. It was found in
+`spi_module_janschiefer`, fixed there, and in `spireg_opensatellite`, not fixed yet.
 
 ## The chip
 
@@ -56,10 +120,95 @@ register shared a word. Random testing had passed that program. `python test/com
 |---|---|---|
 | `src/exec.v` against the Python model written from SPEC.md | 500,000 random words, 0 differences | `python test/lockstep/run.py 500000 1` |
 | `src/sheet.v` runs the words of a pass in order, once per tick, whatever the program and the inputs are | proved by induction | `sby -f sheet_fetch.sby` in formal/ |
-| The same check on 11 planted faults in `src/sheet.v` | 11 of 11 rejected | `python formal/planted_rtl.py` |
+| The same check on 16 planted faults in `src/sheet.v` | 16 of 16 rejected | `python formal/planted_rtl.py` |
 | Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
+| Whole chip: the pass after an edge comes exactly the lock delay later, for delays of 100, 255, 256 and 1,500 clocks | passes | the same command |
 | Whole chip, the proved UART loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | the same command |
-| Lint, one, two and four sheets | no warnings | `verilator --lint-only -Wall`, full line in `.github/workflows/prove.yaml` |
+| Lint, one to four sheets | no warnings | `verilator --lint-only -Wall`, full line in `.github/workflows/prove.yaml` |
+
+### Four protocols at the same time
+
+`test/test_together.py`, on the four-sheet chip: the host loads the four kept programs, starts them, and serves all four byte links over its one SPI port.
+A UART, an I2C controller, an SPI flash and a PS/2 keyboard talk to the chip at the same time.
+
+| Protocol | What went over the wires |
+|---|---|
+| UART, 115,200 baud | 24 bytes out, 24 bytes in |
+| I2C target, 100 kHz | 18 bytes written, 2 read, one wrong address refused |
+| SPI controller, 500 kHz | 100 bytes each way |
+| PS/2 host | 3 bytes in |
+
+All bytes are right, the checkers of all four protocols find no violation, no pass was late, and no wire had two drivers. All four ran during the same 1.67 ms.
+
+### Sets of protocols on two sheets, the chip as it will be made
+
+[Run 51754796747](https://github.com/tonyqiu123/origami/actions/runs/51754796747), all 10 tests pass. One set after the other, "together" is the time during which both ran.
+
+| Set | Together | Late passes | Wires with two drivers |
+|---|---|---|---|
+| UART, I2C target | 2,093 us | 0 | 0 |
+| UART, USB receiver | 2,078 us | 0 | 0 |
+| UART, CAN node at 500 kbit/s | 1,509 us | 0 | 0 |
+| CAN node alone, at 125 kbit/s | 6,038 us | 0 | 0 |
+| JTAG target, SPI target | 1,027 us | 0 | 0 |
+
+On the CAN bus are two more nodes, models by the second agent, one 0.3 % fast and one 0.3 % slow. All three nodes have three frames to send from the start, with short and long identifiers.
+Every frame arrived at both other nodes with the right content and was acknowledged, no node saw an error, and the chip lost arbitration at least once and sent the frame again.
+
+### Sets of protocols on three sheets
+
+The same test on the three-sheet chip, one set after the other. "Together" is the time during which all of the set ran.
+
+| Set | Together | Late passes | Wires with two drivers |
+|---|---|---|---|
+| UART, I2C target | 2,093 us | 0 | 0 |
+| UART, USB receiver | 2,078 us | 0 | 0 |
+| JTAG target, SPI target | 1,027 us | 0 | 0 |
+| UART, I2C target, SPI controller | 1,697 us | 0 | 0 |
+| UART, I2C controller, SPI controller | 1,007 us | 0 | 0 |
+| UART, SWD target, USB receiver | 1,072 us | 0 | 0 |
+| UART, JTAG target, SPI target | 1,027 us | 0 | 0 |
+
+The USB receiver listens while a USB host and a device talk to each other: reset, descriptors, address, configuration and a report of a mouse. Our host must get every packet
+that is on the wires, in order, with the same content.
+
+**The set with SWD and USB failed first, and the host was the reason.** A USB byte comes every 5.3 us and nothing can hold it back. When our host looked at the three links in turn, up to 22.6 us
+passed between two looks at the USB link, its four bytes ran over, and 2 of 110 packets came in damaged. Now it looks at the USB link before each of the others: at most 16.9 us pass, and every
+packet is right. The margin is small. Three links at once are about what one host port of 8 MHz can serve if one of them is USB. Old order: [run](https://github.com/tonyqiu123/origami/actions/runs/51746333610),
+new order: [run](https://github.com/tonyqiu123/origami/actions/runs/51746353260). The numbers in the table are from the second one.
+
+### Our own cores
+
+`cores/own/` holds the cores that we wrote. They are ordinary Verilog. The benches and the faults planted in the cores were written by the second agent.
+Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A planted fault is a change in the core that its bench must reject.
+
+| Core | In an ordinary simulator | Planted faults rejected | Harmless changes accepted | On the chip's RTL |
+|---|---|---|---|---|
+| i2c_controller | passes at both speeds, with SCL held by the target and by another device at every step of a clock | 14 of 14 | 4 of 4 | passes, 400.0 and 100.0 kHz measured, no violation of the I2C specification (UM10204) |
+| spi_target, modes 0 to 3 | passes | 10 of 10 | | passes in all four modes, 138 selects at 1.01 MHz |
+| jtag_target | passes | 8 of 8 | | passes, 402 scans |
+| swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
+| usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
+
+**What the host must do for USB.** A packet cannot wait. The link holds four bytes, so a byte may wait 15.0 us for the host, measured to 0.3 us on both sides. A host that takes a
+byte every 5.5 us loses nothing. The host also checks PID and check sums, `cores/bench/usb_packets.py` shows how. An independent reference receiver, written by the second agent from
+the comment at the top of the core alone, passes the same bench.
+
+**What two agents found that one would not.**
+
+- We had made six 1s right before the end of a USB packet an error. The second agent rejected that with the clause: hubs may stretch the last bit (USB 2.0, 7.1.9.1).
+- Our I2C controller first kept SCL high for 2.8 of 4.0 us after a target had held it low. Now its clock restarts when SCL rises.
+- On the chip the I2C controller first ran at 369.2 and 94.1 kHz, not 400 and 100: the way from the pin through a pass and back takes time. The host now takes it off
+  the lock delay, because it is known from the program file (SPEC.md section 5).
+- The CAN checker wanted an error flag for something that is an error for the sender only. Its author found that, and `checkers/DISPUTES.md` has the clause.
+
+**The late answer.** Our SPI and JTAG targets passed in the ordinary simulator. On the chip every answer came one bit late. A program showed the pins as they are before its clock
+edge, so a change was seen one virtual clock later. For a design that makes the clock itself that is a constant delay. For a target on somebody else's clock it is a wrong bit.
+No proof could show this, because the proof used the same rule. The bench on the chip did. Now a program for a target ticks on the edges of its bus and shows the pins after the clock edge
+in the same pass, and the proof compares with that (SPEC.md section 5).
+
+**A core that fails everywhere.** `spi_slave_nandland`, an open SPI target, sends its first bit twice. It does so in the ordinary simulator too, unchanged, and the chip repeats it
+exactly. Its program is proved, but we do not count it as a working protocol.
 
 ### Programs on one sheet against the protocol checkers
 
@@ -72,9 +221,67 @@ Command: `python test/pool/run.py NAME`. Pins start at the program's starting le
 | uart_alexforencich | passes, both directions, 115,200 baud measured |
 | i2c_slave_alexforencich | passes, 100 kHz bus |
 | spi_master_nandland | passes, mode 0, 500 kHz clock |
+| spi_module_janschiefer | passes, mode 0, 500 kHz clock |
+| ps2_controller_jku | passes, receive |
 
 The SPI controller first failed: its select was low for 0.56 us with no clock edge right after reset. The flash data sheet allows that
 (`checkers/DISPUTES.md`, 1). The checker now accepts exactly that case.
+
+The run of all five: [prove, 25cc1d3](https://github.com/tonyqiu123/origami/actions/runs/51718139930).
+
+## Layout
+
+All runs use LibreLane 3.1.0 through the Tiny Tapeout action. "Wiring used" is the demand of the global router divided by what the layers offer.
+
+| Sheets | Commit | Wiring used | Wire length | Result | Run |
+|---|---|---|---|---|---|
+| 1 | 3012f29 | 12.94% | | routed, 0 violations, precheck and gate-level test pass | [gds](https://github.com/tonyqiu123/origami/actions/runs/51710127552) |
+| 2 | branch x2-d30 | 38.14%, Metal2 44.5%, Metal3 53.4% | 1.77 m | routed, 0 violations. Stopped by the power check: a real short, see below | [gds](https://github.com/tonyqiu123/origami/actions/runs/51712685591) |
+| 2, final power grid, two sheets can share a design | 0bd7d75 | | 1.17 m | **all four jobs pass**: layout, precheck, gate-level test, viewer. Setup slack 2.17 ns, hold slack 0.073 ns, 6.7 mW | [gds](https://github.com/tonyqiu123/origami/actions/runs/51724881168) |
+| 1, today's RTL | ae25bd3 | 11.28% | | all four jobs pass | [gds](https://github.com/tonyqiu123/origami/actions/runs/51739294960) |
+| **2, today's RTL** | branch x2-final | 32.74%, no place over capacity | 1.25 m | **all four jobs pass**. Setup slack 2.57 ns, hold slack 0.105 ns, 6.7 mW, supply drop 0.14 mV. One net breaks the antenna rule and 8 nets have more loads than the library advises, to be repaired in the final layout | [gds](https://github.com/tonyqiu123/origami/actions/runs/51742179550) |
+| 3 | d4ab411 | 52.47%, 753 over capacity | 1.80 m | routed, 0 violations, 0 shorts, setup slack 0.87 ns. Failed: 2 hold violations of 0.030 and 0.014 ns in the fast corner | [gds](https://github.com/tonyqiu123/origami/actions/runs/51721218253) |
+| 3, more hold margin | branch x3-hold | 53.16%, 1,010 over capacity | | failed: 7 wiring violations left after 2.3 hours | [gds](https://github.com/tonyqiu123/origami/actions/runs/51729198184) |
+| 3, four variants of margin, density and antenna repair | branches x3-mid, x3-a, x3-b, x3-d | 54.80 to 54.95%, 2,238 to 2,331 over capacity | | failed before the wires were drawn: the router found the guide of one net in two parts (DRT-0218) | [1](https://github.com/tonyqiu123/origami/actions/runs/51742175401) [2](https://github.com/tonyqiu123/origami/actions/runs/51743618494) [3](https://github.com/tonyqiu123/origami/actions/runs/51743640085) [4](https://github.com/tonyqiu123/origami/actions/runs/51745353580) |
+| 4 | branch x4-d40 | 92.21%, Metal2 93.93%, Metal3 109.64% | | routing failed, overflow 40,090 | [gds](https://github.com/tonyqiu123/origami/actions/runs/51712678172) |
+
+LibreLane's log also shows thousands of "power grid violations" (12,449 with two sheets). They are counted before the step that extends the power stripes to the memories. On the finished
+layout the same check says that all shapes of VPWR and of VGND are connected.
+
+**Two wrong guesses about three sheets.** The net with the broken guide had been changed by the antenna step, so we took the jumpers of that step for the cause. A run without jumpers failed on the
+same net. Then we looked for a pin outside the guide, and all seven pins are inside. What the runs have in common is wiring over capacity, and small changes of the settings decide which net breaks.
+
+### The short in the two-sheet layout, and the check against it
+
+The right column of memories ended 11.28 um before the core edge. The power grid put stripes 0.26 um wide into that gap with vias 2.1 um wide, and those touched
+both supplies. The column now ends at the core edge.
+
+`power_shorts.py` reads the DEF file and compares every VPWR shape with every VGND shape on the same layer, vias and pins included. LibreLane runs it right after the
+power grid is made (step `Project.PowerShorts`), so a short stops the run before placement.
+
+| Layout | Shapes | Pairs that touch |
+|---|---|---|
+| The bad two-sheet layout | 68,462 | 150, already in the file of step 22 |
+| The good one-sheet layout | 55,327 | 0 |
+| The good layout with one ground via moved onto a supply stripe (`test/power/plant_short.py`) | | 1, rejected |
+
+### The preview picture
+
+The Tiny Tapeout action draws a picture of the layout with `rsvg-convert`. That program refuses a file with more than 500,000 references, and a layout with two sheets has
+more. The layout itself was fine, only the picture failed. `tools/rsvg-convert` stands in front of it and draws such a file in parts. It is used for the picture only, never for the
+layout or a check.
+
+### Area by synthesis
+
+One-sheet chip, Yosys 0.72 with the typical cell library of the PDK, before placement.
+
+| Version | um2 |
+|---|---|
+| First version | 88,959 |
+| Without hold multiplexers in the sheet | 84,165 |
+| And with the neighbour byte and the follow setting | 84,076 |
+
+The version with more hardware comes out smaller, so the hardware for two sheets on one design is too small to measure this way.
 
 ## Sizes and times from the PDK
 
@@ -88,6 +295,5 @@ IHP-Open-PDK, sg13cmos5l.
 
 ## Not measured yet
 
-- Area, timing and power of the four-sheet chip.
-- The area and speed tables in SPEC.md sections 6 and 7. They come from an early prototype and a counting script that are not in this repository, so take
-  them as estimates.
+- Real power. The numbers above are LibreLane's estimate, not a measurement on silicon.
+- The speed table in SPEC.md section 7. It comes from an early prototype and a counting script that are not in this repository, so take it as an estimate.

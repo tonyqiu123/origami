@@ -51,27 +51,27 @@ modular synthesiser. It is fast, but a protocol that needs a block we left out c
 main thing being judged. A small **FPGA fabric** was ruled out on area: at roughly 3,000 square microns
 for a 4-input LUT with its routing and configuration latches (estimate), the whole die would hold about 240 LUTs.
 
-C moves the risk out of the silicon and into software. The chip is four copies of one small unit. The
+C moves the risk out of the silicon and into software. The chip is a few copies of one small unit. The
 compiler can keep improving after the layout is frozen, and a compiler mistake cannot pass silently because the
 proof fails.
 
 ## 3. Architecture
 
 ```
- host SPI -> loader --------+-----------+-----------+-----------+
-                            |           |           |           |
-                         SRAM 0      SRAM 1      SRAM 2      SRAM 3      256 x 64 each
-                            |           |           |           |
-                         sheet 0     sheet 1     sheet 2     sheet 3     run 1 word a clock
-                            |  \________|_links_____|___________|
-                            +-----------+-----------+-----------+
-                                             |
-                                    pin owner select -> 8 two-way, 6 out, 5 in
+ host SPI -> loader --------+-----------------------+
+                            |                       |
+                         SRAM 0                  SRAM 1          256 x 64 each
+                            |                       |
+                         sheet 0 <--- links ---> sheet 1         run 1 word a clock
+                            |                       |
+                            +-----------+-----------+
+                                        |
+                               pin owner select -> 8 two-way, 6 out, 5 in
 ```
 
 ### Sheet
 A sheet runs one design. It has 24 bytes of state (192 flip-flops), a 256 word program, and its own virtual clock.
-Four sheets run four designs at once and cannot disturb each other.
+Two sheets run two designs at once and cannot disturb each other. The RTL takes the number of sheets as a setting, one to four; section 6 says why this chip has two.
 
 Each 64 bit word does up to two things in one clock:
 
@@ -88,7 +88,8 @@ Each sheet picks its clock source:
 |---|---|---|
 | Free running, 16 bit period with 8 bit fraction | UART, I2C, anything we time | `posedge clk` |
 | Free running and pulled into step by edges on a pin | clock recovery for USB, CAN, Manchester | `posedge recovered_clk` |
-| An edge of a pin | SPI target, JTAG target | `posedge sck` |
+| One edge of a pin | a core whose clock is a pin | `posedge sck` |
+| Every edge of a set of pins | our SPI, JTAG and SWD targets | `@(sck or cs_n)` |
 
 If a tick comes before the last pass is finished, a sticky error flag is set. It is never hidden.
 
@@ -100,11 +101,25 @@ machine and drop the logic that state does not use. The tick itself never depend
 Each sheet has a byte in and a byte out with valid and ready, connected to the host or to another sheet. This lets a fast sheet
 move bits while a slow one handles frames.
 
+### One design over two sheets
+A design that needs more slots than one sheet has time for can run on two neighbouring sheets. The compiler splits it, the Verilog does not change.
+
+- **What is shared.** Each sheet can read one byte of its neighbour: byte 23 of one is byte 27 of the other. Those bits are flip-flops, so no path
+  runs through two sheets in one clock.
+- **In step.** One sheet leads. The other is set to follow: it starts its pass in the same clock. A pass has no branches, and both programs have the same
+  length, so word k of one always runs in the same clock as word k of the other.
+- **Latency.** What one sheet writes in word k, the other can read from word k + 1. That is the same rule as inside one sheet, so crossing over costs
+  no extra clock, only the slot that puts the value into byte 23 if it does not live there already.
+- **Wiring.** 8 data wires and 1 start wire in each direction, and in each sheet 3 flip-flops of settings and an 8 bit multiplexer.
+- **Proof.** The proof of a program still works. It follows two chains of words side by side instead of one, and compares the end with the same
+  Verilog. Nothing in it trusts the split.
+
 ### CRC
 One byte operation does a CRC or LFSR step over four state bytes with a polynomial held in four more. Any width up to 32, any
-polynomial. It costs one slot a bit.
+polynomial. It costs one slot a bit. The compiler finds such a register in ordinary Verilog by itself, in either shift direction, and works out the polynomial. In our CAN node the
+15 bit check sum takes one byte slot a bit.
 
-## 4. Instruction word (version 0.3)
+## 4. Instruction word (version 0.4)
 
 The machine sees one space of 32 bytes. The same space can be read as 256 bits: bit n is bit n mod 8 of byte n div 8.
 
@@ -116,7 +131,7 @@ The machine sees one space of 32 bytes. The same space can be read as 256 bits: 
 | 24 | uio inputs, sampled at the tick | no |
 | 25 | bits 0 to 4: ui[3..7] sampled at the tick. Bit 5: link in valid. Bit 6: link out ready. Bit 7: carry | no |
 | 26 | link in data | no |
-| 27 | uio inputs, live | no |
+| 27 | byte 23 of the neighbour sheet, as it is in this clock | no |
 | 28 | uio output values, staged | yes |
 | 29 | uio output enables, staged | yes |
 | 30 | bits 0 to 5: uo[2..7], staged. Bit 6: pop link in. Bit 7: push link out | yes |
@@ -201,44 +216,119 @@ Details that a design may depend on:
 
 - **Starting state.** Registers start at their `initial` value, or at 0 if they have none. Then `rst` is 1 for two clocks and stays 0.
 - **Bytes nobody takes.** If `out_valid` is 1 while `out_ready` is 0, no byte moves, as in Verilog. `out_valid` may fall again: that byte is lost.
+  On the chip each link holds four bytes, so `out_ready` is 0 only while four bytes wait for the host or for the other sheet.
 - **`uio_in` shows the level of the pin**, also while the design drives it, late by two chip clocks.
 - **A clock that comes from a pin.** The host can make a pin edge the virtual clock. The shell then uses `clk` as that pin, and the pin
-  needs no other name. A design that must notice something while that pin is still, such as an SPI target at the end of select, uses a
-  free-running clock and samples the pin.
-- **Unknown values.** Where the source says `x`, the program uses 0.
+  needs no other name.
+- **A clock from the edges of a bus.** The host can also start a pass at every edge, rising or falling, of a set of pins. The shell then samples
+  those pins like any others and sees every edge, however slow or irregular the bus is. This is how the SPI, JTAG and SWD targets run: SCK and
+  the select are watched for SPI. Two edges must be at least one pass apart. If a second edge comes earlier it is served right after the pass,
+  and the late flag is set. Between edges nothing happens, so a byte that a design puts on `out_*` at one edge leaves the chip at the next one.
+- **A second clock that is a pin.** It is looked at once in every virtual clock. Its flip-flops act in the first virtual clock that sees the new level, so up to one virtual clock
+  later than in the source. The pin must hold each level for at least one virtual clock.
+- **A clock that the design makes itself**, such as `clk` divided by two. Its flip-flops act in the same virtual clock as the register that makes it, exactly as in the source.
+  The clock must come straight out of a register on `clk`, and flip-flops on it may read only inputs and registers on that same clock. The compiler refuses everything else.
+- **Unknown values.** Where the source says `x`, the program uses 0. The same holds for an index past the end of a vector.
 - **`inout` ports** are not supported. The shell has a value and an enable for each pin.
 
 What the pins do, exactly: at virtual clock edge k the design has state S(k) and sees inputs I(k). The pins then show the module's
 outputs for S(k) and I(k), a fixed number of chip clocks after the edge and never more than one virtual clock later. This is what a Verilog simulation shows, plus a constant delay.
+
+**Pins in the same pass.** S(k) is the state before edge k, so what edge k changes is seen on the pins one virtual clock later. That is too late for a
+design that must answer a clock made by somebody else, such as an SPI target. A program can be compiled so that each pass shows the outputs for S(k + 1) and
+I(k) instead, as soon as they are ready. The proof then compares the pins with the source in the state after this clock. We found the need for it with the
+bench of our own SPI and JTAG targets: they passed in an ordinary simulator, and on the chip every answer came one bit late.
+The rule: a design needs this mode if it answers a clock made by somebody else, or if it makes a clock on its pins and reads the answer only one virtual clock after the edge.
+An open I2S receiver is of the second kind.
+
+**The same word in every state.** If the host counts on the time from the clock to the pins, as for a CAN node whose bits must all have the same length, the compiler can
+make every page show its pins in the same word.
 
 ### Pins before a program runs
 An output changes only when its owner commits. From chip reset until the first commit of its program a `uo` pin is therefore 0 and a `uio`
 pin is not driven. A line that must rest at 1 from power-up, such as a UART's TXD, looks like a break to the other side during that
 time. Put such a line on a `uio` pin with a pull-up, or connect the other side after the program has started.
 
-### Host
-Host commands: load a program, set the clock source, start, stop, step one virtual clock, read or write any state byte, move
-link data. The compiler writes a symbol file, so the host can stop a sheet and print the registers of your Verilog by name.
+### Host port
+SPI mode 0, highest bit first, up to 8 MHz. One transfer is a command byte, an address byte and data, all while select is low. The command byte holds the operation in
+bits 7 to 4 and the sheet in bits 1 to 0. `origami/host.py` makes all of these transfers.
 
-One clock, 60 MHz from the board. Inputs pass two flip-flops. All state is reset by `rst_n`. A deselected chip loses its program,
-so loading takes one command list of about 8 KB.
+| Operation | What it does |
+|---|---|
+| 1 | write the program: 8 bytes a word, highest byte first. The address counts up |
+| 2 | run the words that follow at once, on a stopped sheet. This is how the host sets any state byte |
+| 3 | write settings. The address counts up |
+| 4 | send bytes to the sheet's link in |
+| 5 | read operand A of the last word that operation 2 ran. This is how the host reads any state byte |
+| 6 | receive bytes from the sheet's link out |
+| 7 | read the program back: one byte to skip, then 8 bytes a word |
 
-## 6. Area budget
+In each transfer the chip answers with two bytes of its own before the data: first the late flag of each sheet (bits 7 to 4) and whether its link out has data
+(bits 3 to 0), then how many bytes wait in link in (bits 6 to 4) and in link out (bits 2 to 0) of the chosen sheet. `uo[1]` is an interrupt line for links that need the host.
 
-Die: 1724.16 x 710.64 um, 1,225,245 um2 (from the official 8x4 tile file).
+| Setting | Bits | Meaning |
+|---|---|---|
+| 0 | mode | bit 0 run, 1 free-running clock, 2 a pass at each watched edge, 3 lock the clock to watched edges, 4 rising edges count, 5 falling edges count |
+| 1, 2 | period | chip clocks between two passes, less 1 |
+| 3 | fraction | 1/256 of a chip clock, added to the period |
+| 4, 13 | lock delay D, 16 bits | after a watched edge the next pass comes D + 1 chip clocks later, and then one period apart again |
+| 5 | lock window | an edge counts only if the next pass was at most this many clocks away. 255: always |
+| 6, 7 | watched pins | bits 0 to 7: `uio`, bits 8 to 12: `ui[3..7]` |
+| 8, 9 | owned pins | the pins this sheet drives. Bits 0 to 7: `uio`, bits 8 to 13: `uo[2..7]` |
+| 10 | link source | bit 2: link in takes its bytes from the link out of the sheet in bits 1 to 0, not from the host |
+| 11 | strobes | bit 0 one pass now, bit 1 clear the late flag, bit 2 empty the links |
+| 12 | neighbour | bits 1 to 0: the sheet whose byte 23 is read as byte 27. Bit 2: start each pass together with it |
+| 16 | interrupt | for the whole chip. Bits 3 to 0: link out of the sheet has data. Bits 7 to 4: link in has room |
 
-| Block | Each, um2 | Count | Total, um2 | Basis |
+A pass sees the pins as they were at the clock in which it was started, after the two flip-flops of the synchroniser. An edge and a tick in the same clock make one pass, D + 1
+clocks after the edge. So a design with a locked clock never sees the new level of the pin earlier than that. Our I2C controller depends on it: it is how SCL is high for a full clock
+after a target has let go of it.
+
+The way from a pin through a pass to another pin is not free. An edge takes 2 or 3 clocks to arrive, and word k of a pass shows its pins 3 + k clocks after the tick. For the I2C
+controller at 100 kHz that is 34 clocks, and SCL ran at 94.1 kHz until the host took them off the lock delay. The delay is the same in every pass, because a pass has no branches, so
+`origami/host.py` can work it out from the program file.
+
+A program file lists where each register of the Verilog lives, so the host can stop a sheet and print them by name.
+
+One clock, 60 MHz from the board. All state is reset by `rst_n`. A deselected chip loses its program, so loading takes one command list of about 2 KB for each sheet.
+
+## 6. Area
+
+Die: 1724.16 x 710.64 um, 1,225,245 um2 (from the official 8x4 tile file). The part of it that the layout tool may use is 1,208,173 um2.
+
+Measured by synthesis with the real cell library, before placement:
+
+| Part of the one-sheet chip | um2 |
+|---|---|
+| Sheet: execute step | 35,982 |
+| Sheet: state, clock, control | 26,869 |
+| Sheet: link buffers, two | 6,404 |
+| Pin owner select for one sheet | 5,850 |
+| Host SPI, loader, configuration | 9,943 |
+| Top level, synchronisers | 4,267 |
+| **All logic, first version** | **88,959** |
+| **All logic, with the neighbour byte and without the hold multiplexers** | **84,076** |
+| SRAM 256 x 64 macro, for each sheet | 93,181 |
+
+The rows above the totals are from the first version, each part synthesised with its borders kept, so they add up to a little more than the total. The first estimate was wrong: it had 53,176 um2 for a sheet without links, and the sheet
+measured 62,851 um2.
+
+**Four sheets do not fit.** The plan was four. The layout run failed:
+
+| Sheets | Wiring used, of all there is | Metal2 | Metal3 | Result |
 |---|---|---|---|---|
-| SRAM 256 x 64 macro (784.48 x 118.78 um) | 93,181 | 4 | 372,722 | PDK size |
-| Sheet, without links | 53,176 | 4 | 212,705 | measured, prototype RTL |
-| Link buffers | 4,000 | 4 | 16,000 | estimate |
-| Host SPI, loader, configuration | 20,000 | 1 | 20,000 | estimate |
-| Pin owner select and synchronisers | 8,000 | 1 | 8,000 | estimate |
-| Clock tree, hold and routing buffers, 25% of logic | | | 64,176 | estimate |
-| **Total** | | | **693,603** | **57% of the die** |
+| 1 | 11.28% | | | routed, 0 violations, precheck passes |
+| 2 | 32.74% | | | routed, 0 violations, precheck and gate-level test pass |
+| 3 | 52.47% to 54.95% | | | 753 to 2,331 places with more wires than room. One of the runs so far drew all wires, and it broke the hold time twice |
+| 4 | 92.21% | 93.93% | 109.64% | routing failed, 40,090 places with more wires than room |
 
-Outside the macros the logic fills about 38% of the free area (estimate), against the usual target of 60%. The spare area is there to close timing first. If
-it is still free after the first full layout, the next use is a small data memory for USB descriptors and frames.
+The cells of four sheets take about 403,000 um2 and the memories 372,722 um2. By area that is 64% of the core, which looks possible. What runs out is the
+wiring: signals have only Metal2, Metal3 and Metal4 here. We think the reason is that every bit of the state goes to wide multiplexers in the execute
+step, but we have not measured that. Our mistake was to judge the fit by area alone.
+
+The short in the two-sheet layout was ours too. The right column of memories ended 11.28 um before the edge of the core, and the power grid put
+stripes 0.26 um wide into that gap, with vias of 2.1 um that touched both supplies. The column now ends at the core edge. `power_shorts.py` reads
+every power shape of a layout and stops the run if a VPWR shape touches a VGND shape.
 
 ## 7. Speed
 
@@ -247,19 +337,16 @@ register, so the program memory is not on the critical path. With no branches th
 The execute step of the prototype
 is 4.6 ns at the slow corner before wires (measured), so there is room for wires and clock skew.
 
-Slots needed by real cores, from a counting script of Yosys netlists. It assumes logic can move freely between the two
-slots, and it ignores scheduling and pages. So the slot counts are estimates of what the compiler should reach. Flip-flop counts are from Yosys.
+Before the compiler existed, a script guessed the slots of real cores from Yosys netlists. The guesses are kept here next to what the compiler reached, because they decided the design:
 
-| Core, unchanged | Flip-flops | Slots | Virtual clock at 60 MHz | What that allows |
+| Core, unchanged | Slots, guessed | Slots, measured | Clock at 60 MHz, measured | What that allows |
 |---|---|---|---|---|
-| UART transmit and receive (alexforencich) | 79 | 57 | 1.05 MHz | 115,200 baud at its 8 samples a bit |
-| UART receive (urish) | 30 | 17 | 3.53 MHz | |
-| SPI controller (nandland) | 37 | 27 | 2.22 MHz | |
-| I2C target (alexforencich) | 53 | 78 | 0.77 MHz | under 8 samples a bit at 100 kHz, so it needs pages or a shorter input filter |
-| I2C controller (alexforencich) | 71 | 123 | 0.49 MHz | |
-| Manchester decoder (vishrutsharma777) | 5 | 5 | 12.00 MHz | |
-| Our low-speed USB receiver, one clock a bit | 45 | 25 | needs 1.5 MHz, 40 slots | fits with 15 slots spare |
-| Our 10BASE-T transmit bit pump | 16 | 6 | needs 10 MHz, 6 slots | fits with nothing spare |
+| UART transmit and receive (alexforencich) | 57 | 26 | 2.3 MHz | 115,200 baud at its 8 samples a bit, and twice that |
+| SPI controller (nandland) | 27 | 29 | 2.1 MHz | 500 kHz SPI clock |
+| I2C target (alexforencich) | 78 | 31, with pages | 1.9 MHz | 100 kHz bus |
+| I2C controller (alexforencich) | 123 | 207 | 0.29 MHz | too slow, so we wrote our own |
+
+The guesses assumed that logic can move freely between the two slots, and they ignored scheduling and pages. They were wrong in both directions.
 
 We tried 22 open-source modules. By size alone 19 fit one sheet and 2 do not: one has a memory and 236 flip-flops, one needs 354 slots. The
 last uses a vendor output pad and did not synthesise. Of the 19, 16 have one clock and one edge. The other 3 use both clock edges or
@@ -271,34 +358,48 @@ slots on states they are not in. The first needs a cheap compare. The second is 
 
 ## 8. Protocols
 
-| Protocol | Source of the Verilog | Role | Target speed |
+| Protocol | Role | Source of the Verilog | Speed |
 |---|---|---|---|
-| UART | existing open cores, unchanged, and Jane Street's own MIT-licensed Hardcaml UART | both | 115,200 baud and up |
-| SPI | existing cores, and ours | controller and target, modes 0 to 3 | 1 MHz target role, up to 15 MHz controller |
-| I2C | existing cores, and ours for the faster speed | controller and target | 100 kHz existing (with pages), 400 kHz ours |
-| Low-speed USB | ours: clock recovery, NRZI, bit stuffing, CRC5 and CRC16, handshakes on chip | device | 1.5 Mbit/s |
-| 10BASE-T | ours: Manchester, preamble, CRC-32 on chip, two sheets for each direction | transmit, then receive | 10 Mbit/s |
-| CAN | ours, plus an existing core if it fits | receive with acknowledge, transmit | 500 kbit/s |
-| JTAG, SWD, PS/2, 1-Wire, WS2812, I2S | existing cores first | as found | normal speeds |
+| UART | both directions | open cores, unchanged | 115,200 baud |
+| I2C | target | open core, unchanged | 100 kHz |
+| I2C | controller | ours | 100 and 400 kHz |
+| SPI | controller | two open cores, unchanged | 500 kHz clock |
+| SPI | target, modes 0 to 3 | ours | 1 MHz clock |
+| JTAG | target | ours | 500 kHz clock |
+| SWD | target | ours | 1 MHz clock |
+| PS/2 | host, receive only | open core, unchanged | normal speed |
+| 1-Wire | controller | open core, unchanged, on two sheets | normal speed |
+| I2S | transmit, and receive | open cores, unchanged | 8,000 samples a second, stereo, 8 bit |
+| CAN 2.0 | node: receives, acknowledges, sends, takes part in arbitration, standard and extended | ours. The host counts the errors | 500 kbit/s |
+| Low-speed USB | receiver, not a device: it listens and hands over every packet | ours. The host checks PID and check sums | 1.5 Mbit/s |
 
-Order of work: UART, SPI, I2C, then USB, then Ethernet. The rest follow because they need no chip work.
+Section 12 has the measured numbers for each of them, and says which are proved and which have run on the chip's RTL.
+
+**Left out.** 10BASE-T has 6 chip clocks a bit, too few for a useful receiver. An open CAN controller needs 490 flip-flops and memory, more than two sheets have, so we wrote a small one. An open WS2812 driver
+needs 16 slots, and its clock allows 8. An open I2C controller is correct but needs 207 slots of 150 on one sheet, so we wrote a small one. A USB device needs an answer within a
+few bit times, and that has not been built.
+
+**Whose cores.** Most of the Verilog is other people's, unchanged, and is listed in `cores/pool.json`. Where no open core fits, there are small cores of our
+own in `cores/own/`. They are ordinary Verilog and pass the same bench in a normal simulator. Every table in this project says which are ours.
 
 **The flexibility test.** After the RTL is frozen we fix a public pool of open-source protocol cores and compile all of them. We
 report how many fit, how many do not, and why. A few are then drawn with a public random number and run end to end.
 
 ### What it cannot do
-- Latches, or asynchronous paths from pin to pin. Several clocks in one module only at low speed (section 7).
-- More than 192 bits of state or 256 words in one sheet. Larger designs must be split by hand over links.
+- Latches, or asynchronous paths from pin to pin. Several clocks in one module only at low speed, and by the rules in section 5.
+- More than 192 bits of state or 256 words in one sheet, or twice that in a pair. Larger designs must be split by hand over links.
 - Full-speed USB (12 Mbit/s): five chip clocks a bit is too few.
-- An SPI target answers a clock edge after the synchroniser and its own slots, which limits its bus speed.
+- A target on a bus answers a clock edge after the synchroniser and the first slots of its pass, and its pass must end before the next edge. That limits
+  the speed of the bus.
 
 ## 9. Verification
 
-The claim to prove is: **what the pins do is what the Verilog says.** It is split in four, and each link has its own check.
+The claim to prove is: **what the pins do is what the Verilog says.** It is split in five, and each link has its own check.
 
 | Step | Statement | Method |
 |---|---|---|
-| 1 | One pass of the program equals one clock of the source, for every state and input | SAT, for every program, run by the compiler itself |
+| 0 | The netlist that the compiler and the proof start from does what the source does | both simulated side by side with random inputs (`test/compiler/source.py`). This is a test, not a proof |
+| 1 | One pass of the program equals one clock of that netlist, for every state and input | SAT, for every program, run by the compiler itself |
 | 2 | The sheet RTL does what the instruction set says, for every word and every state | SymbiYosys, plus an executable Python model run in lockstep on random programs |
 | 3 | When a slot runs does not depend on data | SymbiYosys, two copies with the same program and different data |
 | 4 | The gates equal the RTL | equivalence check on the final netlist, and gate-level simulation in the Tiny Tapeout flow |
@@ -311,6 +412,11 @@ Then checks that share nothing with the design:
 Step 1 matters most for how this was built. An AI wrote the compiler, and compilers have bugs. The proof means a bug costs us a
 failed build, not a wrong chip.
 
+**What the proof missed.** Step 0 was added after a fault. The compiler and the proof share the step that turns Verilog into a netlist. That step treated a clock made by the
+design one virtual clock too late, so the proof of an open I2S receiver was right about the wrong circuit. Its bench on the chip showed it: every byte was two bits off. One bit
+came from this, the other from pins shown one virtual clock late (section 5). The step is corrected, and the check of step 0 must reject the old version on every push. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the cores we
+compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins. We do not count those two (section 12).
+
 **How AI is used.** Claude Code designed and wrote this project, at tonyqiu123's request. The write-up says so in its first section.
 
 ## 10. Risks
@@ -318,9 +424,9 @@ failed build, not a wrong chip.
 | Risk | What we do |
 |---|---|
 | The compiler makes programs that are too slow | First version maps everything to single bits, so it is always correct. Then improve it on a fixed pool of cores. Pages are the big lever |
-| 10BASE-T has only 6 clocks a bit, and our bit pump needs all 6 (estimate) | Split bit work and frame work over two sheets. Decide by Jan 2. Without it the entry still stands |
-| Routing around four wide SRAMs, with all chip pins at the top left | Harden a one-sheet version on day 2 and the full floorplan on day 4 |
-| SRAM power on this process is unproven in silicon | Follow the official example, check layout-versus-schematic and the IR-drop report |
+| Routing around wide SRAMs, with all chip pins at the top left | Happened: four sheets do not route (section 6). The sheet count was cut |
+| SRAM power on this process is unproven in silicon | Follow the official example, check layout-versus-schematic, the IR-drop report, and every power shape against every other (`power_shorts.py`) |
+| A target answers too late for its bus | Happened, and only a bench on the chip showed it. Programs for targets now tick on the bus and answer in the same pass (section 5) |
 | Seen as a slow FPGA | Show area for each LUT equivalent, and show cores running unchanged |
 | Local compute is limited | Run synthesis, fuzzing and proofs on GitHub Actions once the repository is public |
 
@@ -330,10 +436,8 @@ failed build, not a wrong chip.
 |---|---|
 | Dec 26 | One open UART core, unchanged: compiled, proved, and passing its own test bench on the RTL. One sheet through layout and precheck on GitHub Actions |
 | Dec 27 | **Go or no-go** in section 12, with measured slot counts for UART, SPI and I2C |
-| Dec 28 to 30 | Four sheets, full floorplan. Pool of open cores compiled, instruction set tuned and frozen. Proofs of the sheet |
-| Dec 31 | UART, SPI and I2C in both roles, checked by outside models |
-| Jan 1 to 2 | Low-speed USB device. 10BASE-T transmit, and the decision on receive |
-| Jan 3 to 4 | CAN and the smaller protocols. RTL frozen. Flexibility test drawn and run |
+| Dec 28 to Jan 2 | CAN on the chip. More open cores compiled, instruction set tuned. Faults planted in every check. Loader and examples for a real board |
+| Jan 3 to 4 | RTL frozen. Flexibility test drawn and run |
 | Jan 5 to 6 | Final layout, gate-level tests, equivalence, planted bugs |
 | Jan 7 to 8 | Write-up, datasheet, examples. **Submittable** |
 | Jan 9 to 17 | Faster programs, more cores, a second reader for the write-up |
@@ -344,22 +448,56 @@ pool of open cores, from this document and the protocol standards only. Neither 
 
 ## 12. Go or no-go, with measured slot counts
 
-The question was: do real open cores, unchanged, fit in one sheet at the speed their protocol needs, with a proof for each program?
+The question was: does real protocol Verilog run on this chip at the speed its protocol needs, with a proof for each program?
 
-A slot is one program word, and one word runs in each clock of the 60 MHz chip. "Slots allowed" is 60 MHz divided by the virtual clock that the core
-needs. All numbers are measured, see VERIFIED.md.
+A slot is one program word, and one word runs in each clock of the 60 MHz chip. "Allowed" is 60 MHz divided by the virtual clock that the core
+needs. "On the chip" means that the compiled program passed its protocol bench on the chip's RTL. All numbers are measured, see VERIFIED.md.
 
-| Core | Slots in the longest pass | Slots allowed | Words of 256 | Proved | Passes on the chip's RTL |
-|---|---|---|---|---|---|
-| UART, both directions, 115,200 baud | 26 | 65 | 26 | yes | yes |
-| I2C target, 100 kHz, 8 pages | 31 | 50 | 202 | yes | yes |
-| SPI controller, 500 kHz clock | 29 | 30 | 29 | yes | yes |
+| Protocol and role | Core | Sheets | Slots, longest pass | Allowed | Words in all | Proved | On the chip |
+|---|---|---|---|---|---|---|---|
+| UART, both directions, 115,200 baud | alexforencich, unchanged | 1 | 26 | 65 | 26 | yes | passes |
+| I2C target, 100 kHz | alexforencich, unchanged, 8 pages | 1 | 31 | 50 | 202 | yes | passes |
+| I2C controller, 400 kHz | **ours**, 6 pages | 1 | 29 | 50 | 99 | yes | passes, 400.0 kHz |
+| I2C controller, 100 kHz | **ours** | 1 | 75 | 150 | 75 | yes | passes, 100.0 kHz |
+| SPI controller, 500 kHz clock | nandland, unchanged | 1 | 29 | 30 | 29 | yes | passes |
+| SPI controller, 500 kHz clock | janschiefer, unchanged | 1 | 20 | 30 | 20 | yes | passes |
+| SPI target, 1 MHz clock, modes 0 to 3 | **ours** | 1 | 24 | 25 | 24 | yes, all four | passes in all four modes |
+| JTAG target, 500 kHz clock | **ours** | 1 | 46 | 50 | 46 | yes | passes |
+| SWD target, 1 MHz clock | **ours**, 7 pages | 1 | 37 | 60 | 204 | yes | passes, also at 500 kHz |
+| Low-speed USB receiver, 1.5 Mbit/s | **ours**, 4 pages | 1 | 21 | 40 | 51 | yes | passes, 3012 packets |
+| PS/2 host, receive | jku, unchanged | 1 | 12 | 60 | 12 | yes | passes |
+| 1-Wire controller | sockit_owm, unchanged | 2 | 47 | 60 | 94 | yes | passes |
+| I2S transmit | matejgomboc, unchanged | 1 | 18 | 30 | 18 | yes | passes |
+| I2S receive | matejgomboc, unchanged | 1 | 13 | 234 | 13 | yes | passes |
+| CAN 2.0 node, 500 kbit/s, and 125 | **ours**, 4 pages | 1 | 79 | 120 | 187 | yes | passes on a bus with two other nodes |
 
-**I2C at 100 kHz fits, with pages.** The estimate in section 7 was 78 slots without them, and 50 are allowed. No change to the hardware is needed for it.
+**What a second sheet buys.** The same Verilog, spread over two sheets that run in step:
 
-What is tight:
-- The SPI controller has one slot to spare. Its core makes two virtual clocks for each half of the SPI clock, so the serial clock is a quarter of the virtual clock.
-  A faster SPI needs a leaner core, not a faster chip.
-- The I2C target fills 202 of 256 words. A larger paged core may run out of words before it runs out of time.
+| Core | One sheet | Two sheets | Allowed |
+|---|---|---|---|
+| 1-Wire controller (sockit_owm) | 89 | 47 | 60 |
+| JTAG target (ours) | 46 | 25 | 50 |
+| UART (alexforencich) | 26 | 14 | 65 |
+| SPI target (ours) | 24 | 12 | 25 |
+| SWD target (ours), pages | 37 | 23 | 60 |
 
-Decision: open until the one-sheet layout and its precheck are done.
+- **Wiring cost.** 9 wires each way, and 3 flip-flops and an 8 bit multiplexer in each sheet. In synthesis and in the layout it is too small to see.
+- **Latency.** What one sheet writes in word k, the other reads from word k + 1. That is the rule inside one sheet too.
+- **The proof still works.** It follows two chains of words side by side. Of 40 random one-bit faults in a pair it rejected 21, and the other 19 do no harm.
+
+**What is tight, and what does not work.**
+
+- The first SPI controller has one slot to spare, and so has our SPI target. Their kept files are proved on every push without the compiler, so a change in the compiler
+  cannot make them longer. The other SPI controller has ten to spare.
+- An open SPI target (`spi_slave_nandland`) is proved but sends its first bit twice. It does that in an ordinary simulator too. We do not count it.
+- An open I2C controller needs 207 slots of 150, an open WS2812 driver 16 of 8. An open CAN controller has more state than two sheets hold.
+- Our CAN node does not reach 1 Mbit/s: a bit has 60 slots there, and it needs 79. It leaves the counting of errors to the host, and sends no overload frames.
+- USB is a receiver. It hands every packet of a bus to the host, and it is not a device.
+- Ethernet is dropped: six chip clocks a bit are too few for a receiver.
+- Four sheets do not fit the die (section 6).
+
+**Decision: go, with two sheets.** The conditions were a passing layout with the final number of sheets, and at least six protocols proved with their slots in one table.
+
+- The layout of the two-sheet chip passes all four jobs of the Tiny Tapeout flow: layout, precheck, gate-level test and viewer ([run](https://github.com/tonyqiu123/origami/actions/runs/51742179550)).
+- Ten protocols are proved and pass on the chip's RTL: UART, I2C, SPI, JTAG, SWD, USB (receive), PS/2 (receive), 1-Wire, I2S and CAN. Four of them, I2C, SPI, I2S and UART, in both roles or directions.
+- Three sheets are still being tried (section 6). If a run passes, the chip gets the third one, and nothing else changes: a program does not know how many sheets there are.

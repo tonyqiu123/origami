@@ -5,6 +5,7 @@
 //   4. State changes only when a word executes.
 //   5. A sheet that follows its neighbour takes its pass in the same clock as the neighbour, so word k of both executes in the same clock.
 //      If its own pass is not over by then, `late` shows it.
+//   6. An edge of a locked clock sets the counter to the whole lock delay, all 16 bits, and the counter ticks at 0.
 // The program memory is free. One address `a` with one content `w`, both arbitrary, stands for all of them.
 //
 // This is the body of a check inside origami_sheet: src/sheet.v includes it when ORIGAMI_FORMAL is defined, so it sees the sheet's own signals.
@@ -61,6 +62,8 @@
         if (f_past) assert (pin_q == $past(pins));
         // a clock that follows an edge never ticks in the clock of that edge
         if (lock_en && pedge && !event_en && !step) assert (!tick);
+        if (f_past && $past(run && lock_en && pedge && lock_win == 8'hff)) assert (cnt == $past(lock_at));
+        if (run && timer_en && cnt == 0 && !(lock_en && pedge)) assert (tick);
         if (f_past && !$past(irv)) assert (st == $past(st) && flags == $past(flags) && so == $past(so));
         assert (!(commit | pop | push) | irv);
         // the fetch and the datapath, which the program proof uses, agree on what the end mark is
