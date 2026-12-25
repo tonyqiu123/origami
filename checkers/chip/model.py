@@ -217,7 +217,8 @@ class Chip:
         """`pins` has the levels of the 13 inputs that this clock and the three before it see, newest first."""
         clock = self.clock
         self.pops, self.pushes, self.strobe = [], [], set()
-        moves = [sheet for sheet in self.sheets if self.source(sheet) and self.source(sheet).out and len(sheet.into) < ROOM]
+        takers = lambda source: [sheet for sheet in self.sheets if self.source(sheet) is source and len(sheet.into) < ROOM]
+        moves = [(source, some) for source in self.sheets if source.out and (some := takers(source))]
         self.neighbours = [sheet.state[23] for sheet in self.sheets]
         while self.actions and self.actions[0][0] == clock:
             heapq.heappop(self.actions)[2]()
@@ -231,8 +232,10 @@ class Chip:
             sheet.into.popleft()
         for sheet, value in self.pushes:
             sheet.out.append(value)
-        for sheet in moves:
-            sheet.into.append(self.source(sheet).out.popleft())
+        for source, some in moves:              # a byte goes to each sheet that takes from this link and has room now
+            value = source.out.popleft()
+            for sheet in some:
+                sheet.into.append(value)
         for sheet in self.sheets:
             for entry in sheet.passes:
                 if clock == entry[0] + 1:
