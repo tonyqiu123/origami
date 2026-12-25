@@ -7,9 +7,10 @@
 // The bits of a packet, from the first bit of its PID to the last bit before SE0, leave on out_* seven at a time. The top bit marks the end:
 //   0 b6 b5 b4 b3 b2 b1 b0    seven bits, b0 came first
 //   1 then the n bits that were left over (0 to 6), the last one highest, then a 1, then only 0s. For example 1 r2 r1 r0 1 0 0 0 for n = 3
-//   1 0 0 0 0 0 0 0           the packet is broken: after six 1s in a row there was no 0, which bit stuffing never lets happen
+//   1 0 0 0 0 0 0 0           the packet had seven 1s in a row, which bit stuffing never lets happen: it is broken
 // So the host knows the exact number of bits. Checking the PID and the check sum is its work.
-// Hubs may stretch the last bit of a packet, so that it is seen twice (USB 2.0, 7.1.9.1): one bit more than whole bytes is allowed.
+// Hubs may stretch the last bit of a packet, so that it is seen twice (USB 2.0, 7.1.9.1): one bit more than whole bytes is allowed,
+// and so are six 1s right before SE0.
 // in_* and the outputs on pins are not used.
 // The core never waits: out_valid is 1 for one clock a byte, whatever out_ready is, because a packet cannot be stopped. The time to spare
 // comes from the chip, whose link holds four bytes until the host takes them.
@@ -53,7 +54,7 @@ module usb_receiver (
         case (state)
             BODY: begin
                 if (take) data <= {one, full ? EMPTY[7:1] : data[7:1]};
-                if (stuff && one) bad <= 1'b1;
+                if (stuff && one && !se0) bad <= 1'b1;
                 if (se0) state <= END;
             end
             END: begin                          // twice if there are seven bits left
