@@ -182,7 +182,9 @@ everything right, with 245 ns it does not: it takes MDIO four clocks after MDC r
 
 Standard says: IEEE 802.3, 22.3.4: a transceiver has 300 ns from the rising edge of MDC to its bit. The LAN8720A data sheet has the same number, table 5.12.
 
-Result: the model is right. The core stays as it is, but its pool entry now has a clock of 12.5 MHz. Four clocks are 320 ns then.
+Result: the model is right. The core stays as it is, but its pool entry got a clock of 12.5 MHz. Four clocks are 320 ns then. (Later on the
+same day: the core takes MDIO as many clocks after MDC rises as its prescaler says, and that was 4. With the clock of 1 MHz the shell sets it
+to 1, so it is one clock, 1000 ns.)
 
 ## 15. Which bit has the change on a differential Manchester line (2026-12-25, settled)
 Design says: in both cores of alxlcv/differential_manchester a 1 changes the level at the start of the bit and a 0 does not.

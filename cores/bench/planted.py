@@ -264,7 +264,7 @@ FAULTS = {
     "mdio_master_alexforencich": {
         "none": (0, None, {}),
         "none, with a link": (0, None, {"link": 16}),
-        # The core takes a bit just before MDC rises for the next one, so one clock more is too late.
+        # The core takes a bit one clock after MDC rises. What was on the wire a clock before that is still the bit before it.
         "sees MDIO one clock late": (0, r"read \['0xf0'", {"extra": "reg late = 1; always @(posedge clk) late <= uio_in[0];", "c_uio_in": "{uio_in[7:1], late}"}),
         "drives MDIO while it reads": (0, r"two drivers on mdio", {"uio_oe": "8'h01"}),
         "a preamble of 31 bits": (0, r"mdio\.preamble", {
@@ -657,6 +657,7 @@ def spi_controller(late_select=False):
         "one select for all bytes": (0, r"spi\.cut", fault(7)),
         "the select is 1 while it is meant": (0, r"spi\.\w+", fault(8)),
         "SCK rises with the select": (0, r"spi\.(lead|idle)", fault(10)),
+        "SCK rises with the select, only after a pause and one time in four": (0, r"spi\.lead", fault(18)),
         "does not send every fifth byte": (0, r"assert \[159, 79, 0, 255, 170", fault(11)),
         "sends every fifth byte twice": (0, r"85, 85", fault(12)),
         "does not listen, every reply is 0xFF": (0, r"received \[255, 255", fault(13)),

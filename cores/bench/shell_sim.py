@@ -303,6 +303,28 @@ async def test_spi_controller(dut, hz, **limits):
     transfers = spi.used_transfers(report, bench.trace)
     assert [len(t.mosi) for t in transfers] == [1] * (1 + len(BYTES))
 
+    # A byte may also come when the controller has been at rest, in any clock. If a divider makes SCK and never stops, the byte finds it in any of
+    # its phases, and the target needs its lead time in all of them. SCK is a quarter of the clock here, so there are four phases. The bytes are
+    # offered 129, 130, 131 ... clocks after each other: that meets each phase of a divider that runs since the reset and of one that starts
+    # anew with each byte. Every reply but the second starts with a 0, and MISO rests at 1, so a bit that is taken too early is seen.
+    late, answers = BYTES[:8], BYTES[5:]
+    peer.replies += answers
+    offered = []
+    for n, byte in enumerate(late):
+        offered.append(round(bench.time / 1000))
+        bench.to_send = [byte]
+        await bench.clock(129 + n)
+    report = spi.check(bench.trace, 0, **limits)
+    dut._log.info(f"result: after a pause {late} were offered at {offered} ns, received {bench.got[len(replies):]}")
+    clock_ns = 1e9 / CORE["virtual_clock_hz"]
+    explain(bench, report, 4 * clock_ns, 4 * clock_ns)
+    report_ok(report)
+    sent = [0x9F, *BYTES, *late]
+    assert report.mosi == sent, f"after a pause: on the wire was {report.mosi}, need {sent}"
+    assert peer.received == sent and not peer.cut, f"after a pause: the other side took {peer.received} and {peer.cut} cut bytes, need {sent}"
+    assert bench.got == replies + answers, f"after a pause: received {bench.got}, the other side sent {replies + answers}"
+    assert [len(t.mosi) for t in spi.used_transfers(report, bench.trace)] == [1] * len(sent), "after a pause: not one byte for each select"
+
 
 async def test_spi_target(dut, hz, frames, expect_out, expect_miso, preload=()):
     host = SpiController(0, hz, gap=8)
