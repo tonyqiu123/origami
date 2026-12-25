@@ -9,7 +9,7 @@ program. The chip runs that program once for every tick of a virtual clock, so f
 
 One program word does two things in one chip clock: it reads any three state bits through a small truth table and writes one bit,
 and it does one byte operation (add, shift, compare, load). A sheet has 24 bytes of state, 32 bytes of address space in all, and
-256 words of program memory. The virtual clock can run freely, wait for an edge on a pin, or lock on to the edges of a signal.
+256 words of program memory. The chip has two sheets. They run two designs at once, or one design that is too slow or too large for a single sheet. The virtual clock can run freely, wait for an edge on a pin, or lock on to the edges of a signal.
 
 A program can be proved equal to its source Verilog, using the chip's own datapath module in the proof. VERIFIED.md lists the programs
 for which this has been done.

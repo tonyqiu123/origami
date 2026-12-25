@@ -7,7 +7,7 @@ from . import isa
 from .isa import OP, Word
 
 PROG, RUN, CFG, SEND, PEEK, RECV, READ = range(1, 8)
-MODE, PERIOD, FRAC, LOCK_AT, LOCK_WIN, WATCH, OWN, SRC, STROBE, PEER = 0, 1, 3, 4, 5, 6, 8, 10, 11, 12
+MODE, PERIOD, FRAC, LOCK_AT, LOCK_WIN, WATCH, OWN, SRC, STROBE, PEER, LOCK_AT_HIGH = 0, 1, 3, 4, 5, 6, 8, 10, 11, 12, 13
 IRQ = 16
 RUNNING, TIMER, EVENT, LOCK, RISE, FALL = 1, 2, 4, 8, 16, 32
 STEP, CLEAR_LATE, CLEAR_LINKS = 1, 2, 4
@@ -106,7 +106,7 @@ def lock_settings(clock_hz, virtual_hz, j):
     lock = j['lock_on']
     way = 5 + max(commit_words(j)) if lock.get('to') == 'output' else 0
     at = round(clock_hz / virtual_hz * lock['after']) - 1 - way
-    if not 0 <= at < 256: raise ValueError(f'{at + 1} clocks from an edge to the next pass, and the chip can count 1 to 256')
+    if not 0 <= at < 65536: raise ValueError(f'{at + 1} clocks from an edge to the next pass, and the chip can count 1 to 65536')
     return watch([lock['pin']]), {'rise': RISE, 'fall': FALL, 'both': RISE | FALL}[lock['edges']], at
 
 
@@ -114,7 +114,7 @@ def locked(sheet, clock_hz, j):
     """Run on a clock that is free running and restarts at every such edge of a pin."""
     p, f = divider(clock_hz, j['virtual_clock_hz'])
     w, edges, at = lock_settings(clock_hz, j['virtual_clock_hz'], j)
-    return [config(sheet, PERIOD, p & 255, p >> 8, f, at, 0xFF, w & 255, w >> 8), config(sheet, MODE, RUNNING | TIMER | LOCK | edges)]
+    return [config(sheet, PERIOD, p & 255, p >> 8, f, at & 255, 0xFF, w & 255, w >> 8), config(sheet, LOCK_AT_HIGH, at >> 8), config(sheet, MODE, RUNNING | TIMER | LOCK | edges)]
 
 
 def start(j, sheet, clock_hz):

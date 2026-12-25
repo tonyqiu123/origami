@@ -24,7 +24,7 @@ module origami_sheet (
     input  wire         edge_fall,
     input  wire [15:0]  period,      // clocks per virtual clock, minus 1
     input  wire [7:0]   frac,        // extra 1/256 clocks
-    input  wire [7:0]   lock_at,     // clocks from an edge to the next tick
+    input  wire [15:0]  lock_at,     // clocks from an edge to the next tick
     input  wire [7:0]   lock_win,    // accept an edge only when this close to the next tick. FF: always
     input  wire [12:0]  watch,       // the watched pins
     input  wire         follow,      // start a pass whenever the neighbour does, and only then
@@ -89,7 +89,7 @@ module origami_sheet (
         end else begin
             pin_q <= pins;
             if (!run)       cnt <= 16'd0;
-            else if (snap)  cnt <= {8'd0, lock_at};
+            else if (snap)  cnt <= lock_at;
             else if (wrap)  cnt <= period + {15'd0, fsum[8]};
             else            cnt <= cnt - 16'd1;
             if (!run)       facc <= 8'd0;

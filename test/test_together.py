@@ -1,6 +1,6 @@
 """Several protocols at the same time, on the whole chip and through its pins only.
 
-Each set in programs/together.json names kept program files and the places of their pins. A program takes one sheet, or two if it was split.
+Each set in programs/together.json names kept program files and the places of their pins, and `clock_hz` if the virtual clock is not that of the file. A program takes one sheet, or two if it was split.
 The host loads a whole set, starts it, and then serves every byte link over its one SPI port while a device for each protocol talks
 to the chip. A set that needs more sheets than this chip has is no test here.
 """
@@ -208,12 +208,12 @@ class CanNodeJob:
     """Two more nodes are on the bus, one 0.3 % fast and one 0.3 % slow. Everybody has frames to send from the start, so the chip loses arbitration, wins it, and
     acknowledges the others. Our host counts errors and sends a frame again that was lost."""
     name, wires = 'CAN', {'rxd': 'ui_in[0]', 'txd': 'uio[0]'}
-    RATE = 500_000
     MINE = [(0x2A5, b'\x00\xFF\x55'), (0x01234567, bytes(range(8))), (0x7EF, b'')]
     OTHERS = [[(0x100, b'\x01'), (0x300, b'\x80\x00\x00\x01'), (0x123, b'\xAA' * 8)], [(0x2A4, b'\x12\x34'), (0x1FBFFFFF, b'\x00' * 5), (0x000, b'\xFF')]]
 
-    def __init__(self):
-        self.nodes = [CanNode(self.RATE, speed_error=e, pins={'rx': 'can', 'tx': 'can'}) for e in (0.003, -0.003)]
+    def __init__(self, rate=500_000):
+        self.rate = rate
+        self.nodes = [CanNode(rate, speed_error=e, pins={'rx': 'can', 'tx': 'can'}) for e in (0.003, -0.003)]
         self.model, self.host, self.frames = CanBus(self.nodes), CanHost(), []
         self.waiting, self.back = [frame_bytes(i, d, i > 0x7FF) for i, d in self.MINE], []
         self.out, self.losses = list(self.waiting[0]), 0
@@ -245,7 +245,7 @@ class CanNodeJob:
         for n, own in zip(self.nodes, self.OTHERS):
             assert not n.errors and [(m.id, m.data) for m in n.sent] == own, (n.errors, n.sent)
             assert sorted((m.id, m.data) for m in n.received) == sorted([x for x in others if x not in own] + self.MINE), n.received
-        return can.check(trace, self.RATE, 'rxd', node='txd')
+        return can.check(trace, self.rate, 'rxd', node='txd')
 
 
 JOBS = {'uart_alexforencich': Uart, 'can_node': CanNodeJob, 'i2c_slave_alexforencich': I2cTarget, 'spi_master_nandland': SpiMaster, 'ps2_controller_jku': Keyboard,
@@ -260,7 +260,8 @@ def load_set(chosen):
     for c in chosen:
         with open(os.path.join(PROGRAMS, c['program'] + '.json')) as f: j = place(json.load(f), c['pins'])
         n = len(j.get('sheets', [0]))
-        jobs.append((JOBS[c['program']](), j, list(range(free, free + n)))); free += n
+        if 'clock_hz' in c: j['virtual_clock_hz'] = c['clock_hz']
+        jobs.append((JOBS[c['program']](*([c['clock_hz']] if 'clock_hz' in c else [])), j, list(range(free, free + n)))); free += n
         o = where(c['pins'])
         for wire, pin in jobs[-1][0].wires.items():
             g, i = re.fullmatch(r'(\w+)\[(\d)\]', o[pin]).groups()
@@ -316,7 +317,7 @@ async def together(dut, chosen):
 
     while not all(len(g) >= len(x.back) and x.done() for (x, _, _), g in zip(jobs, got)):
         await serve()
-        assert get_sim_time('us') - begin < 8000, (got, [getattr(x.model, 'results', None) for x, _, _ in jobs])
+        assert get_sim_time('us') - begin < 20000, (got, [getattr(x.model, 'results', None) for x, _, _ in jobs])
     await serve()
     for (x, _, _), us in zip(jobs, gap): dut._log.info(f'{x.name}: at most {us:.1f} us between two looks of the host at its link')
     await Timer(200, 'us')

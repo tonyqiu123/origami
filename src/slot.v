@@ -48,8 +48,8 @@ module origami_slot (
 );
     // ---- settings
     reg  [5:0]  mode;                  // {edge_fall, edge_rise, lock, event, timer, run}
-    reg  [15:0] period;
-    reg  [7:0]  frac, lock_at, lock_win;
+    reg  [15:0] period, lock_at;
+    reg  [7:0]  frac, lock_win;
     reg  [12:0] watch;
     reg         follow;
     reg         step, clear_late, clear_links;
@@ -57,7 +57,7 @@ module origami_slot (
 
     always @(posedge clk or negedge rst_n)
         if (!rst_n) begin
-            mode <= 6'd0; period <= 16'd0; frac <= 8'd0; lock_at <= 8'd0; lock_win <= 8'd0; watch <= 13'd0;
+            mode <= 6'd0; period <= 16'd0; frac <= 8'd0; lock_at <= 16'd0; lock_win <= 8'd0; watch <= 13'd0;
             own <= 14'd0; src <= 3'd0; {follow, peer} <= 3'd0; step <= 1'b0; clear_late <= 1'b0; clear_links <= 1'b0;
         end else begin
             step <= 1'b0; clear_late <= 1'b0; clear_links <= 1'b0;
@@ -66,7 +66,8 @@ module origami_slot (
                 4'd1:  period[7:0]  <= d;
                 4'd2:  period[15:8] <= d;
                 4'd3:  frac         <= d;
-                4'd4:  lock_at      <= d;
+                4'd4:  lock_at[7:0] <= d;
+                4'd13: lock_at[15:8] <= d;
                 4'd5:  lock_win     <= d;
                 4'd6:  watch[7:0]   <= d;
                 4'd7:  watch[12:8]  <= d[4:0];

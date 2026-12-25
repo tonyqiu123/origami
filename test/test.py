@@ -75,3 +75,26 @@ async def links_and_clock(dut):
         assert got == [(x + 1) & 255 for x in sent]
         await c.transfer(host.config(s, host.OWN, 0, 0))
         assert int(dut.uio_oe.value) == 0
+
+
+@cocotb.test()
+async def lock_delay(dut):
+    """After an edge the next pass of a locked clock comes exactly the lock delay later, also when the delay needs more than 8 bits."""
+    c = Chip(dut); await c.reset()
+    for s in SHEETS:
+        img = [0] * 32; img[0] = 1; img[isa.OE] = 0xFF
+        took = {}
+        for delay in (100, 255, 256, 1500):
+            await c.send_all(host.load(s, echo(), img, own_uio=0xFF))
+            c.pin(3, 0); await ClockCycles(dut.clk, 5)
+            w = host.watch(['ui_in[0]'])
+            await c.send_all([host.config(s, host.PERIOD, 0xFF, 0xFF, 0, delay & 255, 0xFF, w & 255, w >> 8), host.config(s, host.LOCK_AT_HIGH, delay >> 8),
+                              host.config(s, host.MODE, host.RUNNING | host.TIMER | host.LOCK | host.RISE)])
+            await ClockCycles(dut.clk, 20)
+            before = int(dut.uio_out.value)
+            c.pin(3, 1); n = 0
+            while int(dut.uio_out.value) == before and n < 2000: await ClockCycles(dut.clk, 1); n += 1
+            assert int(dut.uio_out.value) == before + 1
+            took[delay] = n - delay
+        assert len(set(took.values())) == 1 and 0 < took[100] < 12, took
+        await c.transfer(host.config(s, host.OWN, 0, 0))

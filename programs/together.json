@@ -12,6 +12,9 @@
   {"program": "can_node", "pins": {"ui_in[0]": "ui_in[1]"}}
  ],
  [
+  {"program": "can_node", "pins": {}, "clock_hz": 125000}
+ ],
+ [
   {"program": "jtag_target", "pins": {"ui_in[0]": "ui_in[1]", "ui_in[1]": "ui_in[2]", "ui_in[2]": "ui_in[3]"}},
   {"program": "spi_target", "pins": {"ui_in[0]": "uio[2]", "ui_in[1]": "uio[3]", "ui_in[2]": "uio[4]", "uio[0]": "uio[1]"}}
  ],

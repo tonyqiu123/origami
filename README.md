@@ -19,7 +19,7 @@ The false alarm was found and explained by others first: [issue 1](https://githu
 | Where | What | Changed by us |
 |---|---|---|
 | `cores/pool.json` | Open cores by others: UART, SPI, I2C, PS/2, I2S, Manchester and more | No. Each has a small shell in `cores/shells/` that joins its ports to the chip's pins |
-| `cores/own/` | Five small cores of ours, for what the open ones could not do on this chip: I2C controller, SPI target, JTAG target, SWD target, low-speed USB receiver | We wrote them, in ordinary Verilog |
+| `cores/own/` | Six small cores of ours, for what the open ones could not do on this chip: I2C controller, SPI target, JTAG target, SWD target, low-speed USB receiver, CAN node | We wrote them, in ordinary Verilog |
 
 Our cores must pass the same benches in a normal simulator as they do on the chip. A result about "open cores" never counts them.
 
