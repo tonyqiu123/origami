@@ -34,7 +34,7 @@ from origami.front import Design, SourceError, yosys_json                       
 
 FIRST = 'read_verilog -sv {files}; {params} '
 # Slang makes some cells that the first reader does not make. They become multiplexers here. A pin that is not driven counts as 0, like in front.py.
-LOWER = 'proc; bmuxmap; demuxmap; techmap -map {} t:$tribuf; '
+LOWER = 'proc; bmuxmap; demuxmap; bwmuxmap; techmap -map {} t:$tribuf; '
 TRIBUF = """(* techmap_celltype = "$tribuf" *)
 module _tribuf (A, EN, Y);
     parameter WIDTH = 1;
