@@ -173,7 +173,6 @@ in step, 5,740 answers at 8 MHz with the shortest pauses, 323 transfers cut off,
 
 The three old faults of the RTL were then put back, one at a time, before any test was added for them. The tests as they were caught all three. One of them only just: the late flag, by one wrong answer of
 2,480. Each has a test of its own now.
-@@BLIND@@
 
 Not covered: settings other than the run bit that change while a sheet runs, a follower of a follower, and metastability.
 
@@ -255,7 +254,7 @@ Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A
 | spi_target, modes 0 to 3 | passes | 10 of 10 | | passes in all four modes, 138 selects at 1.01 MHz |
 | jtag_target | passes | 8 of 8 | | passes, 402 scans |
 | swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
-| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 24 of 24 | 3 of 3 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 998 frames, @@REST@@ |
+| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 24 of 24 | 3 of 3 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) |
 | usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
 
 **What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.6 us for the host, and a host that takes a byte every 5.9 us loses nothing. Both are
