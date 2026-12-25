@@ -142,19 +142,19 @@
   245
  ],
  "registers": {
-  "$auto$async2sync.cc:253:execute$309": [
+  "sck": [
    [
     240,
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$311": [
+  "out_valid": [
    [
     56,
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$315": [
+  "out_data": [
    [
     248,
     0
@@ -188,7 +188,7 @@
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$319": [
+  "core.r_RX_Bit_Count": [
    [
     16,
     0
@@ -202,13 +202,13 @@
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$327": [
+  "mosi": [
    [
     241,
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$301": [
+  "core.r_TX_Bit_Count": [
    [
     24,
     0
@@ -222,13 +222,13 @@
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$317": [
+  "core.r_TX_DV": [
    [
     1,
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$307": [
+  "core.r_TX_Byte": [
    [
     48,
     0
@@ -262,13 +262,13 @@
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$323": [
+  "in_ready": [
    [
     224,
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$313": [
+  "core.r_SPI_Clk_Count": [
    [
     32,
     0
@@ -278,13 +278,13 @@
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$305": [
+  "core.r_SPI_Clk": [
    [
     57,
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$303": [
+  "core.r_SPI_Clk_Edges": [
    [
     40,
     0
@@ -306,13 +306,13 @@
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$299": [
+  "core.r_Leading_Edge": [
    [
     58,
     0
    ]
   ],
-  "$auto$async2sync.cc:253:execute$297": [
+  "core.r_Trailing_Edge": [
    [
     59,
     0

@@ -94,6 +94,8 @@ fixed, and `python test/compiler/counterexamples.py` keeps a case for each of th
 | On two sheets: if a design reads `in_data` and never `in_valid`, the program named sheet 0 as the one with the link, also if sheet 1 had it. The host would have fed the wrong sheet | proof of `spireg_opensatellite` | no |
 | A design whose clock is a pin: that pin and the input at the same place were taken for two inputs | the compiler's own check of `jtaglet_chrispville` | yes |
 
+The names of the registers in a program file are for people. For a core with an asynchronous reset they were made up by Yosys, also in the kept `spi_master_nandland`. Now they are those of the source. The programs did not change.
+
 **A fault that the proof could not see.** The compiler and the proof start from the same netlist, and the step that makes it treated a clock that a design makes itself one
 virtual clock too late. The program of `i2s_top_rx_matejgomboc` was proved, and its bench on the chip rejected it. What each correction does, `python test/pool/run.py i2s_top_rx_matejgomboc`:
 
