@@ -35,7 +35,7 @@ def main():
     end = time.time() + 60 * float(option('--minutes', '30'))
     core = next(c for c in json.load(open(os.path.join(ROOT, 'cores', 'pool.json')))['cores'] if c['name'] == name)
     known = json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {})
-    need = core.get('virtual_clock_hz')
+    need = known.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
     allowed = CLOCK_HZ // need if isinstance(need, int) else None
     top, files = sources(core)
     out = {'name': name, 'protocol': core['protocol'], 'role': core['role'], 'allowed': allowed, 'best': None, 'proved': False, 'why': '', 'tries': []}
@@ -52,12 +52,12 @@ def main():
     good = lambda: [t for t in out['tries'] if t[1]]
     best = lambda: min(good(), key=lambda t: (t[1], t[2]))
     fits = lambda: bool(good()) and (allowed is None or best()[1] <= allowed)
-    try: regs = Design(files, top).regs
+    try: regs = Design(files, top, None, bool(known.get('clock_pin'))).regs
     except Exception as e: regs, out['why'] = None, f'{type(e).__name__}: {str(e).strip()[-300:]}'
     if regs is not None:
         run([{**known, 'seed': s, 'abc': a} for s in range(lo, hi + 1) for a in (False, True)])
         if not fits() and 'page' not in known and time.time() < end:
-            run([{'page': n, 'seed': 1, 'abc': False} for n, b in regs.items() if 2 <= len(b) <= 5])
+            run([{**known, 'page': n, 'seed': 1, 'abc': False} for n, b in regs.items() if 2 <= len(b) <= 5])
         if good():
             config, n, words, _ = best()
             out['best'] = {'config': config, 'words_a_pass': n, 'words': words, 'fits': fits()}

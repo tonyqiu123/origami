@@ -9,9 +9,10 @@ import time
 from . import isa
 from .compile import Problem, check, compile_design, unit_padding
 from .front import Design
+from .place import ports
 
 
-def as_dict(r, d, files, params, fixed, proof):
+def as_dict(r, d, files, params, fixed, proof, clock_pin=None):
     own = [0, 0]
     for a, l in r.p.out.items():
         if 232 <= a < 240 and l != 0: own[0] |= 1 << (a - 232)
@@ -23,15 +24,17 @@ def as_dict(r, d, files, params, fixed, proof):
         'held': sorted(set(r.fixed) | set(unit_padding(r))),      # state bits that must keep their starting value
         'registers': {n: [[r.L.addr[b], r.L.inv[b]] if b in r.L.addr else r.p.facts.const.get(b) for b in bits] for n, bits in d.regs.items()},
         'source': {os.path.basename(f): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in files},
-        'parameters': params, 'fixed_inputs': fixed, 'proof': proof}
+        'parameters': params, 'fixed_inputs': fixed, **({'clock_pin': clock_pin} if clock_pin else {}), 'proof': proof}
 
 
-def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, **kw):
-    """abc: map tables with ABC (True) or with aig.py alone (False). None tries both and keeps the shorter program: neither is always better."""
+def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, clock_pin=None, **kw):
+    """abc: map tables with ABC (True) or with aig.py alone (False). None tries both and keeps the shorter program: neither is always better.
+    clock_pin: 'ui_in[k]' if the port clk of the design is a pin, for example TCK. The virtual clock then only looks at it."""
     t = time.time()
     best = None
+    if clock_pin: kw = {**ports(None, clock_pin), **kw}
     for a in ((False, True) if abc is None else (abc,)):
-        d = Design(files, top, params)
+        d = Design(files, top, params, bool(clock_pin))
         p = Problem(d, fixed, **kw)
         r = compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks)
         if abc is None: log(f'{top}: {r.n} words a pass {"with" if a else "without"} ABC')

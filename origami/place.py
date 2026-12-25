@@ -41,11 +41,13 @@ def addresses(moves):
     return {8 * b + i: 8 * b + k for g, o in orders(moves).items() for b in BYTES[g] for i, k in enumerate(o) if i != k}
 
 
-def ports(moves):
-    """The address of every port bit, for compile.Problem."""
+def ports(moves, clock_pin=None):
+    """The address of every port bit, for compile.Problem. clock_pin: 'ui_in[k]' for a design whose clk is a pin."""
     from .compile import IN_PORTS, OUT_PORTS
     to = addresses(moves)
-    return [{p: [to.get(a + i, a + i) for i in range(8)] for p, a in t.items()} for t in (IN_PORTS, OUT_PORTS)]
+    ins, outs = [{p: [to.get(a + i, a + i) for i in range(8)] for p, a in t.items()} for t in (IN_PORTS, OUT_PORTS)]
+    if clock_pin: ins['clk_pin'] = [ins['ui_in'][int(re.fullmatch(r'ui_in\[([0-4])\]', clock_pin)[1])]]
+    return dict(inputs=ins, outputs=outs)
 
 
 def operands(w):

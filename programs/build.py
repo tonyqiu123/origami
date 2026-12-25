@@ -42,7 +42,7 @@ def published(names, pool):
         top, files = sources(pool[n])
         try:
             r = Held(j, files)
-            proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n + '_moved' * bool(moves))), pool[n].get('virtual_clock_hz')
+            proof, need = prove(r, files, top, j['parameters'], keep=os.path.join(ROOT, 'build', 'proof', 'published_' + n + '_moved' * bool(moves))), j['virtual_clock_hz']
             if not need or need * r.n > CLOCK_HZ: raise RuntimeError(f'{r.n} words a pass are too slow for {need} Hz')
             rows.append(f'| {shown} | {r.n} | {len(r.words)} | {CLOCK_HZ // need} | proved, {proof["seconds"]:.0f} s |')
         except Exception as e:
@@ -65,11 +65,11 @@ def main():
     for n in names:
         core = pool[n]
         top, files = sources(core)
-        try: r, d, proof = build(files, top, do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **settings.get(n, {}))
+        options = dict(settings.get(n, {})); need = options.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
+        try: r, d, proof = build(files, top, do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **options)
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
-        j = as_dict(r, d, files, {}, {}, proof)
-        need = core.get('virtual_clock_hz')
+        j = as_dict(r, d, files, {}, {}, proof, options.get('clock_pin'))
         j['virtual_clock_hz'], j['most_hz'] = need, CLOCK_HZ // r.n
         json.dump(j, open(os.path.join(HERE, 'build', n + '.json'), 'w'), indent=1)
         if '--publish' in sys.argv and proof and core['licence'] in PERMISSIVE:

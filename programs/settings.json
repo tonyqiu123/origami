@@ -3,5 +3,6 @@
  "i2c_slave_alexforencich": {"page": "core.state_reg"},
  "spi_master_nandland": {"seed": 2, "shrinks": 3},
  "ps2_controller_jku": {},
- "spi_module_janschiefer": {}
+ "spi_module_janschiefer": {},
+ "jtaglet_chrispville": {"clock_pin": "ui_in[2]", "virtual_clock_hz": 1500000}
 }

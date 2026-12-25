@@ -18,18 +18,18 @@ import time
 
 from . import isa
 from .aig import tool
-from .front import YOSYS, prep_script, yosys_json
+from .front import YOSYS, yosys_json
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
 
 
-def cut_source(files, top, params, d):
+def cut_source(script, files, top, d):
     """The source with flip-flops turned into ports S (state) and D (next state). Returns {(name, i): index}."""
-    j = json.loads(yosys_json(prep_script(files, top, params), files))
+    j = json.loads(yosys_json(script, files))
     mod = j['modules'][top]
     q, dd = [], []
     for n, c in list(mod['cells'].items()):
-        if c['type'] == '$dff':
+        if c['type'] in ('$dff', '$ff'):
             q += c['connections']['Q']; dd += c['connections']['D']; del mod['cells'][n]
         elif 'dff' in c['type'] or 'latch' in c['type'] or 'mem' in c['type']: raise RuntimeError(f'unexpected {c["type"]}')
     mod['ports']['S__'] = {'direction': 'input', 'bits': q}
@@ -111,8 +111,8 @@ class Held:
         from types import SimpleNamespace as Space
         for f in files:
             if hashlib.sha256(open(f, 'rb').read()).hexdigest() != j['source'].get(os.path.basename(f)): raise RuntimeError(f'{f} is not the source of this program')
-        d = Design(files, j['name'], j['parameters'])
-        self.p = Problem(d, j['fixed_inputs'], **dict(zip(('inputs', 'outputs'), ports(j.get('pins')))))
+        d = Design(files, j['name'], j['parameters'], bool(j.get('clock_pin')))
+        self.p = Problem(d, j['fixed_inputs'], **ports(j.get('pins'), j.get('clock_pin')))
         if set(j['registers']) != set(d.regs): raise RuntimeError('the registers in the file are not those of the source')
         home = {b: a for n, bits in d.regs.items() for b, a in zip(bits, j['registers'][n], strict=True) if isinstance(a, list)}
         self.L = Space(addr={b: a[0] for b, a in home.items()}, inv={b: a[1] for b, a in home.items()})
@@ -138,7 +138,7 @@ def prove(r, files, top, params=None, keep=None):
     tmp = tempfile.TemporaryDirectory()
     d = keep or tmp.name
     os.makedirs(d, exist_ok=True)
-    where, ns, ports = cut_source(files, top, params, d)
+    where, ns, ports = cut_source(p.d.script, files, top, d)
     idx = {q: where[p.d.name[q]] for q in p.d.q}
     # ---- ports of the source
     given, conn, con_rst, chip = [], [], [], {}     # chip: static address -> source of the signal
