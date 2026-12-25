@@ -129,12 +129,12 @@ The machine sees one space of 32 bytes. The same space can be read as 256 bits: 
 | 1 | page: the word address where the next pass starts | yes |
 | 2 to 23 | general state | yes |
 | 24 | uio inputs, sampled at the tick | no |
-| 25 | bits 0 to 4: ui[3..7] sampled at the tick. Bit 5: link in valid. Bit 6: link out ready. Bit 7: carry | no |
-| 26 | link in data | no |
+| 25 | bits 0 to 4: ui[3..7] sampled at the tick. Bits 5 and 6: link in has a byte, link out has room, both sampled just before word 0. Bit 7: carry, as it is now | no |
+| 26 | the oldest byte in link in, as it is now. Without a meaning if bit 5 of byte 25 is 0 | no |
 | 27 | byte 23 of the neighbour sheet, as it is in this clock | no |
 | 28 | uio output values, staged | yes |
 | 29 | uio output enables, staged | yes |
-| 30 | bits 0 to 5: uo[2..7], staged. Bit 6: pop link in. Bit 7: push link out | yes |
+| 30 | bits 0 to 5: uo[2..7], staged. Bit 6: pop link in. Bit 7: push byte 31 into link out | yes |
 | 31 | link out data | yes |
 
 | Bits | Field | Meaning |
@@ -159,19 +159,26 @@ The machine sees one space of 32 bytes. The same space can be read as 256 bits: 
 | 11 | sh | With B[4:3] = 0: Y = A shifted by one. B[0]: 0 right, 1 left. B[2:1] fills with 0, 1, carry, or the bit that falls out. Carry = the bit that falls out |
 | 11 | bget | With B[4:3] = 1: flag Y[2:0] = bit k of byte A, where k is the low 3 bits of byte 2 + B[2:0]. Y[3]: use 7 - k. Y[4]: invert the result |
 | 11 | bput | With B[4:3] = 2: bit k of byte Y = flag A[2:0], with the same k. A[3]: use 7 - k. A[4]: invert the flag |
-| 12 | ceq | flag Y[2:0] = (A == B). Y[3]: and with the old flag. Y[4]: invert the result |
+| 12 | ceq | flag Y[2:0] = (A == B). Y[3]: and with the old flag. Y[4]: invert the result, after that and |
 | 13 | ceqi | the same against an 8 bit constant {flag, B}, always runs |
-| 14 | clti | flag Y[2:0] = A < constant {flag, B}, unsigned, always runs. Y[3]: if equal, keep the old flag (for wide compares, low byte first) |
+| 14 | clti | flag Y[2:0] = A < constant {flag, B}, unsigned, always runs. Y[3]: if equal, keep the old flag (for wide compares, low byte first). Y[4] does nothing |
 | 15 | crc | one left shift of bytes 4 to 7 (byte 7 is the top), then xor with bytes 8 to 11 if (top bit xor flag B[2:0]) is 1. B[3]: shift only. Carry = old top bit. With flag 0 and invert set, this code means **end of pass** |
 
 Both slots read the state as it was before the word. If both write the same bit, the bit slot wins. There is no other hazard rule.
 Every constant form keeps the bit slot free. B[4:3] = 3 of op 11 is reserved and does nothing.
 
+- **Writes that do nothing.** Bytes 24 to 27 and bit 0 of byte 0 keep their value, whichever slot writes to them.
+- **Pop and push** happen in the clock of the word that writes the 1, once, and only if bit 5 or bit 6 of byte 25 is 1. Both bits always read as 0, so a word that
+  writes other bits of byte 30 does not repeat them. A push takes byte 31 as it is after this word. After a pop, the next word sees the next byte in byte 26.
+  A program pops and pushes at most once in a pass, because bits 5 and 6 of byte 25 are not sampled again.
+- **The last word** of a pass has no byte operation, but its bit slot and its commit work as in any other word.
+
 `bget` and `bput` were added after compiling started: by a text search of the sources (approximate), 12 of the 30
 cores in the pool read a bit of a register by index and 6 write one. Without `bget` a read of one bit in eight takes up to 7 tables.
 
 **Pages without a table.** The next pass starts at the address in byte 1. It is read while the last word but one of
-the pass runs, so the last word must not change byte 1. So the compiler can store a state machine's state as the
+the pass runs, and a change by that word counts. A change by the last word comes too late if the next pass starts at once, so the last word must not change byte 1.
+In a pass of one word, that is the only word. The address counts from 255 to 0. A program without an end mark never ends, and only `rst_n` stops it. So the compiler can store a state machine's state as the
 address of the code for that state. Going to another state is one constant load.
 
 The set will be tuned by compiling a pool of open-source cores, then frozen with the RTL (section 11).
@@ -288,6 +295,34 @@ The way from a pin through a pass to another pin is not free. An edge takes 2 or
 controller at 100 kHz that is 34 clocks, and SCL ran at 94.1 kHz until the host took them off the lock delay. The delay is the same in every pass, because a pass has no branches, so
 `origami/host.py` can work it out from the program file.
 
+**Passes and ticks**
+
+- Setting the run bit starts a free-running clock with a pass at once. The next one comes a period later.
+- A tick in the middle of a pass waits for the end of it, whatever made the tick, and sets the late flag. Only one waits: a second one is lost. So a period shorter
+  than the pass gives one pass right after the other, with the late flag set. A pass of n words fits a period of n clocks or more, which is a setting of n - 1.
+- Clearing the run bit lets the pass that has begun run to its end, and also one that waits. That takes at most 520 clocks, and normally one pass.
+- Bits 1 and 2 of the mode add up: a pass at each tick of the free-running clock and one at each watched edge. Bit 3 moves the free-running clock, so it does nothing without bit 1.
+  With all three, an edge starts a pass at once, and the free-running clock goes on D + 1 clocks after the edge. Bits 4 and 5 hold for bits 2 and 3 alike.
+- The fractions of a clock are added up, and an edge that moves the clock does not clear their sum.
+- A sheet that follows its neighbour (setting 12, bit 2) needs no clock of its own. Its mode is 1. Its own ticks would start nothing and only set its late flag.
+
+**Transfers**
+
+- After `rst_n` every setting is 0, and the program memory keeps its words. Of a setting with two bytes, the lower number is the low byte.
+- Select falls at least 3 chip clocks before the first rising edge of the clock, rises at least 2 after the last one, and stays high for at least 4. Data in must not change
+  within one chip clock of a rising edge.
+- If select rises early, the part of a word, a setting or a byte that has arrived is thrown away. What was complete has been done.
+- Operation 6 takes a byte out of the link at the first rising edge of that byte. A transfer that ends in the middle of a byte loses it, one that ends between two bytes loses nothing.
+  An empty link gives bytes without a meaning, so the host looks at the number in the second answer byte first.
+- A byte that is sent to a full link is lost, and taking from an empty one changes nothing.
+- **Stop a sheet before operations 1, 2 and 7.** The memory has one port, and a pass goes first. A word that is written during a pass ends up at the address that the pass reads just then,
+  so the program is broken and has to be loaded again. A word that is read during a pass can be a wrong one, and the pass is not disturbed. Operation 2 is lost during a pass, and
+  works between two passes. Operation 5 does not follow a running sheet: it gives the value from before the start.
+- Operation 2 runs a word with the inputs that the last pass sampled, or 0 after `rst_n`. Bytes 26 and 27 and the carry are as they are now. An end mark ends nothing there.
+- If two sheets own the same pin, the last commit counts, and in the same clock that of the higher sheet. If nobody owns it, a `uio` pin is released and a `uo` pin keeps its level.
+- Bits 3 and 2 of the command byte are ignored. Sheets that the chip does not have, operations 0 and 8 to 15, and settings 14, 15 and from 17 on do nothing, and their
+  answers have no meaning. Setting 16 is the same for every sheet number.
+
 A program file lists where each register of the Verilog lives, so the host can stop a sheet and print them by name.
 
 One clock, 60 MHz from the board. All state is reset by `rst_n`. A deselected chip loses its program, so loading takes one command list of about 2 KB for each sheet.
@@ -384,7 +419,8 @@ own in `cores/own/`. They are ordinary Verilog and pass the same bench in a norm
 
 **The hold-out test.** Every core so far was known while the chip was designed, so none of them shows that it can do what it was not designed for. After the RTL and the
 compiler are frozen, five open cores of five protocols that we have not tried are drawn with a public random number, from cores that we have not opened. The rules are in
-`cores/draw.py`. They were committed before anybody opened a core of these protocols, and they say what we had seen of them by then. Each core is compiled, proved and run once, with the same steps for all. All five results go into the README, the failures with their reason.
+`cores/draw.py`. They were committed before anybody opened a core of these protocols, and they say what we had seen of them by then. Each core is compiled, proved and run once, with the same steps for all.
+One case is not in that file: if the port `clk` of a drawn core is a clock that comes from the other side, the virtual clock is four times that clock, so that each level lasts two virtual clocks. All five results go into the README, the failures with their reason.
 The RTL does not change afterwards.
 
 ### What it cannot do

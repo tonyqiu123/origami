@@ -34,19 +34,22 @@ if "variant_hz" in CORE:
 STEPS = 8       # the models are called this many times in each virtual clock
 # How many bytes the link between this bench and the design holds, each way. 0 in an ordinary simulator, 16 on the chip, SPEC.md section 5.
 LINK = int(os.environ.get("LINK", "0"))
+# The clock that the other side makes for a shell whose clk is a pin. With `clock_pin` in the entry that pin is looked at once in every virtual clock,
+# and must hold each level for at least one (SPEC.md section 5). A quarter of the virtual clock is two of them for each level.
+PIN_HZ = CORE["virtual_clock_hz"] / 4 if "clock_pin" in CORE else 1e6
 
 
 class Bench:
     """Drives the clock, both byte links and the pins of a shell, and records the pins by their protocol names."""
 
-    def __init__(self, dut, models=(), controls=None, rest=None, echo=None, pin_hz=1e6):
+    def __init__(self, dut, models=(), controls=None, rest=None, echo=None):
         """`controls` sets pins that belong to no model: {pin name of the pool entry: level}. `rest` is the level of a wire that
         nobody drives, 1 if it is not given. echo = {input: output} makes the input 0 whenever that output is 0, as on a CAN bus.
-        `pin_hz` is the rate of a model that makes the clock of the shell, for shells whose clk is a pin."""
+        A model that makes the clock of the shell, for shells whose clk is a pin, runs at PIN_HZ."""
         self.dut, self.models = dut, list(models)
         self.pins = {name: self._place(where) for name, where in CORE["pins"].items()}
         self.clock_pin = next((name for name, (port, _) in self.pins.items() if port == "clk"), None)
-        hz = pin_hz if "clock_pin" in CORE or CORE["virtual_clock_hz"] == "pin" else CORE["virtual_clock_hz"]
+        hz = PIN_HZ if "clock_pin" in CORE or CORE["virtual_clock_hz"] == "pin" else CORE["virtual_clock_hz"]
         self.period = round(1e12 / hz / STEPS) * STEPS       # ps
         self.clk = 0                # the level of that pin
         # `lock_on` of the entry: the clock starts anew at these edges of a pin. LOCK=0 leaves it running freely, to show what that breaks.
@@ -671,8 +674,8 @@ async def test_i2s_receive(dut, rate):
 
 
 async def test_jtag(dut, idcode):
-    host = JtagHost(1e6)
-    bench = Bench(dut, [host], pin_hz=1e6)
+    host = JtagHost(PIN_HZ)
+    bench = Bench(dut, [host])
     await bench.reset()
     bench.to_send = [0x96]                  # nothing takes it, so it stays on in_data
     host.reset()
@@ -689,6 +692,7 @@ async def test_jtag(dut, idcode):
     assert host.results[4] == 0x96
     report_ok(jtag.check(bench.trace, 4, idcode=idcode, idcode_instruction=0xE))
     assert bench.got == [0x5A], bench.got
+    dut._log.info(f"measured {len(host.results)} scans, TCK at {PIN_HZ / 1000:.0f} kHz")
 
 
 def quiet(host):
