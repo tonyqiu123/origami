@@ -2,7 +2,7 @@
 
 Claude Code designed and wrote this project, at tonyqiu123's request.
 
-Status: version 0.2, 2026-12-24. This is a design document. Numbers marked (measured) come from a run listed in
+Status: version 0.3, 2026-12-24. This is a design document. Numbers marked (measured) come from a run listed in
 VERIFIED.md. Numbers marked (estimate) do not.
 
 ## 1. The idea
@@ -341,3 +341,25 @@ failed build, not a wrong chip.
 Two authors work apart. One writes the RTL, the model and the compiler. The other writes the protocol checkers, the device models and the
 pool of open cores, from this document and the protocol standards only. Neither edits the other's files. A disagreement is written down in
 `checkers/DISPUTES.md` and settled from the standard.
+
+## 12. Go or no-go, with measured slot counts
+
+The question was: do real open cores, unchanged, fit in one sheet at the speed their protocol needs, with a proof for each program?
+
+A slot is one program word, and one word runs in each clock of the 60 MHz chip. "Slots allowed" is 60 MHz divided by the virtual clock that the core
+needs. All numbers are measured, see VERIFIED.md.
+
+| Core | Slots in the longest pass | Slots allowed | Words of 256 | Proved | Passes on the chip's RTL |
+|---|---|---|---|---|---|
+| UART, both directions, 115,200 baud | 26 | 65 | 26 | yes | yes |
+| I2C target, 100 kHz, 8 pages | 31 | 50 | 202 | yes | yes |
+| SPI controller, 500 kHz clock | 29 | 30 | 29 | yes | yes |
+
+**I2C at 100 kHz fits, with pages.** The estimate in section 7 was 78 slots without them, and 50 are allowed. No change to the hardware is needed for it.
+
+What is tight:
+- The SPI controller has one slot to spare. Its core makes two virtual clocks for each half of the SPI clock, so the serial clock is a quarter of the virtual clock.
+  A faster SPI needs a leaner core, not a faster chip.
+- The I2C target fills 202 of 256 words. A larger paged core may run out of words before it runs out of time.
+
+Decision: open until the one-sheet layout and its precheck are done.

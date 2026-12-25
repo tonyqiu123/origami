@@ -33,10 +33,11 @@
 
   "//": "======== Program memories. Scheme from TinyTapeout/ttihp-cmos5l-sram-example, see README.md ========",
 
-  "//": "Run Project.ExtendPowerStripes (librelane_plugin_sram_pdn.py) after the power grid is made.",
+  "//": "Run Project.ExtendPowerStripes (librelane_plugin_sram_pdn.py) after the power grid is made. Project.IRDropReport",
+  "//": "(librelane_plugin_power_check.py) is the usual IR-drop report without a false alarm of LibreLane 3.1.0 about the SRAM.",
   "meta": {
     "flow": "Classic",
-    "substituting_steps": { "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes" }
+    "substituting_steps": { "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes", "OpenROAD.IRDropReport": "Project.IRDropReport" }
   },
 
   "//": "Orientation FS turns the pins of the block up, to the logic. x is 3.36 + n * 11.24 um.",

@@ -6,6 +6,14 @@ Claude Code designed and wrote this project, at tonyqiu123's request.
 
 Work in progress. [SPEC.md](SPEC.md) describes the design. [VERIFIED.md](VERIFIED.md) lists what has been measured.
 
+## The power check of the memory blocks
+
+LibreLane 3.1.0 reports a short between each power stripe and the SRAM, because the outline file (LEF) of the SRAM blocks an area in which its real layout has
+no metal. `librelane_plugin_power_check.py` proves that the area is empty, in the SRAM's own GDS, and then runs LibreLane's report without these blockages.
+Only this check uses the shortened outline. The `power` workflow tests the check on a layout with the power stripes cut, which it must reject.
+The false alarm was found and explained by others first: [issue 1](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/1) and
+[issue 4](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/4) of the Tiny Tapeout example.
+
 ## Third-party files
 
 These files are not our work.

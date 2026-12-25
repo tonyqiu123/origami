@@ -4,73 +4,64 @@
 //   3. Inputs stay as sampled for the whole pass.
 //   4. State changes only when a word executes.
 // The program memory is free. One address `a` with one content `w`, both arbitrary, stands for all of them.
-`default_nettype none
-module sheet_fetch (
-    input wire clk,
-    input wire run, step, clear, timer_en, event_en, edge_rise, edge_fall, lock_en,
-    input wire [15:0] period, input wire [7:0] frac, lock_at, lock_win, input wire [12:0] watch,
-    input wire inj, input wire [63:0] inj_word, input wire [63:0] mem_q, input wire [12:0] pins,
-    input wire [7:0] in_data, input wire in_valid, out_ready
-);
-    reg rst_n = 0;
-    always @(posedge clk) rst_n <= 1;
+//
+// This is the body of a check inside origami_sheet: src/sheet.v includes it when ORIGAMI_FORMAL is defined, so it sees the sheet's own signals.
+// It is never part of the chip.
+    reg f_up = 0;
+    always @(posedge clk) f_up <= 1;
+    always @* assume (rst_n == f_up);            // one clock of reset, then none
 
-    wire mem_en, commit, pop, push, busy, late; wire [7:0] mem_addr, peek, out_data; wire [21:0] staged;
-    origami_sheet dut (.*);
-
-    (* anyconst *) wire [7:0]  a;
-    (* anyconst *) wire [63:0] w;
+    (* anyconst *) wire [7:0]  f_a;
+    (* anyconst *) wire [63:0] f_w;
 
     // ---- memory: answers one clock after a read, then holds
-    reg rd = 0; reg [7:0] ra = 0; reg [63:0] q_old = 0; reg any = 0;
+    reg f_rd = 0; reg [7:0] f_ra = 0; reg [63:0] f_q = 0; reg f_any = 0;
     always @(posedge clk) begin
-        if (mem_en) begin rd <= 1; ra <= mem_addr; any <= 1; end else rd <= 0;
-        q_old <= mem_q;
+        if (mem_en) begin f_rd <= 1; f_ra <= mem_addr; f_any <= 1; end else f_rd <= 0;
+        f_q <= mem_q;
     end
-    always @* if (any && ra == a) assume (mem_q == w);
-    always @* if (any && !rd) assume (mem_q == q_old);
+    always @* if (f_any && f_ra == f_a) assume (mem_q == f_w);
+    always @* if (f_any && !f_rd) assume (mem_q == f_q);
     // the host runs its own words only on a stopped, idle sheet
     always @* if (inj) assume (!run && !busy && !step);
 
     // ---- the reference: which word should be at the memory output, and which should execute
-    reg d_v = 0, x_v = 0, x_inj = 0, waiting = 0; reg [7:0] d_a = 0, x_a = 0; reg [63:0] x_inj_word = 0;
-    wire tick    = dut.tick;
+    reg d_v = 0, x_v = 0, x_inj = 0, f_wait = 0; reg [7:0] d_a = 0, x_a = 0; reg [63:0] x_inj_word = 0;
     wire d_end   = d_v & (mem_q[22:15] == 8'hF8);
-    wire free    = !d_v | d_end;
-    wire take    = free & (tick | waiting);
+    wire f_free  = !d_v | d_end;
+    wire f_take  = f_free & (tick | f_wait);
     always @(posedge clk) if (!rst_n) begin
-        d_v <= 0; x_v <= 0; x_inj <= 0; waiting <= 0;
+        d_v <= 0; x_v <= 0; x_inj <= 0; f_wait <= 0;
     end else begin
-        d_v <= take | !free;
-        d_a <= take ? dut.page : d_a + 8'd1;
+        d_v <= f_take | !f_free;
+        d_a <= f_take ? page : d_a + 8'd1;
         x_v <= d_v; x_a <= d_a;
         x_inj <= inj; x_inj_word <= inj_word;
-        waiting <= !take & (waiting | tick);
+        f_wait <= !f_take & (f_wait | tick);
     end
 
-    reg past = 0; always @(posedge clk) past <= rst_n;
-    reg [12:0] pin_was; reg first_was = 0;
+    reg f_past = 0; always @(posedge clk) f_past <= rst_n;
     always @(posedge clk) if (rst_n) begin
-        assert (dut.irv == (x_v | x_inj));
-        if (x_v && x_a == a) assert (dut.ir == w);
-        if (x_inj) assert (dut.ir == x_inj_word);
-        assert (dut.act == d_v);
-        assert (dut.pend == waiting);
-        if (past && $past(tick) && $past(d_v) && !$past(d_end) && !$past(clear)) assert (late);
+        assert (irv == (x_v | x_inj));
+        if (x_v && x_a == f_a) assert (ir == f_w);
+        if (x_inj) assert (ir == x_inj_word);
+        assert (act == d_v);
+        assert (pend == f_wait);
+        if (f_past && $past(tick) && $past(d_v) && !$past(d_end) && !$past(clear)) assert (late);
+        // the page byte that counts is the one after the last word but one
+        if (f_past && $past(f_take)) assert (f_ra == st[7:0]);
         // sampled inputs change only when word 0 is at the memory output
-        if (past && !$past(dut.first)) assert (dut.pin_s == $past(dut.pin_s) && dut.inv_s == $past(dut.inv_s) && dut.outr_s == $past(dut.outr_s));
-        if (past && $past(dut.first)) assert (dut.pin_s == $past(pins) && x_v);
-        if (past && !$past(dut.irv)) assert (dut.st == $past(dut.st) && dut.flags == $past(dut.flags) && dut.so == $past(dut.so));
-        assert (!(commit | pop | push) | dut.irv);
+        if (f_past && !$past(first)) assert (pin_s == $past(pin_s) && inv_s == $past(inv_s) && outr_s == $past(outr_s));
+        if (f_past && $past(first)) assert (pin_s == $past(pins) && x_v);
+        if (f_past && !$past(irv)) assert (st == $past(st) && flags == $past(flags) && so == $past(so));
+        assert (!(commit | pop | push) | irv);
         // the fetch and the datapath, which the program proof uses, agree on what the end mark is
-        assert (dut.last_unused == (dut.ir[22:15] == 8'hF8));
+        assert (last_unused == (ir[22:15] == 8'hF8));
         // needed for the induction
-        if (d_v) assert (rd && ra == d_a);
-        if (d_v) assert (dut.pc == d_a + 8'd1);
+        if (d_v) assert (f_rd && f_ra == d_a);
+        if (d_v) assert (pc == d_a + 8'd1);
         assert (!(x_v & x_inj));
     end
     always @(posedge clk) if (rst_n) begin
         cover (x_v && x_a == 8'd200 && late);
     end
-endmodule
-`default_nettype wire

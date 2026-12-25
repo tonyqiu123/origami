@@ -25,11 +25,17 @@ def as_dict(r, d, files, params, fixed, proof):
         'parameters': params, 'fixed_inputs': fixed, 'proof': proof}
 
 
-def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=True, shrinks=2, log=print, **kw):
+def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, page=None, abc=None, shrinks=2, log=print, **kw):
+    """abc: map tables with ABC (True) or with aig.py alone (False). None tries both and keeps the shorter program: neither is always better."""
     t = time.time()
-    d = Design(files, top, params)
-    p = Problem(d, fixed, **kw)
-    r = compile_design(p, seed=seed, tries=tries, page=page, abc=abc, shrinks=shrinks)
+    best = None
+    for a in ((False, True) if abc is None else (abc,)):
+        d = Design(files, top, params)
+        p = Problem(d, fixed, **kw)
+        r = compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks)
+        if abc is None: log(f'{top}: {r.n} words a pass {"with" if a else "without"} ABC')
+        if best is None or (r.n, len(r.words)) < (best[0].n, len(best[0].words)): best = r, d, p
+    r, d, p = best
     check(r)
     log(f'{top}: {r.n} words a pass, {len(r.words)} in all, {r.counts[0]} table and {r.counts[1]} byte operations, {len(p.live)} flip-flops, {time.time() - t:.0f} s')
     proof = None

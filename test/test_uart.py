@@ -16,8 +16,9 @@ BAUD = 115200
 
 @cocotb.test()
 async def both_ways(dut):
+    begin = cocotb.utils.get_sim_time('ms')     # other tests may have run before this one
     c = Chip(dut)
-    j = json.load(open(PROGRAM))
+    with open(PROGRAM) as f: j = json.load(f)
     peer = UartPeer(BAUD, pins={'rx': 'txd', 'tx': 'rxd'})
     c.pin(3, 1)                                 # the line is at rest before the chip wakes up
     await c.reset()
@@ -38,7 +39,7 @@ async def both_ways(dut):
         r = await c.transfer(host.receive(0, 0))
         if r[1] & 7: got += (await c.transfer(host.receive(0, r[1] & 7)))[2:]
         await Timer(20, 'us')
-        assert cocotb.utils.get_sim_time('ms') < 10, (got, peer.received)
+        assert cocotb.utils.get_sim_time('ms') - begin < 10, (got, peer.received)
     assert got == back and peer.received == out and not peer.errors
     await Timer(100, 'us')
     wires.trace.end = cocotb.utils.get_sim_time('ns')

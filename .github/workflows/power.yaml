@@ -1,0 +1,49 @@
+name: power
+# Tests the power check of the gds workflow (librelane_plugin_power_check.py) on a finished layout: it must pass the layout as it is, and it must
+# reject the same layout with the power stripes over the SRAMs cut out.
+on:
+  workflow_run:
+    workflows: [gds]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run: { description: 'Number of a gds run whose layout to test', required: true }
+permissions: { actions: read, contents: read }
+env:
+  RUN: ${{ inputs.run || github.event.workflow_run.id }}
+  LIBRELANE: '3.1.0'
+  PDK_VERSION: e73adb4045731ddec21634146d536380057f6a26
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v7
+        with: { name: GDS_logs, run-id: '${{ env.RUN }}', github-token: '${{ secrets.GITHUB_TOKEN }}', path: layout }
+      - name: PDK, at the same place as in the gds workflow
+        run: pip install 'ciel>=3.2,<4' && ciel enable --pdk-family ihp-sg13 -l all $PDK_VERSION && ls ~/.ciel/ciel/ihp-sg13/versions/$PDK_VERSION
+      - name: Find the inputs of the report
+        run: |
+          mkdir -p runs && mv layout/runs/wokwi runs/wokwi
+          STEP=$(ls -d runs/wokwi/*irdropreport | head -1); echo "STEP=$STEP" >> $GITHUB_ENV
+          python test/power/cut.py $STEP/state_in.json cut
+          cat > check.sh <<'SH'
+          docker run --rm -v /home/runner:/home/runner -w $PWD -e PYTHONPATH=$PWD ghcr.io/librelane/librelane:$LIBRELANE \
+            python3 -m librelane.steps run --id Project.IRDropReport --config $STEP/config.json --state-in $1 --output $2 \
+            --pdk-root /home/runner/.ciel/ciel/ihp-sg13/versions/$PDK_VERSION
+          SH
+      - name: The layout as it is
+        run: |
+          bash check.sh $STEP/state_in.json checked
+          cat checked/irdrop.rpt
+          test $(grep -c 'All shapes on net' checked/*.log) -ge 2
+      - name: The layout with the VPWR stripes over the SRAMs cut out must be rejected, for that reason
+        run: |
+          if bash check.sh cut/state_in.json rejected > rejected.txt 2>&1; then cat rejected.txt; echo 'a layout without power was accepted'; exit 1; fi
+          cat rejected.txt | tail -40
+          grep -q 'PSM-0069' rejected.txt && grep -q 'PSM-003[89]' rejected.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: power, path: "checked/*.rpt\nchecked/*.log\nchecked/*.lef\nrejected.txt" }

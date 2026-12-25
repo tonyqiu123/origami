@@ -50,7 +50,7 @@ class Trials:
 
     def accepted(self):
         try: prove(self.r, self.files, self.top, None, keep=self.keep)
-        except RuntimeError as e: return False, re.sub(r'\s+', ' ', str(e))[:90]
+        except RuntimeError as e: return False, re.sub(r'\s+', ' ', str(e)).split(', see ')[0][:90]
         return True, ''
 
     def same(self):
@@ -73,8 +73,8 @@ class Trials:
 
 def main(name, count):
     t = Trials(name)
-    page = next(iter(t.good))
-    n, commit = len(t.good[page]), t.r.s.commit or 0
+    page = max(t.r.parts, key=lambda v: t.r.parts[v][0])     # the last one in memory: words added here do not move another page
+    single, commit = len(t.good) == 1, t.r.s.commit or 0
     other = 9 if commit != 9 else 10
     bit = lambda k, b: lambda ws: ws.__setitem__(k, flipped(ws[k], 1 << b))
     t.trial('unchanged', page, lambda ws: None, True)
@@ -89,7 +89,7 @@ def main(name, count):
         ws[-1] = end
     t.trial('the page byte put right only in the last word', page, late, False)
     t.trial('two idle words more', page, lambda ws: ws.__setitem__(slice(-1, -1), [isa.Word(), isa.Word()]), True)
-    t.trial('the page byte wrong for one word, right in time', page, lambda ws: ws.__setitem__(slice(-1, -1), [ldi(1, 3), ldi(1, 0), isa.Word()]), True if page == 0 or page is None else None)
+    t.trial('the page byte wrong for one word, right in time', page, lambda ws: ws.__setitem__(slice(-1, -1), [ldi(1, 3), ldi(1, 0), isa.Word()]), single)      # a program with pages has more than one right value there
 
     facts = t.r.p.facts.const
     live = next(b for b in t.r.L.addr if b not in facts)

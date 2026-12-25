@@ -23,6 +23,8 @@ jobs:
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - name: The sheet runs the words of a pass in order, for every program
         run: cd formal && sby -f sheet_fetch.sby
+      - name: The same check must reject planted faults in the sheet
+        run: python3 formal/planted_rtl.py
 
   program:
     runs-on: ubuntu-26.04

@@ -12,10 +12,9 @@ cover: depth 20
 smtbmc bitwuzla
 
 [script]
-read_verilog -sv -formal sheet_fetch.sv
-read_verilog sheet.v
+read_verilog -sv -formal -DORIGAMI_FORMAL sheet.v
 read_verilog exec.v
-prep -top sheet_fetch
+prep -top origami_sheet
 
 [files]
 sheet_fetch.sv

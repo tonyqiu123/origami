@@ -158,6 +158,10 @@ module origami_sheet (
         end
 
     wire _unused = &{1'b0, last_unused, 1'b0};
+
+`ifdef ORIGAMI_FORMAL
+    `include "sheet_fetch.sv"
+`endif
 endmodule
 
 `default_nettype wire

@@ -11,13 +11,13 @@ level of the inputs (SPEC.md section 9, step 1). It is about the program words t
 
 | Core | Words in the longest pass | Words in all | Fastest virtual clock at 60 MHz | Clock the core needs | Proof |
 |---|---|---|---|---|---|
-| uart_alexforencich, both directions | 29 | 29 | 2,068,965 Hz | 921,600 Hz, 115,200 baud | proved, 4 s |
-| i2c_slave_alexforencich, 8 pages | 31 | 205 | 1,935,483 Hz | 1,200,000 Hz, 100 kHz bus | proved, 24 s |
+| uart_alexforencich, both directions | 26 | 26 | 2,307,692 Hz | 921,600 Hz, 115,200 baud | proved, 3 s |
+| i2c_slave_alexforencich, 8 pages | 31 | 202 | 1,935,483 Hz | 1,200,000 Hz, 100 kHz bus | proved, 26 s |
 | spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz, 500 kHz clock | proved, 8 s |
 | uart_rx, alone, all ports on pins | 19 | 19 | | test bench only | proved |
 | uart_tx, alone, all ports on pins | 45 | 45 | | test bench only | proved |
 
-Commands: `python cores/fetch.py NAME`, then `python programs/build.py --no-abc NAME`. The last two rows: `python test/upstream/run_uart.py --make`.
+Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
 
 ## The cores' own test benches, run on the chip
 
@@ -41,8 +41,9 @@ byte put right too late, a false fact, and random one-bit faults. An accepted fa
 
 | Program | Faults that must be rejected | Harmless changes | Random one-bit faults |
 |---|---|---|---|
-| uart_alexforencich | 5 of 5 rejected | 2 of 2 accepted | 24: 18 rejected, 6 accepted. The 6 agree with the core on random states |
-| spi_master_nandland | 5 of 5 rejected | 2 of 2 accepted | 24: 15 rejected, 9 accepted. The 9 agree with the core on random states |
+| uart_alexforencich | 5 of 5 rejected | 2 of 2 accepted | 40: 29 rejected, 11 accepted. The 11 agree with the core on random states |
+| spi_master_nandland | 5 of 5 rejected | 2 of 2 accepted | 40: 26 rejected, 14 accepted. The 14 agree with the core on random states |
+| i2c_slave_alexforencich | 6 of 6 rejected | 1 of 1 accepted | 40: 20 rejected, 20 accepted. The 20 agree with the core on random states |
 
 A flipped bit can be harmless: an operand that the word does not use, or a state that cannot happen.
 
@@ -53,7 +54,9 @@ register shared a word. Random testing had passed that program. `python test/com
 
 | Test | Result | Command |
 |---|---|---|
-| `src/exec.v` against the Python model written from SPEC.md | 30,000 random words, 0 differences | `python test/lockstep/run.py 30000 7` |
+| `src/exec.v` against the Python model written from SPEC.md | 500,000 random words, 0 differences | `python test/lockstep/run.py 500000 1` |
+| `src/sheet.v` runs the words of a pass in order, once per tick, whatever the program and the inputs are | proved by induction | `sby -f sheet_fetch.sby` in formal/ |
+| The same check on 11 planted faults in `src/sheet.v` | 11 of 11 rejected | `python formal/planted_rtl.py` |
 | Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
 | Whole chip, the proved UART loaded over the host port, 14 bytes each way at 115,200 baud | passes, measured bit 8680.4 ns | the same command |
 | Lint, one, two and four sheets | no warnings | `verilator --lint-only -Wall`, full line in `.github/workflows/prove.yaml` |
@@ -85,6 +88,6 @@ IHP-Open-PDK, sg13cmos5l.
 
 ## Not measured yet
 
-- Anything after place and route: area, timing, power.
+- Area, timing and power of the four-sheet chip.
 - The area and speed tables in SPEC.md sections 6 and 7. They come from an early prototype and a counting script that are not in this repository, so take
   them as estimates.
