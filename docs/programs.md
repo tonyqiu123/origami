@@ -16,11 +16,11 @@ It prints which chip pins each program drives and which pins have moved. Copy `s
     chip = demo_board()             # selects the project, 60 MHz clock, reset
     chip.load('set.ori')            # both designs run from here on
     chip.send(0, b'hello')          # the UART sends it
-    chip.receive(1)                 # what the CAN node has heard, four bytes at most
+    chip.receive(1)                 # what the CAN node has heard, 15 bytes at most
     chip.status(0)                  # (sheets that were too slow, bytes waiting, room)
 
 `test/test_board.py` runs this same script against the chip's RTL. Two things are different on a real board and not tested: the board's own SPI (`machine.SoftSPI`), and its speed.
-A link holds four bytes in each direction. If a protocol gives bytes faster than the board reads them, bytes are lost, unless the protocol lets the chip wait.
+A link holds 16 bytes in each direction. If a protocol gives bytes faster than the board reads them, bytes are lost, unless the protocol lets the chip wait.
 
 ## The programs
 

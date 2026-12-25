@@ -13,7 +13,7 @@
 // and so are six 1s right before SE0.
 // in_* and the outputs on pins are not used.
 // The core never waits: out_valid is 1 for one clock a byte, whatever out_ready is, because a packet cannot be stopped. The time to spare
-// comes from the chip, whose link holds four bytes until the host takes them.
+// comes from the chip, whose link holds bytes until the host takes them.
 `default_nettype none
 
 module usb_receiver (

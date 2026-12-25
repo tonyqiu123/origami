@@ -216,7 +216,7 @@ Details that a design may depend on:
 
 - **Starting state.** Registers start at their `initial` value, or at 0 if they have none. Then `rst` is 1 for two clocks and stays 0.
 - **Bytes nobody takes.** If `out_valid` is 1 while `out_ready` is 0, no byte moves, as in Verilog. `out_valid` may fall again: that byte is lost.
-  On the chip each link holds four bytes, so `out_ready` is 0 only while four bytes wait for the host or for the other sheet.
+  On the chip each link holds 16 bytes, so `out_ready` is 0 only while 16 bytes wait for the host or for the other sheet.
 - **`uio_in` shows the level of the pin**, also while the design drives it, late by two chip clocks.
 - **A clock that comes from a pin.** The host can make a pin edge the virtual clock. The shell then uses `clk` as that pin, and the pin
   needs no other name.
@@ -264,7 +264,7 @@ bits 7 to 4 and the sheet in bits 1 to 0. `origami/host.py` makes all of these t
 | 7 | read the program back: one byte to skip, then 8 bytes a word |
 
 In each transfer the chip answers with two bytes of its own before the data: first the late flag of each sheet (bits 7 to 4) and whether its link out has data
-(bits 3 to 0), then how many bytes wait in link in (bits 6 to 4) and in link out (bits 2 to 0) of the chosen sheet. `uo[1]` is an interrupt line for links that need the host.
+(bits 3 to 0), then how many bytes wait in link in (bits 7 to 4) and in link out (bits 3 to 0) of the chosen sheet. 15 stands for 15 or 16. `uo[1]` is an interrupt line for links that need the host.
 
 | Setting | Bits | Meaning |
 |---|---|---|
@@ -318,12 +318,12 @@ measured 62,851 um2.
 | Sheets | Wiring used, of all there is | Metal2 | Metal3 | Result |
 |---|---|---|---|---|
 | 1 | 11.28% | | | routed, 0 violations, precheck passes |
-| 2 | 30.61% to 32.74% | | | routed, 0 violations, precheck and gate-level test pass |
-| 3 | 52.47% to 54.95% | | | 753 to 2,331 places with more wires than room. One of the runs so far drew all wires, and it broke the hold time twice |
+| 2 | 30.61% to 34.67% | | | routed, 0 violations, precheck and gate-level test pass |
+| 3 | 49.64% to 55.39% | | | 753 to 5,543 places with more wires than room. Of thirteen runs one drew all wires, and it broke the hold time twice. Four failed before the wires were drawn. Eight were left with 7 or more wiring faults that did not go away |
 | 4 | 92.21% | 93.93% | 109.64% | routing failed, 40,090 places with more wires than room |
 
 The cells of four sheets take about 403,000 um2 and the memories 372,722 um2. By area that is 64% of the core, which looks possible. What runs out is the
-wiring: signals have only Metal2, Metal3 and Metal4 here. We think the reason is that every bit of the state goes to wide multiplexers in the execute
+wiring: signals have only Metal2, Metal3 and Metal4 here. Three sheets fail for the same reason, only later: the router gets down to a few faults and then moves them around. We think the reason is that every bit of the state goes to wide multiplexers in the execute
 step, but we have not measured that. Our mistake was to judge the fit by area alone.
 
 The short in the two-sheet layout was ours too. The right column of memories ended 11.28 um before the edge of the core, and the power grid put
@@ -402,7 +402,7 @@ The claim to prove is: **what the pins do is what the Verilog says.** It is spli
 | 1 | One pass of the program equals one clock of that netlist, for every state and input | SAT, for every program, run by the compiler itself |
 | 2 | The sheet RTL does what the instruction set says, for every word and every state | SymbiYosys, plus an executable Python model run in lockstep on random programs |
 | 3 | When a slot runs does not depend on data | SymbiYosys, two copies with the same program and different data |
-| 4 | The gates equal the RTL | equivalence check on the final netlist, and gate-level simulation in the Tiny Tapeout flow |
+| 4 | The gates of the finished layout equal the RTL | proof for the whole chip, every state and input, from reset on (`formal/netlist.py`, a job after each layout). Also gate-level simulation in the Tiny Tapeout flow |
 
 Then checks that share nothing with the design:
 - The test benches that come with the open cores, run against the chip instead of the core.
@@ -469,7 +469,7 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 | 1-Wire controller | sockit_owm, unchanged | 2 | 47 | 60 | 94 | yes | passes |
 | I2S transmit | matejgomboc, unchanged | 1 | 18 | 30 | 18 | yes | passes |
 | I2S receive | matejgomboc, unchanged | 1 | 13 | 234 | 13 | yes | passes |
-| CAN 2.0 node, 500 kbit/s, and 125 | **ours**, 4 pages | 1 | 79 | 120 | 187 | yes | passes on a bus with two other nodes |
+| CAN 2.0 node, 500 kbit/s, and 125 | **ours**, 4 pages | 1 | 79 | 120 | 187 | yes | passes, 599 frames, with injected errors, arbitration and senders 0.5 % off |
 
 **What a second sheet buys.** The same Verilog, spread over two sheets that run in step:
 
@@ -494,10 +494,10 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 - Our CAN node does not reach 1 Mbit/s: a bit has 60 slots there, and it needs 79. It leaves the counting of errors to the host, and sends no overload frames.
 - USB is a receiver. It hands every packet of a bus to the host, and it is not a device.
 - Ethernet is dropped: six chip clocks a bit are too few for a receiver.
-- Four sheets do not fit the die (section 6).
+- Three sheets do not fit the die with room to spare, and four do not fit at all (section 6).
 
 **Decision: go, with two sheets.** The conditions were a passing layout with the final number of sheets, and at least six protocols proved with their slots in one table.
 
-- The layout of the two-sheet chip passes all four jobs of the Tiny Tapeout flow: layout, precheck, gate-level test and viewer ([run](https://github.com/tonyqiu123/origami/actions/runs/51742179550)).
+- The layout of the two-sheet chip passes all four jobs of the Tiny Tapeout flow: layout, precheck, gate-level test and viewer ([run](https://github.com/tonyqiu123/origami/actions/runs/51752675784)). At the same commit all 55 proof jobs pass ([run](https://github.com/tonyqiu123/origami/actions/runs/51752675904)).
 - Ten protocols are proved and pass on the chip's RTL: UART, I2C, SPI, JTAG, SWD, USB (receive), PS/2 (receive), 1-Wire, I2S and CAN. Four of them, I2C, SPI, I2S and UART, in both roles or directions.
-- Three sheets are still being tried (section 6). If a run passes, the chip gets the third one, and nothing else changes: a program does not know how many sheets there are.
+- We tried three sheets thirteen times. One layout drew all wires, and that one broke the hold time (section 6). We want a layout that comes out right every time, so the chip has two.
