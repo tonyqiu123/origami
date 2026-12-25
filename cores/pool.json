@@ -878,8 +878,9 @@
     "ID_PARTNUM": "0x0A11"
    },
    "shell": "shells/jtaglet_chrispville.v",
-   "virtual_clock_hz": "pin",
-   "speed": "TCK up to what the slots allow",
+   "virtual_clock_hz": 1500000,
+   "clock_pin": "ui_in[2]",
+   "speed": "TCK up to 375 kHz",
    "clocks": 1,
    "edges": "posedge and negedge",
    "pins": {
@@ -893,7 +894,7 @@
     "files": [],
     "how": "The repository has no test bench for this module."
    },
-   "notes": "clk is TCK, an edge of a pin. TDO uses the falling edge. Asynchronous reset.",
+   "notes": "clk is TCK, an edge of a pin. On the chip that pin is clock_pin, and the program looks at it in each virtual clock. TCK is a quarter of the virtual clock at most, so that each level lasts for two. TDO uses the falling edge. Asynchronous reset.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 67 flip-flops. Needs two-clock support in the compiler (both edges of TCK)"
   },
   {
@@ -1002,8 +1003,8 @@
     ],
     "how": "Not run yet. Compile with all files in rtl and common. It joins the encoder and the decoder."
    },
-   "notes": "Asynchronous reset. One byte on the link for each bit.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 6 flip-flops"
+   "notes": "Asynchronous reset. One byte on the link for each bit. The shell inverts the bit: in ECMA-89 a 0 has a transition at the start of its cell, in the core a 1.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 6 flip-flops"
   },
   {
    "name": "diff_manchester_decoder_alxlcv",
@@ -1037,8 +1038,8 @@
     ],
     "how": "Not run yet. The same bench as the encoder."
    },
-   "notes": "Asynchronous reset. One byte on the link for each bit. A good match for a virtual clock that edges pull into step.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 13 flip-flops"
+   "notes": "Asynchronous reset. One byte on the link for each bit. The shell inverts the bit: in ECMA-89 a 0 has a transition at the start of its cell, in the core a 1. A good match for a virtual clock that edges pull into step.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 13 flip-flops"
   },
   {
    "name": "servo_pwm_ch_ghlhub",
@@ -1070,8 +1071,8 @@
     ],
     "how": "Not run yet. Tests the whole AXI peripheral around this module. It checks itself."
    },
-   "notes": "Awkward: a vendor output buffer inside the core. The pool uses the simulation model of it from the same repository (tb/OBUFT.v), which has a high impedance state.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 36 flip-flops"
+   "notes": "Awkward: a vendor output buffer inside the core. The pool uses the simulation model of it from the same repository (tb/OBUFT.v), which has a high impedance state. The pin is high impedance when there is no pulse, so the wire needs a resistor to ground.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 36 flip-flops"
   },
   {
    "name": "quad_decoder_swaathir",
@@ -1102,8 +1103,8 @@
     ],
     "how": "Not run yet. Tests the top around this module, with its input filters. It checks itself."
    },
-   "notes": "The core wants filtered inputs. The shell gives it the pins as they are.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 5 flip-flops"
+   "notes": "The core wants filtered inputs. The shell gives it the pins as they are. The core takes A = B = 0 for granted after reset: started at A = B = 1, its first step has the wrong direction.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 5 flip-flops"
   },
   {
    "name": "tm1637_alangarf",
@@ -1136,7 +1137,7 @@
     "how": "Not run yet. make in the top folder. It makes a wave file and checks nothing."
    },
    "notes": "Open drain, two wires.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 33 flip-flops"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 33 flip-flops"
   },
   {
    "name": "ir_remote_matthewpoh",
@@ -1169,8 +1170,8 @@
     ],
     "how": "Not run yet. In test: make. Versions are in test/requirements.txt."
    },
-   "notes": "A whole Tiny Tapeout design. The shell adds the handshake for its button inputs.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 66 flip-flops"
+   "notes": "A whole Tiny Tapeout design. The shell adds the handshake for its button inputs. The light is on for 1/2 of the carrier period, where the sources recommend 1/4 to 1/3.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 66 flip-flops"
   },
   {
    "name": "spdif_rx_benpayne",
@@ -1203,7 +1204,7 @@
     "how": "Not run yet. In test: make. Tests the whole design around this module."
    },
    "notes": "Awkward: needs many samples in a half bit of 163 ns, so only two slots a clock. Not expected to fit.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet. Yosys 0.72: 101 flip-flops"
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 101 flip-flops"
   },
   {
    "name": "simpleuart_picorv32",
@@ -1558,8 +1559,8 @@
    "top": "mdio_master",
    "parameters": {},
    "shell": "shells/mdio_master_alexforencich.v",
-   "virtual_clock_hz": 20000000,
-   "speed": "MDC at 2 MHz",
+   "virtual_clock_hz": 12500000,
+   "speed": "MDC at 1.25 MHz",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -1571,8 +1572,8 @@
     "files": [],
     "how": "The repository has no test bench for this module."
    },
-   "notes": "The prescaler is an input of the core and is tied to 4.",
-   "status": "elaborates in Icarus Verilog 13. No simulation yet: there is no checker for MDIO here. Yosys 0.72: 119 flip-flops"
+   "notes": "The prescaler is an input of the core and is tied to 4. The core takes MDIO four clocks after MDC rises, so the clock must stay below 13.3 MHz: a transceiver may take 300 ns.",
+   "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 119 flip-flops"
   }
  ]
 }

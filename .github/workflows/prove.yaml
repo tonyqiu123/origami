@@ -14,4 +14,4 @@ jobs:
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: $(cat python_path) cores/fetch.py
-      - run: $(cat python_path) test/compiler/reader.py opendap_sw_dp_wren6991 uart_rx_ben_marshall uart_tx_ben_marshall uart8_hell03end ws2812_sequence_splinedrive swdcap_disdi uart_alexforencich spi_slave_nandland jtaglet_chrispville sockit_owm_freecores i2s_top_rx_matejgomboc --planted 5
+      - run: $(cat python_path) test/compiler/source.py spi_master_cs_nandland uart_rx_ben_marshall uart_tx_ben_marshall uart_rx_wangxuan uart_tx_wangxuan rxuartlite_zipcpu txuartlite_zipcpu uart8_hell03end spireg_opensatellite i2c_master_alexforencich ws2812_sequence_splinedrive can_level_bit_wangxuan can_top_wangxuan tm1637_alangarf ir_remote_matthewpoh spdif_rx_benpayne simpleuart_picorv32 usb_hid_host_min_nand2mario usb_avakar opendap_sw_dp_wren6991 swdcap_disdi mdio_master_alexforencich --clocks 5000

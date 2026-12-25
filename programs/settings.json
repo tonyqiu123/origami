@@ -4,7 +4,7 @@
  "spi_master_nandland": {"seed": 2, "shrinks": 3},
  "ps2_controller_jku": {},
  "spi_module_janschiefer": {},
- "jtaglet_chrispville": {"clock_pin": "ui_in[2]", "virtual_clock_hz": 1500000},
+ "jtaglet_chrispville": {},
  "spi_slave_nandland": {"sheets": 2},
  "spi_target": {},
  "spi_target_MODE1": {},
@@ -18,5 +18,9 @@
  "can_node": {"page": "state", "crc": "crc", "abc": true},
  "i2c_controller_FAST0": {},
  "i2s_top_tx_matejgomboc": {},
- "i2s_top_rx_matejgomboc": {"after": true}
+ "i2s_top_rx_matejgomboc": {"after": true},
+ "servo_pwm_ch_ghlhub": {"seed": 2},
+ "quad_decoder_swaathir": {},
+ "diff_manchester_encoder_alxlcv": {},
+ "diff_manchester_decoder_alxlcv": {}
 }
