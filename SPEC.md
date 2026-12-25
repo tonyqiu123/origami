@@ -299,7 +299,7 @@ In each transfer the chip answers with two bytes of its own before the data: fir
 |---|---|---|
 | 0 | mode | bit 0 run, 1 free-running clock, 2 a pass at each watched edge, 3 lock the clock to watched edges, 4 rising edges count, 5 falling edges count |
 | 1, 2 | period | chip clocks between two passes, less 1 |
-| 3 | fraction | 1/256 of a chip clock, added to the period |
+| 3 | fraction | 1/256 of a chip clock, added to the period. It must be 0 if the period is set to 65535: the counter has 16 bits, and with the clock that the fraction adds it would start at 0, so the next tick would come at once |
 | 4, 13 | lock delay D, 16 bits | after a watched edge the next pass comes D + 1 chip clocks later, and then one period apart again |
 | 5 | lock window | an edge counts only if the next pass was at most this many clocks away. 255: always |
 | 6, 7 | watched pins | bits 0 to 7: `uio`, bits 8 to 12: `ui[3..7]` |

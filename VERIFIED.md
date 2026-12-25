@@ -294,7 +294,7 @@ A bench that accepts everything proves nothing. So each of the 39 cores with a b
 
 For 22 open cores the second agent wrote the lists from the protocols and ran them before any bench was repaired ([first run](https://github.com/tonyqiu123/origami/actions/runs/51794512088)). 28 of 284 faults got through. The benches were then repaired
 ([all lists](https://github.com/tonyqiu123/origami/actions/runs/51796452497), [four of them again](https://github.com/tonyqiu123/origami/actions/runs/51801751882), [SPI controllers with single bytes](https://github.com/tonyqiu123/origami/actions/runs/51812342827),
-[the four cores that fail](https://github.com/tonyqiu123/origami/actions/runs/51813358689)):
+[the four cores that fail](https://github.com/tonyqiu123/origami/actions/runs/51813358689), [all UART lists again](https://github.com/tonyqiu123/origami/actions/runs/51839814276) after the bench had got a longer message):
 
 | Benches for | Cores | First run: got through | Repaired: got through |
 |---|---|---|---|
@@ -310,7 +310,7 @@ For 22 open cores the second agent wrote the lists from the protocols and ran th
 | **These 22** | 22 | **28 of 284** | **0 of 291** |
 | The other 17, with lists from earlier rounds | 17 | | 0 of 145 |
 
-Controls are counted apart. 102 right versions must pass, and all do. Four open cores fail their bench unchanged (`spi_slave_nandland`, `spi_module_janschiefer`, `uart8_hell03end`, `usb_hid_host_min_nand2mario`).
+Controls are counted apart, 108 of them. 102 are right versions that must pass, and all do. The other 6 are open cores that fail their bench unchanged, four in all, `uart8` at three places of the start bit (`spi_slave_nandland`, `spi_module_janschiefer`, `uart8_hell03end`, `usb_hid_host_min_nand2mario`).
 The lists expect exactly that, and the reason is in the field `fails` of `cores/pool.json`. A program made from such a core must fail on the chip with the same reason.
 
 What the 28 had in common:

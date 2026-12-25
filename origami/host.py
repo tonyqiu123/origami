@@ -55,7 +55,7 @@ def load(sheet, words, image, own_uio=0, own_uo=0, at=0):
 
 
 def divider(clock_hz, virtual_hz):
-    """(whole clocks - 1, 1/256 clocks) for the period counter."""
+    """(whole clocks - 1, 1/256 clocks) for the period counter. 65535 whole clocks at most, so never the setting that takes no fraction (SPEC.md section 7)."""
     n = round(clock_hz * 256 / virtual_hz)
     assert 256 <= n < 1 << 24
     return (n >> 8) - 1, n & 255
