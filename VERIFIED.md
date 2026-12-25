@@ -9,25 +9,93 @@ The `prove` workflow runs the same commands on every push.
 The sources are the authors' own files, unchanged, at the commits in `cores/pool.json`. Rows marked "ours" are cores that we wrote, in `cores/own/`. The proof covers every state the core can reach and every
 level of the inputs (SPEC.md section 9, step 1). It is about the program words that the file holds, run by the datapath `src/exec.v` itself.
 
-| Core | Words in the longest pass | Words in all | Fastest virtual clock at 60 MHz | Clock the core needs | Proof |
-|---|---|---|---|---|---|
-| uart_alexforencich, both directions | 26 | 26 | 2,307,692 Hz | 921,600 Hz, 115,200 baud | proved, 3 s |
-| i2c_slave_alexforencich, 8 pages | 31 | 202 | 1,935,483 Hz | 1,200,000 Hz, 100 kHz bus | proved, 26 s |
-| spi_master_nandland | 29 | 29 | 2,068,965 Hz | 2,000,000 Hz, 500 kHz clock | proved, 8 s |
-| spi_module_janschiefer, a second SPI controller | 20 | 20 | 3,000,000 Hz | 2,000,000 Hz, 500 kHz clock | proved |
-| ps2_controller_jku, host, receive only | 12 | 12 | 5,000,000 Hz | 1,000,000 Hz | proved, 1 s |
-| sockit_owm_freecores, 1-Wire controller, on two sheets | 47 | 94 | 1,276,595 Hz | 1,000,000 Hz | proved |
-| i2s_top_tx_matejgomboc | 18 | 18 | 3,333,333 Hz | 2,000,000 Hz | proved |
-| i2s_top_rx_matejgomboc | 13 | 13 | 4,615,384 Hz | 256,000 Hz | proved |
-| **ours:** i2c_controller, 6 pages, 400 kHz bus | 29 | 99 | 2,068,965 Hz | 1,200,000 Hz | proved |
-| **ours:** i2c_controller_FAST0, 100 kHz bus | 75 | 75 | 800,000 Hz | 400,000 Hz | proved |
-| **ours:** spi_target, modes 0 to 3 | 24 | 24 | 2,500,000 passes a second | 2,400,000 | proved, all four |
-| **ours:** jtag_target | 46 | 46 | 1,304,347 passes a second | 1,200,000 | proved |
-| **ours:** swd_target, 7 pages | 37 | 204 | 1,621,621 Hz | 1,000,000 Hz | proved |
-| **ours:** usb_receiver, 4 pages | 21 | 51 | 2,857,142 Hz | 1,500,000 Hz | proved |
-| **ours:** can_node, 4 pages | 79 | 187 | 759,493 Hz | 500,000 Hz | proved, 19 s |
-| uart_rx, alone, all ports on pins | 19 | 19 | | test bench only | proved |
-| uart_tx, alone, all ports on pins | 45 | 45 | | test bench only | proved |
+| Program | Whose | Protocol | Slots, longest pass, of those allowed | Words in all | Compiled for | Proof |
+|---|---|---|---|---|---|---|
+| can_node | ours | CAN, node: receives, acknowledges, sends | 82 of 120, 4 pages | 169 | 500 kbit/s | proved, 5 s |
+| i2c_controller | ours | I2C, controller | 25 of 50, 6 pages | 97 | 400 kHz SCL with FAST 1, 100 kHz with FAST 0 | proved, 3 s |
+| i2c_controller_FAST0 | ours | I2C, controller | 59 of 150 | 59 | 400 kHz SCL with FAST 1, 100 kHz with FAST 0 | proved, 2 s |
+| jtag_target | ours | JTAG, target | 45 of 50 | 45 | 500 kHz TCK | proved, 2 s |
+| spi_target | ours | SPI, target | 19 of 25 | 19 | 1 MHz SCK | proved, 1 s |
+| swd_target | ours | SWD, target | 25 of 60, 7 pages | 124 | 1 MHz SWCLK | proved, 3 s |
+| usb_receiver | ours | USB low speed, receiver, listens only | 21 of 40, 4 pages | 51 | 1.5 Mbit/s | proved, 6 s |
+| i2c_master_alexforencich | alexforencich | I2C, controller | 140 of 150 | 140 | 40 kHz SCL measured | proved, 4 s |
+| i2c_slave_alexforencich | alexforencich | I2C, target | 30 of 50, 8 pages | 203 | 100 kHz Standard-mode | proved, 6 s |
+| ir_remote_matthewpoh | matthewpoh-ops | infrared NEC, transmit | 24 of 30, 7 pages | 152 | NEC frame of 108 ms, 38 kHz carrier | proved, 4 s |
+| jtaglet_chrispville | ChrisPVille | JTAG, target | 84 of 120 | 84 | TCK up to 125 kHz | proved, 3 s |
+| mdio_master_alexforencich | alexforencich | MDIO, controller | 51 of 60 | 51 | MDC at 250 kHz | proved, 2 s |
+| ps2_controller_jku | byte-me404 | PS/2, host, receive only | 11 of 60 | 11 | 10 to 16.7 kHz clock from the device | proved, 0 s |
+| quad_decoder_swaathir | swaathir0105 | quadrature, receive | 10 of 60 | 10 | up to 1 million steps a second | proved, 0 s |
+| servo_pwm_ch_ghlhub | GhlHub | servo PWM, transmit | 16 of 60 | 16 | 0 to 2,040 us every 20 ms | proved, 0 s |
+| spi_master_cs_nandland | nandland | SPI, controller | 28 of 30 | 28 | 500 kHz SCK, mode 0 | proved, 1 s |
+| spi_master_nandland | nandland | SPI, controller | 20 of 30 | 20 | 500 kHz SCK, mode 0 | proved, 0 s |
+| spireg_opensatellite | opensatellite | SPI, target with registers | 27 of 30, two sheets | 54 | 250 kHz SCK, mode 0 | proved, 2 s |
+| tm1637_alangarf | alangarf | TM1637, controller | 20 of 60, 15 pages | 104 | about 1.3 kHz clock line, from a fixed wait of 256 clocks | proved, 4 s |
+| simpleuart_picorv32 | YosysHQ | UART, transmit and receive | 38 of 65 | 38 | 115,200 baud, 8N1 | proved, 1 s |
+| uart_alexforencich | alexforencich | UART, transmit and receive | 25 of 65 | 25 | 115,200 baud, 8N1, 8 clocks a bit | proved, 1 s |
+| uart_rx_ben_marshall | ben-marshall | UART, receive | 13 of 60 | 13 | 9,600 baud, 8N1 | proved, 1 s |
+| uart_tx_ben_marshall | ben-marshall | UART, transmit | 13 of 60 | 13 | 9,600 baud, 8N1 | proved, 0 s |
+| ws2812_sequence_splinedrive | splinedrive | WS2812, transmit | 10 of 10, two sheets, 5 pages | 84 | 750 kbit/s, one LED | proved, 10 s |
+
+This table is made by `python programs/table.py` from the files in `programs/`. The two halves of the open UART alone, with all their ports on pins, serve the authors' own benches below: `uart_rx` 17 words, `uart_tx` 23, both proved
+(`python test/upstream/run_uart.py --make`).
+
+### All 36 open cores
+
+We took 36 open cores from GitHub and gave each the same fixed steps, by `programs/sweep.py --ladder`: one sheet, then pages, then the CRC unit, then both sheets, then both sheets with pages, at most 40 minutes for each step. It stops at the first
+program that is short enough. Nothing is set by hand for a single core. The compiler was improved on these cores, so this table says how far it has come, and not how it does on a core that it has never seen. That is what the hold-out test is for.
+
+36 open cores: 30 fit and are proved, 27 of these pass on the chip, and 3 fail there with the fault that their source has in an ordinary simulator ([run](https://github.com/tonyqiu123/origami/actions/runs/51837353033)). The table is made by `python programs/survey.py`. The bench for `can_level_bit_wangxuan` was written after the search, and ran later on the program that the search had found ([run](https://github.com/tonyqiu123/origami/actions/runs/51863892448)).
+
+| Protocol | Core | Role | Slots, longest pass | Step of the ladder | Fits and proved | Bench on the chip |
+|---|---|---|---|---|---|---|
+| 1-Wire | sockit_owm_freecores | master | 44 of 60 | 4: two sheets | yes | passes |
+| CAN | can_level_bit_wangxuan | bit timing | 38 of 48 | 5: two sheets, pages by `core.stat` | yes | passes |
+| CAN | can_top_wangxuan | controller | none of 48 | 5 | no, see below |  |
+| differential Manchester | diff_manchester_decoder_alxlcv | receive | 14 of 60 | 1 | yes | passes |
+| differential Manchester | diff_manchester_encoder_alxlcv | transmit | 5 of 60 | 1 | yes | passes |
+| I2C | i2c_master_alexforencich | controller | 140 of 150 | 1 | yes | passes |
+| I2C | i2c_slave_alexforencich | target | 32 of 50 | 2: pages by `core.state_reg` | yes | passes |
+| I2S | i2s_top_rx_matejgomboc | receive, makes the clock | 10 of 234 | 1 | yes | passes |
+| I2S | i2s_top_tx_matejgomboc | transmit, clock from the other side | 15 of 30 | 1 | yes | passes |
+| infrared NEC | ir_remote_matthewpoh | transmit | 24 of 30 | 2: pages by `core.state` | yes | passes |
+| JTAG | jtaglet_chrispville | target | 84 of 120 | 1 | yes | passes |
+| MDIO | mdio_master_alexforencich | controller | 51 of 60 | 1 | yes | passes |
+| PS/2 | ps2_controller_jku | host, receive only | 11 of 60 | 1 | yes | passes |
+| quadrature | quad_decoder_swaathir | receive | 10 of 60 | 1 | yes | passes |
+| S/PDIF | spdif_rx_benpayne | receive | none of 3 | 5 | no, see below |  |
+| servo PWM | servo_pwm_ch_ghlhub | transmit | 17 of 60 | 1 | yes | passes |
+| SPI | spi_master_cs_nandland | controller | 28 of 30 | 1 | yes | passes |
+| SPI | spi_master_nandland | controller | 20 of 30 | 1 | yes | passes |
+| SPI | spi_module_janschiefer | controller | 21 of 30 | 1 | yes | as its source, which fails its bench |
+| SPI | spi_slave_nandland | target | 30 of 30 | 2: pages by `core.r_RX_Bit_Count` | yes | as its source, which fails its bench |
+| SPI | spireg_opensatellite | target with registers | 27 of 30 | 5: two sheets, pages by `core.state` | yes | passes |
+| SWD | opendap_sw_dp_wren6991 | target | none of any | 0 | no, see below |  |
+| SWD | swdcap_disdi | target with inputs and outputs | none of 6 | 5 | no, see below |  |
+| TM1637 | tm1637_alangarf | controller | 20 of 60 | 2: pages by `core.cur_state` | yes | passes |
+| UART | rxuartlite_zipcpu | receive | 27 of 32 | 1 | yes | passes |
+| UART | simpleuart_picorv32 | transmit and receive | 38 of 65 | 1 | yes | passes |
+| UART | txuartlite_zipcpu | transmit | 21 of 65 | 1 | yes | passes |
+| UART | uart8_hell03end | transmit and receive | 53 of 54 | 1 | yes | as its source, which fails its bench |
+| UART | uart_alexforencich | transmit and receive | 25 of 65 | 1 | yes | passes |
+| UART | uart_rx_ben_marshall | receive | 13 of 60 | 1 | yes | passes |
+| UART | uart_rx_wangxuan | receive | 50 of 60 | 1 | yes | passes |
+| UART | uart_tx_ben_marshall | transmit | 13 of 60 | 1 | yes | passes |
+| UART | uart_tx_wangxuan | transmit | 27 of 60 | 1 | yes | passes |
+| USB full speed | usb_avakar | device, up to transactions | none of 1 | 5 | no, see below |  |
+| USB low speed | usb_hid_host_min_nand2mario | host | none of 5 | 5 | no, see below |  |
+| WS2812 | ws2812_sequence_splinedrive | transmit | 10 of 10 | 5: two sheets, pages by `core.state` | yes | passes |
+
+What stopped the others:
+
+- `can_top_wangxuan`, CAN. State and memory: it has 490 flip-flops and a send queue of 32,768 bits, and two sheets hold 382 bits. What stays out of reach is a controller that keeps its queue on the chip, not CAN: our own smaller node runs at 500 kbit/s, and the host counts its errors.
+- `spdif_rx_benpayne`, S/PDIF. The clock: it has to look at the wire three times in each half bit of 163 ns, which leaves 3 slots for 101 flip-flops. The search ran out of time, so there is no program, but also no proof that there cannot be one. S/PDIF at 48,000 samples a second gives a half bit about 10 chip clocks. We have not tried a receiver of our own, and do not claim one.
+- `opendap_sw_dp_wren6991`, SWD. The source: a block and a submodule both drive the registers swdo and swdo_en. Verilog does not allow that, and our compiler refuses it as Icarus Verilog does. Whether it would fit is not known: Yosys counts 99 flip-flops, but its slots were never measured. SWD itself fits: our own target runs at 1 MHz.
+- `swdcap_disdi`, SWD. State: it has 515 flip-flops, and two sheets hold 382. Its clock of 10 MHz would also leave only 6 slots. What stays out of reach is a target that keeps so many 32 bit registers of its own, not SWD: our own target runs at 1 MHz.
+- `usb_avakar`, USB full speed. The clock: a bit of full-speed USB lasts 5 chip clocks, and the core needs four of its own clocks in it, so each of them would have to be a single program word. In one clock it can move three shift registers and two check sums, and two sheets do two byte operations and two single bits in a word. The search ran out of time, so this is a reason and not a proof, but we count full-speed USB as out of reach.
+- `usb_hid_host_min_nand2mario`, USB low speed. The clock and a memory: 12 MHz leaves 5 slots, and the core runs a program of its own from a ROM of 2,800 bits, which becomes logic here and costs slots. The search ran out of time, and we do not know which of the two decides. The core also fails its bench in an ordinary simulator. A low-speed USB host has not been shown here. Listening at low speed fits, with our own receiver.
+
+Every core whose clock leaves 10 slots or more fits, except `can_top_wangxuan`, which has too much state. None of the four with 6 slots or fewer fits. For `opendap_sw_dp_wren6991` there is no number. So in these 36 the border lies between 6 and 10 slots, a virtual clock of 6 to 10 MHz.
+That is what we saw, and not a law. In plain words, two things stay out of reach: signals that must be looked at much more often than 6 million times a second, and designs that keep more than 382 bits on the chip.
 
 Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
 
@@ -324,9 +392,19 @@ the comment at the top of the core alone, passes the same bench.
 **What the host must do for CAN.** At 500 kbit/s the host can read "sent" from bit 166.8 of a frame on at the earliest, and must give the first byte of the next one by about bit 167.6. The other nodes
 on the bus may be 1.8 % slow to 1.8 % fast. The chip arbitrates at every fifth bit of a frame in the bench for the chip, and at every bit in the ordinary simulator.
 
-**A proof says nothing about when a pin changes inside a virtual clock.** The compiler of December 25 made another program for `can_node`, 82 words, proved, and it failed the bench on the chip
-([run](https://github.com/tonyqiu123/origami/actions/runs/51824915138), job `sweep (can_node, 1)`). It shows its pins in word 50, and the kept program in word 35, so it has to look at the bus and at the link 0.12 bit earlier. In one scene the next
-frame came 0.51 bit before its start, the node took the start after that, and the bench allows this only within half a bit. The kept program stays: the later a pin is shown, the less of a CAN bit is left.
+**A proof says nothing about when a pin changes inside a virtual clock.** A virtual clock of `can_node` is one CAN bit, 120 words long, and the later a pass shows its pins, the less of the bit is left to look at the bus. The compiler of December 25 made
+a program of 82 words that was proved and failed the bench on the chip ([run](https://github.com/tonyqiu123/origami/actions/runs/51824915138), job `sweep (can_node, 1)`): its pins came in word 50, those of the program before it in word 35. In one scene the next frame came 0.51 bit before its start, the node took
+the start after that, and the bench allows this only within half a bit.
+
+The compiler had only looked at the length of a pass. For such a core it now also asks how early the pins can come: it gives the logic of the pins as few tables as it can, before the rest, and tries the slowest page again. All programs below are proved, the bench is that on the chip:
+
+| Compiler | Tables made | Pins in word, seeds 1, 2, 3, 4 | Longest pass | Bench |
+|---|---|---|---|---|
+| tries the slowest page again ([run](https://github.com/tonyqiu123/origami/actions/runs/51846811860)) | with ABC | 55, 48, 49, 46 | 76, 68, 75, 70 | only seed 4 passes |
+| the same | without | 39, 40, 40, 42 | 74, 77, 76, 76 | all pass |
+| and the logic of the pins first ([run](https://github.com/tonyqiu123/origami/actions/runs/51859165145)) | with ABC | 28, 37, 38 | 82, 93, 94 | all pass |
+
+So more tries were enough without ABC, and with ABC the pins had to come first. The kept program is the one with word 28. The bench has found the limit between word 46 and word 48, for this core at 120 words a bit.
 
 ### Can the benches fail?
 

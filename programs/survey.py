@@ -40,16 +40,18 @@ def main():
             d = json.load(open(f))
             got[d['name']] = d, on_chip(os.path.join(os.path.dirname(f), f"chip_{d['name']}.txt")), like_source(os.path.join(os.path.dirname(f), f"source_{d['name']}.txt"))
     pool = [c for c in json.load(open(os.path.join(os.path.dirname(HERE), 'cores', which + '.json')))['cores'] if c['shell']]
-    rows, proved, passed, same, missing = [], 0, 0, 0, []
+    rows, proved, passed, same, missing, misfits = [], 0, 0, 0, [], []
     for c in sorted(pool, key=lambda c: (c['protocol'].lower(), c['name'])):
         if c['name'] not in got: missing.append(c['name']); continue
         d, chip, note = got[c['name']]; b = d['best']; how = b['config'] if b else {}
         ok = bool(b and b['fits'] and d['proved'] and not note.startswith('NOT')); proved += ok; passed += ok and chip == 'passes'; same += ok and chip.startswith('as its source')
         what = ', '.join(filter(None, ['two sheets' if how.get('sheets') == 2 else '', f"pages by `{how['page']}`" if how.get('page') else '', f"CRC in `{how['crc']}`" if how.get('crc') else '']))
         why = 'too slow' if b and not b['fits'] else (d['why'].splitlines() or [''])[-1][:110]
+        if not ok and 'misfit' in c: misfits.append(f"- `{c['name']}`, {c['protocol']}. {c['misfit']}"); why = 'no, see below'
         rows.append(f"| {c['protocol']} | {c['name']} | {c['role']} | {b['words_a_pass'] if b else 'none'} of {d['allowed'] or 'any'} | {d.get('step', '')}{': ' + what if what else ''} | {'yes' if ok else note if note.startswith('NOT') and b else why} | {chip} |")
     print(f'{len(pool)} open cores: {proved} fit and are proved, {passed} of these pass on the chip, and {same} fail there with the fault that their source has in an ordinary simulator.' + (f' No result yet: {", ".join(missing)}.' if missing else '') + '\n')
     print('| Protocol | Core | Role | Slots, longest pass | Step of the ladder | Fits and proved | Bench on the chip |\n|---|---|---|---|---|---|---|\n' + '\n'.join(rows))
+    if misfits: print('\nWhat stopped the others:\n\n' + '\n'.join(misfits))
 
 
 if __name__ == '__main__': main()

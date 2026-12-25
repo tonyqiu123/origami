@@ -268,7 +268,7 @@ The same rule holds for the open cores of our table and for those of the hold-ou
 it has one clock in each bit, so a pin that changes one clock later is a whole bit late.
 
 **The same word in every state.** If the host counts on the time from the clock to the pins, as for a CAN node whose bits must all have the same length, the compiler can
-make every page show its pins in the same word.
+make every page show its pins in the same word. For such a design it also looks for an early word, because the rest of the virtual clock is what the pins and the other side have left.
 
 ### Pins before a program runs
 An output changes only when its owner commits. A commit shows the pin bytes as they are after the same word. From chip reset until the first commit of its program a `uo` pin is therefore 0 and a `uio`
@@ -403,12 +403,12 @@ Before the compiler existed, a script guessed the slots of real cores from Yosys
 
 | Core, unchanged | Slots, guessed | Slots, measured | Clock at 60 MHz, measured | What that allows |
 |---|---|---|---|---|
-| UART transmit and receive (alexforencich) | 57 | 26 | 2.3 MHz | 115,200 baud at its 8 samples a bit, and twice that |
-| SPI controller (nandland) | 27 | 29 | 2.1 MHz | 500 kHz SPI clock |
-| I2C target (alexforencich) | 78 | 31, with pages | 1.9 MHz | 100 kHz bus |
-| I2C controller (alexforencich) | 123 | 207 | 0.29 MHz | too slow, so we wrote our own |
+| UART transmit and receive (alexforencich) | 57 | 25 | 2.4 MHz | 115,200 baud at its 8 samples a bit, and twice that |
+| SPI controller (nandland) | 27 | 20 | 3.0 MHz | 500 kHz SPI clock |
+| I2C target (alexforencich) | 78 | 30, with pages | 2.0 MHz | 100 kHz bus |
+| I2C controller (alexforencich) | 123 | 140 | 0.43 MHz | 40 kHz bus. We wrote our own for 100 and 400 kHz |
 
-The guesses assumed that logic can move freely between the two slots, and they ignored scheduling and pages. They were wrong in both directions.
+The guesses assumed that logic can move freely between the two slots, and they ignored scheduling and pages. They were wrong in both directions, and the first compiler needed 207 slots for the last one.
 
 We tried 22 open-source modules. By size alone 19 fit one sheet and 2 do not: one has a memory and 236 flip-flops, one needs 354 slots. The
 last uses a vendor output pad and did not synthesise. Of the 19, 16 have one clock and one edge. The other 3 use both clock edges or
@@ -421,23 +421,30 @@ slots on states they are not in. The first needs a cheap compare. The second is 
 
 | Protocol | Role | Source of the Verilog | Speed |
 |---|---|---|---|
-| UART | both directions | open cores, unchanged | 115,200 baud |
+| UART | both directions | eight open cores, unchanged | 9,600 and 115,200 baud |
 | I2C | target | open core, unchanged | 100 kHz |
-| I2C | controller | ours | 100 and 400 kHz |
-| SPI | controller | two open cores, unchanged | 500 kHz clock |
-| SPI | target, modes 0 to 3 | ours | 1 MHz clock |
-| JTAG | target | ours | 500 kHz clock |
+| I2C | controller | open core, unchanged, and ours | 40 kHz, and 100 and 400 kHz |
+| SPI | controller | open cores, unchanged | 500 kHz clock |
+| SPI | target | open core, unchanged, on two sheets, and ours | 250 kHz clock, and 1 MHz in modes 0 to 3 |
+| JTAG | target | open core, unchanged, and ours | 125 and 500 kHz clock |
 | SWD | target | ours | 1 MHz clock |
-| PS/2 | host, receive only | open core, unchanged | normal speed |
-| 1-Wire | controller | open core, unchanged, on two sheets | normal speed |
-| I2S | transmit, and receive | open cores, unchanged | 8,000 samples a second, stereo, 8 bit |
 | CAN 2.0 | node: receives, acknowledges, sends, takes part in arbitration, standard and extended | ours. The host counts the errors | 500 kbit/s |
 | Low-speed USB | receiver, not a device: it listens and hands over every packet | ours. The host checks PID and check sums | 1.5 Mbit/s |
+| I2S | transmit, and receive | open cores, unchanged | 8,000 samples a second, stereo, 8 bit |
+| Differential Manchester | transmit, and receive | open cores, unchanged | 62.5 kbit/s |
+| 1-Wire | controller | open core, unchanged, on two sheets | normal speed |
+| PS/2 | host, receive only | open core, unchanged | normal speed |
+| MDIO | controller | open core, unchanged | 250 kHz clock |
+| TM1637 | display controller | open core, unchanged | 1.3 kHz clock |
+| WS2812 | driver for one LED | open core, unchanged, on two sheets | 750 kbit/s |
+| NEC infrared | sender, with its carrier | open core, unchanged | 38 kHz carrier |
+| Servo PWM | sender | open core, unchanged | 0 to 2,040 us every 20 ms |
+| Quadrature | decoder | open core, unchanged | 1 million steps a second |
 
 Section 12 has the measured numbers for each of them, and says which are proved and which have run on the chip's RTL.
 
-**Left out.** 10BASE-T has 6 chip clocks a bit, too few for a useful receiver. An open CAN controller needs 490 flip-flops and memory, more than two sheets have, so we wrote a small one. An open WS2812 driver
-needs 16 slots, and its clock allows 8. An open I2C controller is correct but needs 207 slots of 150 on one sheet, so we wrote a small one. A USB device needs an answer within a
+**Left out.** 10BASE-T has 6 chip clocks a bit, too few for a useful receiver. An open CAN controller needs 490 flip-flops and memory, more than two sheets have, so we wrote a small one.
+Open cores for USB and S/PDIF look at the wire 12 to 48 million times a second, which leaves 1 to 5 slots for a pass. The open SWD target that we found has 515 flip-flops, so SWD is ours too. A USB device needs an answer within a
 few bit times, and that has not been built.
 
 **Whose cores.** Most of the Verilog is other people's, unchanged, and is listed in `cores/pool.json`. Where no open core fits, there are small cores of our
@@ -484,7 +491,7 @@ failed build, not a wrong chip.
 design one virtual clock too late, so the proof of an open I2S receiver was right about the wrong circuit. Its bench on the chip showed it: every byte was two bits off. One bit
 came from this, the other from pins shown one virtual clock late (section 5). The step is corrected, and the simulation of step 0 must reject the old version on every push. The proof with a second reader came later. It would not have
 seen this fault, because both readers go through that step. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the cores we
-compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins. We do not count those two (section 12).
+compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins.
 
 **How AI is used.** Claude Code designed and wrote this project, at tonyqiu123's request. The write-up says so in its first section.
 
@@ -522,23 +529,35 @@ The question was: does real protocol Verilog run on this chip at the speed its p
 A slot is one program word, and one word runs in each clock of the 60 MHz chip. "Allowed" is 60 MHz divided by the virtual clock that the core
 needs. "On the chip" means that the compiled program passed its protocol bench on the chip's RTL. All numbers are measured, see VERIFIED.md.
 
-| Protocol and role | Core | Sheets | Slots, longest pass | Allowed | Words in all | Proved | On the chip |
-|---|---|---|---|---|---|---|---|
-| UART, both directions, 115,200 baud | alexforencich, unchanged | 1 | 26 | 65 | 26 | yes | passes |
-| I2C target, 100 kHz | alexforencich, unchanged, 8 pages | 1 | 31 | 50 | 202 | yes | passes |
-| I2C controller, 400 kHz | **ours**, 6 pages | 1 | 29 | 50 | 99 | yes | passes, 400.0 kHz |
-| I2C controller, 100 kHz | **ours** | 1 | 75 | 150 | 75 | yes | passes, 100.0 kHz |
-| SPI controller, 500 kHz clock | nandland, unchanged | 1 | 29 | 30 | 29 | yes | passes, tested only for sending |
-| SPI controller, 500 kHz clock | janschiefer, unchanged | 1 | 20 | 30 | 20 | yes | passes, tested only for sending |
-| SPI target, 1 MHz clock, modes 0 to 3 | **ours** | 1 | 24 | 25 | 24 | yes, all four | passes in all four modes |
-| JTAG target, 500 kHz clock | **ours** | 1 | 46 | 50 | 46 | yes | passes |
-| SWD target, 1 MHz clock | **ours**, 7 pages | 1 | 37 | 60 | 204 | yes | passes, also at 500 kHz |
-| Low-speed USB receiver, 1.5 Mbit/s | **ours**, 4 pages | 1 | 21 | 40 | 51 | yes | passes, 3012 packets |
-| PS/2 host, receive | jku, unchanged | 1 | 12 | 60 | 12 | yes | passes |
-| 1-Wire controller | sockit_owm, unchanged | 2 | 47 | 60 | 94 | yes | passes |
-| I2S transmit | matejgomboc, unchanged | 1 | 18 | 30 | 18 | yes | passes |
-| I2S receive | matejgomboc, unchanged | 1 | 13 | 234 | 13 | yes | passes |
-| CAN 2.0 node, 500 kbit/s, and 125 | **ours**, 4 pages | 1 | 79 | 120 | 187 | yes | passes, 599 frames, with injected errors, arbitration and senders 0.5 % off |
+| Protocol and role | Core | Sheets | Slots, longest pass | Allowed | Words in all | On the chip |
+|---|---|---|---|---|---|---|
+| UART, both directions, 115,200 baud | alexforencich, unchanged | 1 | 25 | 65 | 25 | passes |
+| I2C target, 100 kHz | alexforencich, unchanged, 8 pages | 1 | 30 | 50 | 203 | passes |
+| I2C controller, 40 kHz | alexforencich, unchanged | 1 | 140 | 150 | 140 | passes |
+| I2C controller, 100 kHz | **ours** | 1 | 59 | 150 | 59 | passes, 100.0 kHz |
+| I2C controller, 400 kHz | **ours**, 6 pages | 1 | 25 | 50 | 97 | passes, 400.0 kHz |
+| SPI controller, 500 kHz clock | nandland, unchanged | 1 | 20 | 30 | 20 | passes |
+| SPI target with registers, 250 kHz clock | opensatellite, unchanged | 2 | 27 | 30 | 54 | passes |
+| SPI target, 1 MHz clock, modes 0 to 3 | **ours** | 1 | 19 | 25 | 19 | passes in all four modes |
+| JTAG target, 125 kHz clock | ChrisPVille, unchanged | 1 | 84 | 120 | 84 | passes |
+| JTAG target, 500 kHz clock | **ours** | 1 | 45 | 50 | 45 | passes |
+| SWD target, 1 MHz clock | **ours**, 7 pages | 1 | 25 | 60 | 124 | passes, also at 500 kHz |
+| CAN 2.0 node, 500 kbit/s, and 125 | **ours**, 4 pages | 1 | 82 | 120 | 169 | passes, 599 frames, with injected errors, arbitration and senders 0.5 % off |
+| Low-speed USB receiver, 1.5 Mbit/s | **ours**, 4 pages | 1 | 21 | 40 | 51 | passes, 3012 packets |
+| I2S transmit | matejgomboc, unchanged | 1 | 15 | 30 | 15 | passes |
+| I2S receive | matejgomboc, unchanged | 1 | 10 | 234 | 10 | passes |
+| 1-Wire controller | sockit_owm, unchanged | 2 | 44 | 60 | 88 | passes |
+| PS/2 host, receive | jku, unchanged | 1 | 11 | 60 | 11 | passes |
+| MDIO controller, 250 kHz clock | alexforencich, unchanged | 1 | 51 | 60 | 51 | passes |
+| TM1637 display controller | alangarf, unchanged, 15 pages | 1 | 20 | 60 | 104 | passes |
+| WS2812 LED driver, 750 kbit/s | splinedrive, unchanged, 5 pages | 2 | 10 | 10 | 84 | passes |
+| NEC infrared sender | matthewpoh, unchanged, 7 pages | 1 | 24 | 30 | 152 | passes |
+| Differential Manchester, encoder | alxlcv, unchanged | 1 | 5 | 60 | 5 | passes |
+| Differential Manchester, decoder | alxlcv, unchanged | 1 | 14 | 60 | 14 | passes |
+| Quadrature decoder | swaathir0105, unchanged | 1 | 10 | 60 | 10 | passes |
+| Servo PWM | GhlHub, unchanged | 1 | 16 | 60 | 16 | passes |
+
+All of them are proved. Of 36 open cores that went through the same fixed steps, 30 fit and are proved, and 27 of these pass on the chip. VERIFIED.md has a row for each of the 36.
 
 **What a second sheet buys.** The same Verilog, spread over two sheets that run in step:
 
@@ -556,10 +575,11 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 
 **What is tight, and what does not work.**
 
-- The first SPI controller has one slot to spare, and so has our SPI target. Their kept files are proved on every push without the compiler, so a change in the compiler
-  cannot make them longer. The other SPI controller has ten to spare.
-- An open SPI target (`spi_slave_nandland`) is proved but sends its first bit twice. It does that in an ordinary simulator too. We do not count it.
-- An open I2C controller needs 207 slots of 150, an open WS2812 driver 16 of 8. An open CAN controller has more state than two sheets hold.
+- The open I2C controller uses 140 slots of 150, the WS2812 driver 10 of 10. The kept files are proved on every push without the compiler, so a change in the compiler
+  cannot make them longer.
+- 3 open cores fit and are proved, and fail their bench on the chip because they fail it in an ordinary simulator too: a UART that samples at the end of a bit, an SPI controller that moves select and clock at
+  once after a pause, and an SPI target that sends its first bit twice. We do not count them.
+- An open CAN controller has more state than two sheets hold, and none of the open cores that need a clock of 10 MHz or more fits.
 - Our CAN node does not reach 1 Mbit/s: a bit has 60 slots there, and it needs 79. It leaves the counting of errors to the host, and sends no overload frames.
 - USB is a receiver. It hands every packet of a bus to the host, and it is not a device.
 - Ethernet is dropped: six chip clocks a bit are too few for a receiver.
@@ -568,5 +588,5 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 **Decision: go, with two sheets.** The conditions were a passing layout with the final number of sheets, and at least six protocols proved with their slots in one table.
 
 - The layout of the two-sheet chip passes all four jobs of the Tiny Tapeout flow: layout, precheck, gate-level test and viewer ([run](https://github.com/tonyqiu123/origami/actions/runs/51752675784)). At the same commit all 55 proof jobs pass ([run](https://github.com/tonyqiu123/origami/actions/runs/51752675904)).
-- Ten protocols are proved and pass on the chip's RTL: UART, I2C, SPI, JTAG, SWD, USB (receive), PS/2 (receive), 1-Wire, I2S and CAN. Four of them, I2C, SPI, I2S and UART, in both roles or directions.
+- On Dec 25 ten protocols were proved and passed on the chip's RTL: UART, I2C, SPI, JTAG, SWD, USB (receive), PS/2 (receive), 1-Wire, I2S and CAN. The table above is from later, with more cores and a better compiler.
 - We tried three sheets thirteen times. One layout drew all wires, and that one broke the hold time (section 6). We want a layout that comes out right every time, so the chip has two.

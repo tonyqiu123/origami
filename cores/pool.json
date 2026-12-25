@@ -9,6 +9,7 @@
   "same_pass": "the pass shows the pins as they are after its clock edge. One rule for this file and for the hold-out test, in the words of draw.py: same_pass if the core answers a clock made by somebody else, or makes a clock on its pins and reads the answer only one virtual clock after the edge",
   "status": "what has been run on the shell so far",
   "fails": "only for a core that fails its own bench as it is, in an ordinary simulator: a regular expression that is found in the message of the bench. bench/planted.py looks for it, and so does the test on the chip, where the core has to fail for the same reason",
+  "misfit": "only for a core that does not fit: why, for the table of programs/survey.py. It names the clock, the state, a memory or the source, says if that is measured, and what kind of design stays out of reach",
   "notes": "one line of 160 characters at most, for a table",
   "details": "what else to know before working with the core",
   "data": "files that the core reads while it is compiled or simulated, by their path from the repository. Start the tool there"
@@ -1001,6 +1002,7 @@
    },
    "notes": "Does not fit: it has 490 flip-flops and 32,768 bits of memory, and two sheets have 382 flip-flops.",
    "details": "A memory of 1024 words of 32 bits and wide registers.",
+   "misfit": "State and memory: it has 490 flip-flops and a send queue of 32,768 bits, and two sheets hold 382 bits. What stays out of reach is a controller that keeps its queue on the chip, not CAN: our own smaller node runs at 500 kbit/s, and the host counts its errors.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 490 flip-flops and 32768 bits of memory"
   },
   {
@@ -1241,6 +1243,7 @@
    },
    "notes": "It needs three clocks for each half bit, so 18.4 MHz or more at 48,000 samples a second. That leaves three slots a clock for 101 flip-flops.",
    "details": "The three clocks for each half bit of 163 ns are from its documentation. At 32,000 samples a second it would be four slots a clock.",
+   "misfit": "The clock: it has to look at the wire three times in each half bit of 163 ns, which leaves 3 slots for 101 flip-flops. The search ran out of time, so there is no program, but also no proof that there cannot be one. S/PDIF at 48,000 samples a second gives a half bit about 10 chip clocks. We have not tried a receiver of our own, and do not claim one.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 101 flip-flops"
   },
   {
@@ -1347,6 +1350,7 @@
    "notes": "It fails in an ordinary simulator too: its ACK starts 8.4 bit times after a report, and USB allows 7.5. Its clock of 12 MHz leaves five slots.",
    "details": "Its program is a ROM of 700 words of 4 bits, read from a file. The path starts at the root of the repository, so tools have to be started there (fetch.work_dir). In simulation it sets up a low speed keyboard and reads its keys, but its ACK starts 8.4 bit times after a report, and USB 2.0 section 7.1.18.1 allows a host 7.5. Its first keep-alive is also too long in simulation, from a counter without a reset value. Run with the core's own SIM_FAST, which shortens its waits.",
    "fails": "usb\\.eop_width: SE0 lasts 2000 ns\\s.*usb\\.late: ACK starts 8\\.4",
+   "misfit": "The clock and a memory: 12 MHz leaves 5 slots, and the core runs a program of its own from a ROM of 2,800 bits, which becomes logic here and costs slots. The search ran out of time, and we do not know which of the two decides. The core also fails its bench in an ordinary simulator. A low-speed USB host has not been shown here. Listening at low speed fits, with our own receiver.",
    "status": "fails its simulation (checkers/DISPUTES.md, 7), but the keys arrive. Yosys 0.72: 208 flip-flops and 2920 bits of memory"
   },
   {
@@ -1382,6 +1386,7 @@
    },
    "notes": "Does not fit: full speed needs 48 MHz here, which leaves one slot a clock for 192 flip-flops. No bench: our USB checker is for low speed only.",
    "details": "No control requests in the core, a host cannot enumerate it. It has no test bench of its own. The licence file calls itself No-notice MIT License, its text is that of MIT-0. Asynchronous reset.",
+   "misfit": "The clock: a bit of full-speed USB lasts 5 chip clocks, and the core needs four of its own clocks in it, so each of them would have to be a single program word. In one clock it can move three shift registers and two check sums, and two sheets do two byte operations and two single bits in a word. The search ran out of time, so this is a reason and not a proof, but we count full-speed USB as out of reach.",
    "status": "elaborates in Icarus Verilog 13, no simulation. Yosys 0.72: 192 flip-flops and 40 bits of memory"
   },
   {
@@ -1557,6 +1562,7 @@
    },
    "notes": "Not tested: an always block and a submodule drive the same registers, swdo and swdo_en. Verilog does not allow that, and tools read it differently.",
    "details": "Icarus Verilog 13 refuses the core, because swdo and swdo_en in opendap_sw_dp_serial_comms.v are driven by an always block and by the output of a submodule at once. The pinned commit is the newest one upstream. clk is SWCLK, an edge of a pin. The core starts in the dormant state, the host has to wake it up (Arm IHI 0031G, B5.3.4). The access port is made in the shell. Asynchronous reset. same_pass: it answers SWCLK, a clock of the other side.",
+   "misfit": "The source: a block and a submodule both drive the registers swdo and swdo_en. Verilog does not allow that, and our compiler refuses it as Icarus Verilog does. Whether it would fit is not known: Yosys counts 99 flip-flops, but its slots were never measured. SWD itself fits: our own target runs at 1 MHz.",
    "status": "not compiled: Icarus Verilog 13 refuses two registers that are driven twice, see details. Yosys 0.72: 99 flip-flops"
   },
   {
@@ -1592,6 +1598,7 @@
    },
    "notes": "Does not fit: it has 515 flip-flops, not counting its four synchronisers, and two sheets have 382.",
    "details": "Two clocks (clk and SWCLK) with synchronisers between them, and generated source. The count is without those in its four synchroniser modules, which the source asks to keep apart. same_pass: it answers SWCLK, a clock of the other side.",
+   "misfit": "State: it has 515 flip-flops, and two sheets hold 382. Its clock of 10 MHz would also leave only 6 slots. What stays out of reach is a target that keeps so many 32 bit registers of its own, not SWD: our own target runs at 1 MHz.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 515 flip-flops and 8 bits of memory, see details"
   },
   {

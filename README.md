@@ -20,18 +20,24 @@ turns one clock of the design into a list of up to 256 small operations, and the
 
 | Protocol | Roles | Verilog |
 |---|---|---|
-| UART | both directions, 115,200 baud | open core |
-| I2C | target at 100 kHz, controller at 100 and 400 kHz | open core, ours |
-| SPI | controller at 500 kHz (only its sending is tested, see below), target in all four modes at 1 MHz | two open cores, ours |
-| JTAG, SWD | targets, 500 kHz and 1 MHz | ours |
+| UART | both directions, 9,600 and 115,200 baud | open cores |
+| I2C | target at 100 kHz, controller at 40, 100 and 400 kHz | open cores, ours |
+| SPI | controller at 500 kHz, target at 250 kHz, and at 1 MHz in all four modes | open cores, ours |
+| JTAG | target at 125 and 500 kHz | open core, ours |
+| SWD | target at 1 MHz | ours |
 | CAN 2.0 | node at 125 and 500 kbit/s: receives, acknowledges, sends, arbitrates | ours |
 | Low-speed USB | receiver, 1.5 Mbit/s | ours |
-| I2S | transmitter and receiver | open cores |
-| 1-Wire | controller | open core |
+| I2S, differential Manchester | transmitter and receiver | open cores |
+| 1-Wire, MDIO, TM1637 displays | controller | open cores |
 | PS/2 | host, receive | open core |
+| WS2812 LEDs, NEC infrared, servo PWM | sender | open cores |
+| Quadrature encoder | receiver | open core |
 
 All of these are proved, and pass on the chip's RTL against checkers and device models that a second agent wrote from the protocol standards. The open cores are unchanged.
-The bench of the SPI controllers has a gap: the flash model that they talk to never answered while they listened. So what they receive is proved equal to the Verilog, and not tested against a device.
+
+**How many open cores fit?** We took 36 from GitHub and gave each the same fixed steps, with nothing set by hand for a single core. The compiler was improved on these cores, so this says how far it has come, and not how it does on cores that it has never seen. 30 are fast enough and proved, and 27 of these pass on the chip. 3 fail
+on the chip exactly as they fail in an ordinary simulator. Of the other six, two keep more state than the chip has, three need a clock of 12 MHz or more, and one is not valid Verilog. [VERIFIED.md](VERIFIED.md) has all 36.
+
 Two designs run at the same time, one on each sheet. The slots each one needs, what is tight and what does not work are in [SPEC.md, section 12](SPEC.md).
 
 ## The hold-out test

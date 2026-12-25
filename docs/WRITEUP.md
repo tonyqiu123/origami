@@ -12,17 +12,17 @@ An AI that writes a chip and its tests can be wrong in both in the same way. Mos
 
 A protocol controller does little work per clock, and it needs a slow clock: 1 or 2 MHz for most. Our chip runs at 60 MHz. So it takes ordinary synchronous Verilog, and the compiler turns
 one clock of that design into a list of small operations. The chip runs the whole list once for each clock of the design, and the pins behave like those of the design. To support a new
-protocol you load a different design. That design can be one that somebody else published years ago: eight of the fifteen programs in our table are open cores, unchanged.
+protocol you load a different design. That design can be one that somebody else published years ago: most of the programs in our table are open cores, unchanged.
 
 ## What we can show
 
 | Claim | Evidence | Limits |
 |---|---|---|
-| Ten protocols run: UART, I2C, SPI, JTAG, SWD, CAN 2.0, low-speed USB, I2S, 1-Wire, PS/2 | table in [SPEC.md, section 12](../SPEC.md), with the slots of each | USB only receives: it hands every packet to the host and is not a device. PS/2 only receives. CAN stops at 500 kbit/s, and the host counts its errors. Two programs, an open SPI controller and our SPI target, have one slot to spare |
-| Eight of the fifteen programs are open cores, unchanged | [cores/pool.json](../cores/pool.json) has each one with its commit | Many open cores do not fit. An I2C controller needs 207 slots of 150, a WS2812 driver 16 of 8, and a CAN controller has more state than two sheets. The other seven programs are small cores that we wrote |
+| 17 protocols run: UART, I2C, SPI, JTAG, SWD, CAN 2.0, low-speed USB, I2S, differential Manchester, 1-Wire, PS/2, MDIO, TM1637, WS2812, NEC infrared, servo PWM and quadrature | table in [SPEC.md, section 12](../SPEC.md), with the slots of each | USB only receives: it hands every packet to the host and is not a device. PS/2 only receives. CAN stops at 500 kbit/s, and the host counts its errors. The open I2C controller uses 140 slots of 150 and the WS2812 driver 10 of 10, so they have no room to grow |
+| Of 36 open cores, unchanged, 30 are fast enough and proved, and 27 of these pass on the chip | [the run](https://github.com/tonyqiu123/origami/actions/runs/51837353033), the table in [VERIFIED.md](../VERIFIED.md), and [cores/pool.json](../cores/pool.json) with the commit of each | We chose the 36 ourselves and tuned the compiler on them. The other 3 fail on the chip as they fail in an ordinary simulator. The remaining 6 are mostly too large or too fast: a CAN controller has more state than two sheets, and USB and S/PDIF receivers need clocks of 12 to 48 MHz. For CAN, SWD, a USB receiver, and faster I2C, SPI and JTAG we wrote small cores of our own |
 | It can do protocols that it was not designed for | a hold-out test after the RTL is frozen: five protocols that we have not looked at, drawn by a public random number, one attempt each | **Not run yet.** We knew every core above while we designed the chip, so the table above does not answer this question |
 | Every program is proved equal to its Verilog, for all states and inputs | `python programs/build.py --published`, on every push | The proof starts from a netlist. Two independent readers of Verilog make the same one, which is proved for every program but the WS2812 driver: it uses real numbers, which the second reader does not take. The steps after them, for clocks, resets and memories, are the same for both, and only a simulation tests those. And a program is only as good as its source: one open SPI target is proved, and it sends its first bit twice, here and in every other simulator |
-| Every program passes its protocol bench on the chip's RTL | `on_chip` jobs of the `prove` workflow | A simulation, with models of the other devices. Nothing has run on silicon or on a board. The bench of the open SPI controllers tests what they send and not what they receive |
+| Every program passes its protocol bench on the chip's RTL | `on_chip` jobs of the `prove` workflow | A simulation, with models of the other devices. Nothing has run on silicon or on a board |
 | Two designs run at the same time | `test/test_together.py`, through the pins only | The host has to keep up with both. A design that needs two sheets has the chip for itself |
 | The layout passes the Tiny Tapeout flow, and its gates are proved equal to the RTL | `gds` workflow: layout, precheck, gate-level test, viewer, netlist | Two sheets. We planned four, and three did not come out reliably either |
 | The checks can fail | faults planted in the RTL, the gates, the programs and the source cores, see below | They show that a check sees the faults we thought of. In the first run of 22 protocol benches 28 of 284 planted faults got through. The repaired benches reject all of them, and the author of the faults is also the author of the benches |
@@ -96,6 +96,10 @@ All three are corrected. Two of the rules are part of that proof now, and the th
 **The late answer.** Our SPI and JTAG targets passed in an ordinary simulator, and on the chip every answer was one bit late. A pass showed the pins as they were before its clock edge. If the design
 makes the clock, that is a constant delay and harmless. If somebody else makes it, it is a wrong bit. Programs for targets now show the pins after the edge, in the same pass, and the proof compares
 with that.
+
+**Right, and too late.** A better compiler made a new program for our CAN node. It was proved, and it failed on the chip. The proof says what the pins show after each virtual clock, and not when in that clock they change. Here a virtual clock is a whole
+CAN bit, and the new program showed its pins in word 50 of 120 where the old one did in word 35, so too little of the bit was left to look at the bus. For such a core the compiler now builds the logic of the pins first and tries the slowest page more often, and shows them in word 28.
+For a host that measures time inside a virtual clock, the bench on the chip is the only one of our checks that can see this.
 
 **The delay nobody had counted.** Our I2C controller ran at 369 kHz where 400 were asked for, because the way in through the synchroniser, through the pass and out again takes time. It is the same in
 every pass, so the host can take it off. The bus then ran at 400.0 kHz.
