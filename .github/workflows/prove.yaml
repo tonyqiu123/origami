@@ -38,13 +38,11 @@ jobs:
       - run: $(cat python_path) cores/fetch.py
       - run: $(cat python_path) test/compiler/empty_link.py
         if: always()
-      - run: $(cat python_path) test/why.py uart_rx_wangxuan
+      - run: $(cat python_path) programs/build.py jtaglet_chrispville --no-abc
         if: always()
-      - run: $(cat python_path) test/why.py simpleuart_picorv32
+      - run: $(cat python_path) test/compiler/reader.py jtaglet_chrispville
         if: always()
-      - run: $(cat python_path) test/why.py tm1637_alangarf
+      - run: $(cat python_path) -m pip install -q -r test/requirements.txt
         if: always()
-      - run: $(cat python_path) test/why.py mdio_master_alexforencich
-        if: always()
-      - run: $(cat python_path) test/why.py ws2812_sequence_splinedrive
+      - run: $(cat python_path) test/pool/run.py jtaglet_chrispville
         if: always()
