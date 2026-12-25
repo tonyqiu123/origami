@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 
 from .aig import tool
@@ -10,10 +11,11 @@ YOSYS = os.environ.get('YOSYS', 'yosys')
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'yosys')
 
 # The proof (prove.py) starts from exactly this script too, so both see the same circuit.
-# Where the source leaves a value undefined it is 0: constants (setundef), and an index past the end of a vector ($shiftx, which would give x).
+# Where the source leaves a value undefined it is 0: constants, wires without a driver and words of a table that nobody wrote (setundef), and an
+# index past the end of a vector ($shiftx, which would give x).
 PREP = ('read_verilog -sv {files}; {params} hierarchy -check -top {top}; proc; flatten; '
         'chformal -remove; delete t:$print t:$check t:$scopeinfo; memory_map; async2sync; dffunmap; '
-        'chtype -map $shiftx $shift; setundef -zero; '
+        'chtype -map $shiftx $shift; setundef -undriven -zero; '
         'opt_expr; opt_clean')
 
 # For a design with more clocks than clk, or on the falling edge: the flip-flops of the others become flip-flops of the virtual clock.
@@ -61,6 +63,8 @@ def own_clocks(script, files, top):
         return found
 
     change = {}
+    for c in cells.values():                        # EDGES looks for one bit
+        if 'CLK_POLARITY' in c['parameters']: c['parameters']['CLK_POLARITY'] = c['parameters']['CLK_POLARITY'][-1]
     for n, c in cells.items():
         con = c['connections']
         if 'CLK' not in con or con['CLK'][0] == clk or not registers(con['CLK']): continue
@@ -93,14 +97,53 @@ def lower_pmux(mod):
             cur = y
 
 
+def tables(files):
+    """The files that the sources load with $readmemh or $readmemb, and the folder from which their names are right. That can be the top folder
+    of a repository, so it is looked for from the folder of each source upwards. Without such a file: [], None."""
+    for f in files:
+        with open(f, errors='replace') as s: names = sorted(set(re.findall(r'"([^"\n]+\.(?:hex|mem|bin|dat|txt|rom|init))"', s.read())))
+        folder = os.path.dirname(os.path.abspath(f))
+        while names and folder != os.path.dirname(folder):
+            found = [p for p in (os.path.join(folder, n) for n in names) if os.path.isfile(p)]
+            if found: return found, folder
+            folder = os.path.dirname(folder)
+    return [], None
+
+
+def silent(script, files):
+    """The same script on copies of the sources without their messages ($display and the like). Yosys stops at a format that it does not know, such
+    as %.1f, although messages are no hardware. Only the calls are blanked, all else stays in its place, and test/compiler/reader.py compares the
+    result with what another reader makes of the originals."""
+    call = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"|\$(?:display|write|strobe|monitor|info|warning|error)[bho]?\s*(?=[(;])', re.S)
+    for f in files:
+        text = open(f, errors='replace').read(); out = []; at = 0
+        while m := call.search(text, at):
+            out.append(text[at:m.end()]); at = m.end()
+            if m[0][0] != '$': continue
+            out[-1] = out[-1][:-len(m[0])]; depth = 0; end = at
+            while depth or text[end] == '(':        # up to the closing bracket, past strings and comments
+                skip = call.match(text, end)
+                if skip: end = skip.end(); continue
+                depth += {'(': 1, ')': -1}.get(text[end], 0); end += 1
+            out.append(re.sub(r'[^\n]', ' ', text[m.start():end])); at = end
+        folder = os.path.join(CACHE, 'silent', hashlib.sha256((f + text).encode()).hexdigest()[:16]); os.makedirs(folder, exist_ok=True)
+        copy = os.path.join(folder, os.path.basename(f))
+        with open(copy, 'w') as g: g.write(''.join(out) + text[at:])
+        script = script.replace(f, copy).replace('read_verilog -sv ', f'read_verilog -sv -I{os.path.dirname(f)} ')
+    return script
+
+
 def yosys_json(script, files):
-    """Run Yosys and return its JSON. Kept in build/yosys under a hash of the script and the sources."""
+    """Run Yosys and return its JSON. Kept in build/yosys under a hash of the script, the sources and the tables that they load."""
     h = hashlib.sha256(script.encode())
-    for f in files: h.update(open(f, 'rb').read())
+    loaded, folder = tables(files)
+    for f in [*files, *loaded]: h.update(open(f, 'rb').read())
     os.makedirs(CACHE, exist_ok=True)
     out = os.path.join(CACHE, h.hexdigest()[:24] + '.json')
     if not os.path.exists(out):
-        r = subprocess.run([tool(YOSYS), '-q', '-p', f'{script}; write_json {out}.tmp'], capture_output=True, text=True)
+        run = lambda s: subprocess.run([tool(YOSYS), '-q', '-p', f'{s}; write_json {out}.tmp'], cwd=folder, capture_output=True, text=True)
+        r = run(script)
+        if r.returncode and 'ERROR: System task' in r.stdout + r.stderr: r = run(silent(script, files))
         if r.returncode: raise SourceError((r.stdout + r.stderr)[-1500:])
         os.replace(out + '.tmp', out)
     return open(out).read()
@@ -111,6 +154,7 @@ class Design:
 
     def __init__(self, files, top, params=None, clock_pin=False):
         # The proof cuts the same netlist, so the compiler and the proof start from one circuit.
+        files = [os.path.abspath(f) for f in files]     # Yosys may run in another folder, see tables()
         self.script = prep_script(files, top, params)
         mod = json.loads(yosys_json(self.script, files))['modules'][top]
         clk = (mod['ports'].get('clk') or {'bits': [None]})['bits'][0]

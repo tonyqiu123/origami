@@ -39,9 +39,10 @@ def cores():
 
 def options(core, settings):
     """How to compile it. A core that answers a bus clock must show its pins in the same pass, and always in the same word if the chip counts on
-    the time that this takes."""
+    the time that this takes. clock_pin in its entry says that its port clk is that pin of the chip, and not the virtual clock."""
     after = {'after': True, 'level': core.get('lock_on', {}).get('to') == 'output'} if core.get('same_pass') else {}
-    return {**settings, **after}
+    pin = {'clock_pin': core['clock_pin']} if core.get('clock_pin') else {}
+    return {**pin, **settings, **after}
 
 
 def sources(core):

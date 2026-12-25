@@ -5,7 +5,7 @@ import time
 
 from . import isa
 from .compile import CompileError, Problem, check, compile_design, unit_padding
-from .front import Design
+from .front import Design, tables
 from .place import ports
 from .split import check_split, compile_split
 
@@ -32,7 +32,7 @@ def as_dict(r, d, files, params, fixed, proof, clock_pin=None):
         'name': d.top, **program, 'slots': {'table': r.counts[0], 'byte': r.counts[1]},
         'held': held,                           # state bits that must keep their starting value
         'registers': {n: [[homes[b], inv[b]] if b in homes else r.p.facts.const.get(b) for b in bits] for n, bits in d.regs.items()},
-        'source': {os.path.basename(f): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in files},
+        'source': {os.path.basename(f): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in [*files, *tables(files)[0]]},
         'parameters': params, 'fixed_inputs': fixed, **({'clock_pin': clock_pin} if clock_pin else {}), 'proof': proof}
 
 

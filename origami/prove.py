@@ -19,7 +19,7 @@ import time
 
 from . import isa
 from .aig import tool
-from .front import YOSYS, yosys_json
+from .front import YOSYS, tables, yosys_json
 from .isa import AFTER
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
@@ -134,7 +134,7 @@ class Held:
         from .front import Design
         from .place import ports
         from types import SimpleNamespace as Space
-        for f in files:
+        for f in [*files, *tables(files)[0]]:
             if hashlib.sha256(open(f, 'rb').read()).hexdigest() != j['source'].get(os.path.basename(f)): raise RuntimeError(f'{f} is not the source of this program')
         d = Design(files, j['name'], j['parameters'], bool(j.get('clock_pin')))
         self.p = Problem(d, j['fixed_inputs'], after=j['commit'] == AFTER, **ports(j.get('pins'), j.get('clock_pin')))
