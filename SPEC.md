@@ -304,7 +304,7 @@ In each transfer the chip answers with two bytes of its own before the data: fir
 | 5 | lock window | an edge counts only if the next pass was at most this many clocks away. 255: always |
 | 6, 7 | watched pins | bits 0 to 7: `uio`, bits 8 to 12: `ui[3..7]` |
 | 8, 9 | owned pins | the pins this sheet drives. Bits 0 to 7: `uio`, bits 8 to 13: `uo[2..7]` |
-| 10 | link source | bit 2: link in takes its bytes from the link out of the sheet in bits 1 to 0, not from the host |
+| 10 | link source | bit 2: link in takes its bytes from the link out of the sheet in bits 1 to 0, not from the host. If both sheets take from the same link out, a byte leaves it as soon as one of them has room, and goes to each one that has room in that clock. A sheet that is full then misses it |
 | 11 | strobes | bit 0 one pass now, bit 1 clear the late flag, bit 2 empty the links |
 | 12 | neighbour | bits 1 to 0: the sheet whose byte 23 is read as byte 27. Bit 2: start each pass together with it |
 | 16 | interrupt | for the whole chip. Bits 3 to 0: link out of the sheet has data. Bits 7 to 4: link in holds less than 15 bytes |
@@ -325,6 +325,7 @@ later. Word k of a pass shows its pins 3 + k clocks after the tick. For the I2C 
 - Clearing the run bit lets the pass that has begun run to its end, and also one that waits. That takes at most 520 clocks, and normally one pass.
 - Bits 1 and 2 of the mode add up: a pass at each tick of the free-running clock and one at each watched edge. Bit 3 moves the free-running clock, so it does nothing without bit 1.
   With all three, an edge starts a pass at once, and the free-running clock goes on D + 1 clocks after the edge. Bits 4 and 5 hold for bits 2 and 3 alike.
+- The strobe for one pass is a tick too, also while the sheet runs. If two or three of them, a tick of the free-running clock, an edge and the strobe, fall in the same clock, they make one pass.
 - The fractions of a clock are added up, and an edge that moves the clock does not clear their sum. A tick that gives way to an edge in the same clock still adds its fraction. The sum is 0
   when the run bit is set.
 - A sheet that follows its neighbour (setting 12, bit 2) needs no clock of its own. Its own ticks, and the strobe for one pass, do nothing and are not kept. Its run bit does not

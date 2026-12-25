@@ -14,7 +14,7 @@ turns one clock of the design into a list of up to 256 small operations, and the
 - **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip.
 - **Timing is exact.** A program has no branches, so a pin always changes the same number of clocks after a tick.
 - **Every program is proved.** A SAT solver shows that one pass of the program does what one clock of the Verilog does, for every state and every input. The proof uses the chip's own datapath.
-  Two independent readers of Verilog, Yosys and slang, must see the same circuit in the source, and that is proved too.
+  Two independent readers of Verilog, Yosys and slang, must see the same circuit in the source, and that is proved too, for every program but one: slang cannot read the WS2812 driver.
 
 ## What runs on it
 
