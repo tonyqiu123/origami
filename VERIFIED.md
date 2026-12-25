@@ -205,8 +205,9 @@ Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A
 | swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
 | usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
 
-**What the host must do for USB.** A packet cannot wait. The link holds four bytes, so a byte may wait 15.0 us for the host, measured to 0.3 us on both sides. A host that takes a
-byte every 5.5 us loses nothing. The host also checks PID and check sums, `cores/bench/usb_packets.py` shows how. An independent reference receiver, written by the second agent from
+**What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.6 us for the host, and a host that takes a byte every 5.9 us loses nothing. Both are
+measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/51768554245), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
+The host also checks PID and check sums, `cores/bench/usb_packets.py` shows how. An independent reference receiver, written by the second agent from
 the comment at the top of the core alone, passes the same bench.
 
 **What two agents found that one would not.**
