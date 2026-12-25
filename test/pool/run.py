@@ -11,7 +11,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [ROOT, os.path.join(ROOT, 'cores')]
+sys.path[:0] = [ROOT, os.path.join(ROOT, 'cores'), os.path.join(ROOT, 'programs')]
+from build import cores
 from origami.wrap import shell_wrapper
 
 CLOCK_HZ = 60_000_000
@@ -23,13 +24,13 @@ CHIP = [os.path.join(ROOT, 'src', f) for f in ('slot.v', 'sheet.v', 'exec.v', 'l
 class TooSlow(Exception): pass
 
 
-def run(core, extra):
+def run(program, core, extra):
     from cocotb_tools.runner import get_runner
     name = core['name']
-    j = json.load(open(os.path.join(PROGRAMS, name + '.json')))
+    j = json.load(open(os.path.join(PROGRAMS, program + '.json')))
     if j['most_hz'] < core['virtual_clock_hz']:
         raise TooSlow(f"{j['longest_pass']} words a pass allow {j['most_hz']} Hz, the core needs {core['virtual_clock_hz']} Hz")
-    build = os.path.join(HERE, 'build', name); os.makedirs(build, exist_ok=True)
+    build = os.path.join(HERE, 'build', program); os.makedirs(build, exist_ok=True)
     w = os.path.join(build, name + '_on_chip.v')
     with open(w, 'w') as f: f.write(shell_wrapper(j, CLOCK_HZ, core['virtual_clock_hz']))
     r = get_runner('icarus')
@@ -42,12 +43,12 @@ def run(core, extra):
 
 
 def main():
-    pool = {c['name']: c for f in ('pool', 'own') for c in json.load(open(os.path.join(ROOT, 'cores', f + '.json')))['cores']}
+    pool = cores()
     names = sys.argv[1:] or [n for n in json.load(open(os.path.join(ROOT, 'programs', 'settings.json')))]
     bad = 0
     for n in names:
-        for extra in ([{'READ': '0'}, {'READ': '1'}] if 'read' in pool[n]['pins'] else [{}]):
-            try: xml, log, j = run(pool[n], extra)
+        for extra in ([{'READ': '0'}, {'READ': '1'}] if 'read' in pool[n]['pins'] else [{'VARIANT': str(pool[n]['variant'])}] if 'variants' in pool[n] else [{}]):
+            try: xml, log, j = run(n, pool[n], extra)
             except (Exception, SystemExit) as e: print(f'FAIL {n}: {type(e).__name__} {e}'); bad += 1; continue
             notes = ' '.join(re.findall(r'((?:measured|SCL runs).*)', log))
             if '<failure' in xml or '<error' in xml or 'still running at a tick' in log:
