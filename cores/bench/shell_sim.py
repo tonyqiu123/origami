@@ -329,7 +329,7 @@ async def test_i2c_controller(dut, speed, read):
     await bench.clock(20)
     bench.to_send = [3, 1, 2, 0]
     await bench.until(lambda: not bench.to_send, 20_000)
-    await bench.clock(400)
+    await bench.clock(400 * (LINK + 1))         # each byte is one message, and LINK more of them can still wait in the link
     report = i2c.check(bench.trace, speed)
     periods = [b - a for (a, _), (b, _) in zip(*[list(bench.trace.wave("scl").edges(value=1))[i:] for i in (0, 1)])]
     dut._log.info(f"SCL runs at {1e6 / min(periods):.1f} kHz")
@@ -647,7 +647,8 @@ async def test_i2s_transmit(dut, rate):
     await bench.clock(round(2 * CORE["virtual_clock_hz"] / rate))
     bench.to_send = BYTES.copy()
     await bench.until(lambda: not bench.to_send, 20_000)
-    await bench.clock(round(2 * CORE["virtual_clock_hz"] / rate))
+    # Four more words, and one for each byte that can still wait in the link. A sample has two words, left and right.
+    await bench.clock(round((4 + LINK) / 2 * CORE["virtual_clock_hz"] / rate))
     report = i2s.check(bench.trace, word_bits=8, sample_rate=rate)
     words = [from_msb(w.bits) for w in report.words]
     dut._log.info(f"result: {words}, first channel {report.words[0].channel}")

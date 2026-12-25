@@ -26,6 +26,21 @@ jobs:
       - name: The same check must reject planted faults in the sheet
         run: python3 formal/planted_rtl.py
 
+  source:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install -r origami/requirements.txt && which python > python_path
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
+      - run: $(cat python_path) cores/fetch.py
+      - name: The netlist that the compiler and the proof start from does what the source does
+        run: $(cat python_path) test/compiler/source.py
+      - name: The same check must reject a clock that is one virtual clock late
+        run: $(cat python_path) test/compiler/source.py --planted
+
   program:
     runs-on: ubuntu-26.04
     strategy:

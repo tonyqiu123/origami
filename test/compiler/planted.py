@@ -89,7 +89,9 @@ def main(name, count):
     t.trial(f'a second commit in word {other}', page, bit(other, 63), False)
     if after:                                       # pins that are ready may be shown later, but not before they are ready
         end = len(t.good[page][0]) - 1
-        if commit: t.trial(f'the commit in word {commit - 1} and not in word {commit}', page, lambda ws: (bit(commit - 1, 63)(ws), bit(commit, 63)(ws)), False)
+        pins = {isa.OUT, isa.OE, isa.UO}
+        ready = max((k for k, w in enumerate(t.good[page][0][:commit + 1]) if w.d >> 3 in pins or w.fl != isa.NEVER and w.Y in pins), default=0)
+        if ready: t.trial(f'the commit in word {ready - 1}, before the pins are ready in word {ready}', page, lambda ws: (bit(ready - 1, 63)(ws), bit(commit, 63)(ws)), False)
         if commit < end: t.trial(f'the commit in the last word and not in word {commit}', page, lambda ws: (bit(end, 63)(ws), bit(commit, 63)(ws)), True)
     else: t.trial(f'the commit in word {other} and not in word {commit}', page, lambda ws: (bit(other, 63)(ws), bit(commit, 63)(ws)), False)
     t.trial('a wrong next page', page, lambda ws: ws.__setitem__(slice(-1, -1), [ldi(1, 3), isa.Word()]), False)

@@ -1,0 +1,136 @@
+"""Is the circuit that the compiler and the proof start from really the one in the Verilog source?
+
+Both start from the netlist that Yosys makes with the script in origami/front.py, so a mistake in that step would be proved right. This
+check does not use the compiler. It simulates the source and that netlist side by side in Icarus Verilog, with the same random inputs, and
+compares every output just before each rising edge of clk: python test/compiler/source.py [NAME ...] [--clocks N]
+With --planted the exact treatment of a design's own clocks (own_clocks in origami/front.py) is switched off, as it was until 2026-12-25.
+The check must then reject i2s_top_rx_matejgomboc, and the script fails if it does not.
+
+A core with a clock pin is skipped, and said so: the pin is looked at once in every virtual clock, so the two differ by design
+(SPEC.md section 6).
+"""
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path[:0] = [ROOT, os.path.join(ROOT, 'programs')]
+from build import cores, sources                                                      # noqa: E402  programs/build.py
+from origami.aig import tool                                                          # noqa: E402
+from origami.front import YOSYS, Design, yosys_json                                   # noqa: E402
+
+BUILD = os.path.join(ROOT, 'build', 'source')
+INPUTS = {'uio_in': 8, 'ui_in': 5, 'in_data': 8, 'in_valid': 1, 'out_ready': 1}
+OUTPUTS = {'uio_out': 8, 'uio_oe': 8, 'uo_out': 6, 'in_ready': 1, 'out_data': 8, 'out_valid': 1}
+
+
+def netlist(d, files, top, folder):
+    """The netlist as Verilog, with the module name gate. Its flip-flops on the virtual clock get clk."""
+    j = json.loads(yosys_json(d.script, files))
+    mod = j['modules'][top]
+    for c in mod['cells'].values():
+        if c['type'] != '$ff': continue
+        c['type'] = '$dff'
+        c['parameters']['CLK_POLARITY'] = 1
+        c['connections']['CLK'] = mod['ports']['clk']['bits']
+        c['port_directions']['CLK'] = 'input'
+    j['modules'] = {'gate': mod}
+    with open(f'{folder}/gate.json', 'w') as f: json.dump(j, f)
+    subprocess.run([tool(YOSYS), '-q', '-p', f'read_json {folder}/gate.json; write_verilog -noattr {folder}/gate.v'], check=True)
+
+
+def bench(top, params, clocks, seed):
+    r = random.Random(seed)
+    hold = {n: r.choice((3, 20, 100)) for n in INPUTS}
+    ins = '\n'.join(f'    reg [{w - 1}:0] {n} = 0;' for n, w in INPUTS.items())
+    wires = '\n'.join(f'    wire [{w - 1}:0] a_{n}, b_{n};' for n, w in OUTPUTS.items())
+    ports = lambda x: ', '.join(['.clk(clk)', '.rst(rst)'] + [f'.{n}({n})' for n in INPUTS] + [f'.{n}({x}_{n})' for n in OUTPUTS])
+    par = f' #({", ".join(f".{k}({v})" for k, v in params.items())})' if params else ''
+    # a bit changes about once in `hold` clocks, away from the clock edge
+    drive = '\n'.join(f'            for (i = 0; i < {w}; i = i + 1) if ($urandom(seed) % {hold[n]} == 0) {n}[i] = ~{n}[i];' for n, w in INPUTS.items())
+    # an unknown bit of the source says nothing, so it is counted and not compared
+    look = '\n'.join(f"""            for (i = 0; i < {w}; i = i + 1) if (a_{n}[i] === 1'bx || a_{n}[i] === 1'bz) unknown = unknown + 1; else begin
+                compared = compared + 1;
+                if (a_{n}[i] !== b_{n}[i]) begin bad = bad + 1; if (bad < 4) $display("clock %0d {n}[%0d]: source %b, netlist %b", k, i, a_{n}[i], b_{n}[i]); end
+            end""" for n, w in OUTPUTS.items())
+    return f"""`timescale 1ns/1ps
+module bench;
+    reg clk = 0, rst = 1;
+{ins}
+{wires}
+    integer i, k, seed = {seed}, bad = 0, compared = 0, unknown = 0;
+    {top}{par} a ({ports('a')});
+    gate b ({ports('b')});
+    initial begin
+        for (k = 0; k < {clocks}; k = k + 1) begin
+            #1 rst = k < 4;
+{drive}
+            #4;
+            if (k > 5) begin
+{look}
+            end
+            clk = 1; #5 clk = 0;
+        end
+        $display("result bad %0d compared %0d unknown %0d", bad, compared, unknown);
+        $finish;
+    end
+endmodule
+"""
+
+
+def check(name, core, clocks):
+    """(right, one line about it)"""
+    top, files = sources(core)
+    settings = json.load(open(os.path.join(ROOT, 'programs', 'settings.json'))).get(name, {})
+    if settings.get('clock_pin'): return None, 'skipped, its clock is a pin'
+    d = Design(files, top, core['parameters'])
+    folder = os.path.join(BUILD, name); os.makedirs(folder, exist_ok=True)
+    clock = {b for p, (way, bits) in d.ports.items() if way == 'input' and p not in ('clk', 'rst') for b in bits}
+    past = [dict(d.ffs)[q] for n, bits in d.regs.items() if n.endswith('.was') for q in bits]
+    if any(b in clock for b in past): return None, 'skipped, one of its clocks is a pin'
+    netlist(d, files, top, folder)
+    total = [0, 0, 0]; first = ''
+    for seed in (1, 2, 3):
+        tb = f'{folder}/bench{seed}.v'
+        with open(tb, 'w') as f: f.write(bench(top, core['parameters'], clocks, seed))
+        dirs = sorted({os.path.dirname(f) for f in files})
+        subprocess.run(['iverilog', '-g2012', '-o', f'{folder}/sim', '-s', 'bench', *[f'-I{x}' for x in dirs], tb, f'{folder}/gate.v', *files], check=True, capture_output=True, text=True)
+        out = subprocess.run(['vvp', '-n', f'{folder}/sim'], check=True, capture_output=True, text=True).stdout
+        m = re.search(r'result bad (\d+) compared (\d+) unknown (\d+)', out)
+        total = [a + int(b) for a, b in zip(total, m.groups())]
+        if int(m[1]) and not first: first = '; ' + '; '.join(re.findall(r'^clock .*', out, re.M))
+    return not total[0], f'{total[1]} output bits compared, {total[2]} unknown in the source, {total[0]} different{first}'
+
+
+def planted():
+    from origami import front
+
+    def untouched(script, files, top):
+        out = os.path.join(BUILD, top + '_untouched.json'); os.makedirs(BUILD, exist_ok=True)
+        with open(out, 'w') as f: f.write(yosys_json(script + 'opt_clean; dffunmap', files))
+        return out
+    front.own_clocks = untouched
+    n = 'i2s_top_rx_matejgomboc'
+    ok, text = check(n, cores()[n], 20000)
+    print(f'{"ok   " if ok is False else "WRONG"} {n} with its own clock looked at one virtual clock late: {"rejected" if ok is False else "accepted"}, {text}')
+    sys.exit(ok is not False)
+
+
+def main():
+    args = sys.argv[1:]; clocks = 20000
+    if '--planted' in args: planted()
+    if '--clocks' in args: i = args.index('--clocks'); clocks = int(args[i + 1]); del args[i:i + 2]
+    pool = cores(); wrong = 0
+    for n in args or json.load(open(os.path.join(ROOT, 'programs', 'settings.json'))):
+        try: ok, text = check(n, pool[n], clocks)
+        except subprocess.CalledProcessError as e: ok, text = False, (e.stderr or str(e))[:300]
+        wrong += ok is False
+        print(f'{"WRONG" if ok is False else "ok   " if ok else "-    "} {n}: {text}', flush=True)
+    sys.exit(bool(wrong))
+
+
+if __name__ == '__main__':
+    main()

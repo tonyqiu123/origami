@@ -20,7 +20,7 @@
 // The start bit, stuffed bits, check sum and the rest of the frame are made here. If the frame is lost, or ends with k > 0, the node throws away
 // the rest of its bytes up to the one with the top bit, and the host has to send all of it again.
 //
-// After reset it waits for eleven recessive bits before it touches the bus. After every error it sends six dominant bits.
+// After reset it waits for eleven recessive bits in a row before it receives or sends. After every error it sends six dominant bits.
 // THE HOST MUST COUNT ERRORS as in clause 8 of the CAN specification, and stop the sheet when a counter reaches 128. From there on a node must not send
 // dominant error flags, and this one has no other kind. It does not count itself, and a node with a broken rxd line would destroy the frames of everybody else.
 // Two more things are missing, and neither harms other nodes: it sends no overload frames, and when somebody else starts in the third bit of the pause, it
@@ -58,7 +58,7 @@ module can_node (
     reg  [3:0]  run;                        // how many bits were equal to it, with itself. It stops at 10
     reg  [14:0] crc;
     reg  [2:0]  len;                        // the last three bits
-    reg         remote;
+    reg         remote;                     // no data follow. In IDLE: after reset, eleven recessive bits have not been seen yet
     reg  [7:0]  got;                        // bits for the host. The lowest 1 moves down to bit 0, then seven bits are there
     reg         full;
     reg  [7:0]  send;                       // bits to send, the next one lowest. The highest 1 is a mark: nothing is left when it is in bit 0
@@ -106,9 +106,10 @@ module can_node (
                 lost <= 1'b0;
                 if (start) begin mine <= 1'b1; tx <= 1'b0; end
                 if (!bus) begin
-                    if (ready) state <= BODY;
+                    if (ready && !remote) state <= BODY;                // ten are enough behind a frame: the third bit of the pause can be a start bit
                     if (mine) tx <= send[0];
                 end else if (mine) begin state <= DONE; kind <= BIT; tx <= 1'b0; end
+                if (bus && ready) remote <= 1'b0;
             end
             BODY: begin
                 if (next) tx <= five ? !bus : !by_sum ? send[0] : extra ? crc[14] : sum[14];
@@ -155,13 +156,14 @@ module can_node (
                 got  <= {kind, lost, mine, kind == NONE, 2'd0};
                 full <= n[2:0] == 3'd0;
                 mine <= 1'b0;
+                remote <= 1'b0;
                 if (n[2:0] == 3'd5 || (n[2:0] == 3'd0 && kind == NONE)) state <= IDLE;
             end
         endcase
 
         if (rst) begin
             state <= IDLE; last <= 1'b0; run <= 4'd1; full <= 1'b0; send <= 8'd1; whole <= 1'b1; mine <= 1'b0; tx <= 1'b1; kind <= NONE;
-            n <= 8'd0; crc <= 15'd0; got <= 8'h80; lost <= 1'b0; len <= 3'd0; remote <= 1'b0; right <= 1'b0;
+            n <= 8'd0; crc <= 15'd0; got <= 8'h80; lost <= 1'b0; len <= 3'd0; remote <= 1'b1; right <= 1'b0;
         end
     end
 

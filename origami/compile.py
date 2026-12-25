@@ -389,6 +389,13 @@ def find_crc(views, name):
             if any(op == 'crc' for _, op, _, _ in u.analyse({}) or ()): return u
 
 
+def crc_registers(p, page=None):
+    """Names of the registers that the CRC operation can update."""
+    skip = set(p.d.regs[page]) if page else set()
+    views = [p] if not page else [Problem(p.d, whole=p, page=(page, v), **p.args) for v in p.facts.sets.get(page) or range(1 << len(skip))]
+    return [n for n, bits in p.regs.items() if not set(bits) & skip and find_crc(views, n)]
+
+
 class PageUnit:
     """The next page, as if it were a register whose values are addresses."""
 

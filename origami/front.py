@@ -32,7 +32,52 @@ def prep_script(files, top, params=None, edges=False, clock_pin=False):
     s = PREP.format(files=' '.join(files), params=ps, top=top)
     if not edges: return s
     rename = f'cd {top}; rename clk clk_pin; cd ..; ' if clock_pin else ''
-    return s.replace('async2sync; ', rename + EDGES.format(map=EDGE_MAP) + 'async2sync; ')
+    before, after = s.split('async2sync; ')
+    if not clock_pin: before = f'read_json {own_clocks(before, files, top)}; '
+    return before + rename + EDGES.format(map=EDGE_MAP) + 'async2sync; ' + after
+
+
+def own_clocks(script, files, top):
+    """Run `script`, treat clocks that the design makes with a register of its own, and return the name of the new netlist file.
+
+    edges.v looks at a clock once in every virtual clock and acts when it has just changed. For a clock pin that is all one can do. A clock
+    that comes out of a register on clk is different: in Verilog, the flip-flops behind it act in the same tick in which that register
+    changes. So they are connected to the register's next value here, and edges.v then acts in the right tick. That is exact only if they read
+    nothing that changes with clk in this tick, so everything else is refused."""
+    text = yosys_json(script + 'opt_clean; dffunmap', files)
+    j = json.loads(text); mod = j['modules'][top]; cells = mod['cells']
+    clk = mod['ports']['clk']['bits'][0]
+    ff = {b: n for n, c in cells.items() if 'CLK' in c['connections'] for b in c['connections']['Q']}
+    drv = {b: n for n, c in cells.items() for p, v in c['connections'].items() if c['port_directions'][p] == 'output' for b in v}
+
+    def registers(bits):
+        seen, todo, found = set(), [b for b in bits if isinstance(b, int)], set()
+        while todo:
+            b = todo.pop()
+            if b in seen: continue
+            seen.add(b)
+            if b in ff: found.add(b)
+            elif b in drv: todo += [x for p, v in cells[drv[b]]['connections'].items() if cells[drv[b]]['port_directions'][p] == 'input' for x in v if isinstance(x, int)]
+        return found
+
+    change = {}
+    for n, c in cells.items():
+        con = c['connections']
+        if 'CLK' not in con or con['CLK'][0] == clk or not registers(con['CLK']): continue
+        own = con['CLK'][0]; maker = cells[ff[own]] if own in ff else None
+        if not maker or maker['type'] != '$dff' or maker['connections']['CLK'][0] != clk or int(maker['parameters']['CLK_POLARITY'], 2) != 1:
+            raise SourceError(f'a clock made by the design must come straight out of a register on clk without an asynchronous reset ({n})')
+        read = registers([b for p, v in con.items() if p not in ('CLK', 'Q') for b in v])
+        if any(cells[ff[b]]['connections']['CLK'][0] != own for b in read):
+            raise SourceError(f'a register on a clock made by the design may read only inputs and registers on that same clock ({n})')
+        change[n] = maker['connections']['D'][maker['connections']['Q'].index(own)]
+    for n, b in change.items(): cells[n]['connections']['CLK'] = [b]
+    text = json.dumps(j, sort_keys=True)
+    out = os.path.join(CACHE, 'clocks_' + hashlib.sha256(text.encode()).hexdigest()[:24] + '.json')
+    if not os.path.exists(out):
+        with open(out + '.tmp', 'w') as f: f.write(text)
+        os.replace(out + '.tmp', out)
+    return out
 
 
 def lower_pmux(mod):

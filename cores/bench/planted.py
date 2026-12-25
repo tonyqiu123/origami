@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show that the benches of our own cores reject wrong cores.
+"""Show that the benches of our own cores, and of a few others, reject wrong cores.
 
     planted.py CORE [FAULT ...]     same needs as run.py
 
@@ -143,7 +143,24 @@ def sheet(phase=19, locks="1", depth=4):
 
 
 # core: {fault: (which variant, what must be in the message of the bench, what is changed)}
+def keeps_back(count):
+    """The core never gets the bytes from this one on, although the link has taken them."""
+    return {"link": 4, "extra": "reg [7:0] n = 0; always @(posedge clk) if (!rst && in_valid && in_ready && n != 255) n <= n + 1;",
+            "c_in_valid": f"in_valid && n < {count}"}
+
+
 FAULTS = {
+    # Two cores of other people. Behind the link a test must wait for the last bytes, and must still see it if they never come.
+    "i2s_top_tx_matejgomboc": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 4}),
+        "loses the last byte behind a link": (0, r"assert within|False = within", keeps_back(12)),
+    },
+    "i2c_master_alexforencich": {
+        "none": (0, None, {}),
+        "none, with a link": (0, None, {"link": 4}),
+        "loses the last byte behind a link": (0, r"\[3\], \[1\], \[2\]", keeps_back(3)),
+    },
     "i2c_controller": {
         "none": (0, None, {}),
         "none, FAST 0": (1, None, {}),
@@ -358,20 +375,21 @@ def wrapper(name, change, parameters):
 
 
 def main():
-    core = next(c for c in fetch.load_own() if c["name"] == sys.argv[1])
+    core = next(c for c in fetch.load_all() if c["name"] == sys.argv[1])
     name, bad = core["name"], 0
     text, count = re.subn(rf"\bmodule\s+{name}\b", f"module {name}_inside", (fetch.HERE / core["shell"]).read_text())
     assert count == 1, "one module with the name of the core"
     for fault, (variant, reason, change) in FAULTS[name].items():
         if sys.argv[2:] and fault not in sys.argv[2:]:
             continue
-        parameters = core["variants"][variant]
+        parameters = core["variants"][variant] if "variants" in core else {}
         folder = fetch.BUILD / "sim" / "planted" / "_".join([name, *re.findall(r"\w+", fault)])
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "core.v").write_text((run.HERE / change["core"]).read_text() if change.get("core") else text)
         (folder / "wrapper.v").write_text(wrapper(name, change, parameters))
         extra = {"VARIANT": str(variant), "LINK": "4" if change.get("link") or change.get("sheet") else "0", "LOCK": "1" if change.get("lock", True) else "0"}
-        passed, why = run.judge(core, extra, parameters, folder / "build", [folder / "wrapper.v", folder / "core.v"])
+        passed, why = run.judge(core, extra, parameters, folder / "build",
+                                [folder / "wrapper.v", folder / "core.v", *(a for a in fetch.compile_args(core) if not a.endswith(core["shell"]))])
         good = passed if reason is None else not passed and "Error" in why.split(":")[0] and re.search(reason, why) is not None
         bad += not good
         print(f"{'ok   ' if good else 'WRONG'} {name}, {fault}: {'passes' if passed else 'rejected'}{'' if passed else ', ' + ' '.join(why.split())[:300]}",

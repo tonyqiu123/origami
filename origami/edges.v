@@ -2,6 +2,8 @@
 // other: it is looked at once in every virtual clock, and the flip-flop takes D when the level has just changed. An asynchronous reset
 // or load acts at the next virtual clock. $ff is Yosys' flip-flop on the one global clock, which is the virtual clock here.
 // What this asks of the design: the second clock must hold each level for at least one virtual clock.
+// For a clock that the design makes with a register on clk, front.py connects CLK to the next value of that register, so the flip-flops
+// behind it change in the same tick as the register, as they do in Verilog.
 
 (* techmap_celltype = "$dff" *)
 module _origami_dff (CLK, D, Q);
