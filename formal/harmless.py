@@ -27,7 +27,11 @@ def main():
         for number in sys.argv[1:]:
             src = Path(folder) / number / "src"
             what = mutate.plant(int(number), src)
-            ok, text = netlist.prove(rtl, netlist.read_rtl(folder, str(src), "setundef -zero"), folder)
+            try:
+                ok, text = netlist.prove(rtl, netlist.read_rtl(folder, str(src), "setundef -zero"), folder)
+            except SystemExit as e:                 # Yosys makes no circuit of it, or one with something that nothing drives
+                print(f"NO PROOF {number}: {what}: {str(e).strip().splitlines()[-1][:200]}", flush=True)
+                continue
             text = text.split("\nin one state ")[-1].split("\n")[0] if not ok else "every register, output and memory pin is proved the same"
             print(f"{'harmless' if ok else 'DIFFERS '} {number}: {what}: {text}", flush=True)
 

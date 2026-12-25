@@ -283,6 +283,10 @@ the comment at the top of the core alone, passes the same bench.
 **What the host must do for CAN.** At 500 kbit/s the host can read "sent" from bit 166.8 of a frame on at the earliest, and must give the first byte of the next one by about bit 167.6. The other nodes
 on the bus may be 1.8 % slow to 1.8 % fast. The chip arbitrates at every fifth bit of a frame in the bench for the chip, and at every bit in the ordinary simulator.
 
+**A proof says nothing about when a pin changes inside a virtual clock.** The compiler of December 25 made another program for `can_node`, 82 words, proved, and it failed the bench on the chip
+([run](https://github.com/tonyqiu123/origami/actions/runs/51824915138), job `sweep (can_node, 1)`). It shows its pins in word 50, and the kept program in word 35, so it has to look at the bus and at the link 0.12 bit earlier. In one scene the next
+frame came 0.51 bit before its start, the node took the start after that, and the bench allows this only within half a bit. The kept program stays: the later a pin is shown, the less of a CAN bit is left.
+
 ### Can the benches fail?
 
 A bench that accepts everything proves nothing. So each of the 39 cores with a bench, 33 open ones and our six, has a list of planted faults: wrong versions that its bench must reject, for the reason written beside each.

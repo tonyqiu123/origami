@@ -13,7 +13,7 @@
  "jtag_target": {"seed": 1, "abc": false},
  "usb_receiver": {"page": "state"},
  "sockit_owm_freecores": {"sheets": 2},
- "swd_target": {"page": "state"},
+ "swd_target": {"page": "state", "seed": 1, "abc": false},
  "i2c_controller": {"page": "state", "seed": 1, "abc": false},
  "can_node": {"page": "state", "crc": "crc", "abc": true},
  "i2c_controller_FAST0": {"seed": 4, "abc": true},
