@@ -303,9 +303,10 @@ class Sat:
         if 0 in lits: return False
         return self.s.solve(assumptions=[self.v(l) for l in lits])
 
-    def value(self, lit):
-        m = self.s.get_model(); n = lit >> 1
-        return int(n < len(m) and m[n] > 0) ^ (lit & 1)
+    def values(self, nodes):
+        """The nodes in the example that the last call of sat found."""
+        m = self.s.get_model()
+        return [int(n < len(m) and m[n] > 0) for n in nodes]
 
     def add(self, lits):
         self.s.add_clause([self.v(l) for l in lits])

@@ -120,7 +120,7 @@ class Net:
         g, s = self.g, self.p.sat
         diff = g.any_([g.xor(a, b) for a, b in zip(self.literals(node, outs), self.targets)])
         if not s.sat([diff]): return True
-        for n in self.pi: self.pi[n] = self.pi[n] << 1 | s.value(2 * n)
+        for n, v in zip(self.pi, s.values(self.pi)): self.pi[n] = self.pi[n] << 1 | v
         self.width += 1
         self.simulate()
         return False

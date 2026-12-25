@@ -220,6 +220,11 @@ class Unit:
         self.home = None
         self.choices = None
 
+    @property
+    def patchy(self):
+        """An operation needs tables for most of its bits. The byte is then not better than single bits at first sight, but the search may find it is."""
+        return any(len(pt) > min(4, max(1, len(self.live) // 2)) for _, _, _, pt in self.choices)
+
     def analyse(self, bytes_, assume=1):
         """Find guarded byte operations for every choice. bytes_: {name: 8 literals} that can be copied from.
         Returns [(guard, op, params, patches)] or None."""
@@ -332,7 +337,7 @@ class Unit:
                 for c in (d, d - (1 << top)):
                     if -16 <= c <= 15 and c: cand.append(('addi', c))
         for f in (0, 1, 3): cand += [('shr', f), ('shl', f)]
-        if any(v[i] < 2 for i in live): cand.append(('ldi', sum((v[i] == 1) << i for i in live)))       # a constant, and patches for the rest
+        cand.append(('ldi', sum((v[i] == 1) << i for i in live)))       # a constant, and patches for the rest
         for k, n in enumerate(names):
             if sum(V[i] == rest[8 * k + i] for i in live) >= len(live) - 2: cand.append(('mov', n))
         sup = g.support(v)
@@ -349,7 +354,6 @@ class Unit:
             spilt = [i for i in range(8) if i not in live and i not in self.free and r[i] != self.cur[i] and not p.true([g.xor(r[i], self.cur[i]) ^ 1], [cond])]
             if spilt and (op != 'addi' or len(spilt) > 1): continue
             if op in ('addi', 'bput') and bad: continue
-            if len(bad) > 4 or (len(live) > 2 and len(bad) * 2 > len(live)): continue
             if best is None or len(bad) + len(spilt) < len(best[2]): best = (op, par, [(i, v[i]) for i in bad] + [(i, self.cur[i]) for i in spilt])
             if not bad and not spilt: break
         return best
@@ -450,6 +454,11 @@ def links(p, units, bytes_):
             l = link(p, us, bytes_)
             if l: out.append((us, l))
     return out
+
+
+def first(ok, groups):
+    """The units to begin the search with."""
+    return [u for u in ok if not u.patchy and not any(u in us for us, _ in groups)] + [u for _, linked in groups for u in linked]
 
 
 def moves(sel, ok, groups):
@@ -1220,7 +1229,7 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
 
     def climb(tests):
         """The registers that are better off as bytes, and the flip-flops that are better off among the flags because they act as guards."""
-        sel, fl = [u for u in ok if not any(u in us for us, _ in groups)] + [u for _, linked in groups for u in linked], set()
+        sel, fl = first(ok, groups), set()
         best = attempt(sel, fl, tries, tests=tests)
         if best: say('  all bytes', best.n, best.counts, 'with tests' * tests)
         improved = True
@@ -1292,13 +1301,13 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             for w in mine: w.choices = w.analyse(srcs)
             ok = [w for w in mine if w.choices is not None]
             groups = links(q, mine, srcs)
-            all_ = [u for u in ok if not any(u in us for us, _ in groups)] + [u for _, linked in groups for u in linked]
+            all_ = first(ok, groups)
             best = None
             for tests in (False, True):         # start from scratch both ways, a good beginning can lead to a bad end
                 mine_, now = list(all_), solve(q, L, all_, rng, tries, effort, [commit], mine, tests=tests)
                 k = 0
                 while True:
-                    todo = [s for what, s in moves(mine_, ok, groups) if what[:4] != 'byte'][k:]
+                    todo = [s for _, s in moves(mine_, ok, groups)][k:]
                     if not todo: break
                     r = solve(q, L, todo[0], rng, tries // 2, effort, [commit], mine, tests=tests)
                     if r and (now is None or r.size < now.size): now, mine_ = r, todo[0]
