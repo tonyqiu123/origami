@@ -103,7 +103,7 @@ def main():
         core = pool[n]
         top, files = sources(core)
         how = options(core, settings.get(n, {})); need = how.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
-        try: r, d, proof = build(files, top, params=core['parameters'], do_prove='--no-prove' not in sys.argv, abc=False if '--no-abc' in sys.argv else None, **how)
+        try: r, d, proof = build(files, top, params=core['parameters'], do_prove='--no-prove' not in sys.argv, **{'abc': False if '--no-abc' in sys.argv else None, **how})
         except Exception as e:
             print(f'{n}: FAILED: {e}'); failed.append(n); continue
         j = as_dict(r, d, files, core['parameters'], {}, proof, how.get('clock_pin'))

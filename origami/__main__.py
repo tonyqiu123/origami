@@ -7,7 +7,7 @@ import sys
 import time
 
 from . import isa
-from .compile import Problem, check, compile_design, unit_padding
+from .compile import CompileError, Problem, check, compile_design, unit_padding
 from .front import Design
 from .place import ports
 from .split import check_split, compile_split
@@ -48,14 +48,16 @@ def build(files, top, params=None, fixed=None, do_prove=True, tries=60, seed=1, 
     crc: the name of a register that the CRC operation may update, on one sheet only.
     sheets: 2 spreads the design over two sheets that run in step. clock_pin: 'ui_in[k]' if the port clk of the design is a pin, for example TCK. The virtual clock then only looks at it."""
     t = time.time()
-    best = None
+    best = failed = None
     if clock_pin: kw = {**ports(None, clock_pin), **kw}
     for a in ((False, True) if abc is None else (abc,)):
         d = Design(files, top, params, bool(clock_pin))
         p = Problem(d, fixed, **kw)
-        r = compile_split(p, seed, tries, abc=a, shrinks=shrinks, page=page) if sheets == 2 else compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks, crc=crc)
+        try: r = compile_split(p, seed, tries, abc=a, shrinks=shrinks, page=page) if sheets == 2 else compile_design(p, seed=seed, tries=tries, page=page, abc=a, shrinks=shrinks, crc=crc)
+        except CompileError as e: failed = e; log(f'{top}: {e} {"with" if a else "without"} ABC'); continue       # the other way may still fit
         if abc is None: log(f'{top}: {r.n} words a pass {"with" if a else "without"} ABC')
         if best is None or (r.n, total(r)) < (best[0].n, total(best[0])): best = r, d, p
+    if best is None: raise failed
     r, d, p = best
     (check_split if sheets == 2 else check)(r)
     log(f'{top}: {r.n} words a pass, {total(r)} in all, {r.counts[0]} table and {r.counts[1]} byte operations, {len(p.live)} flip-flops, {time.time() - t:.0f} s')

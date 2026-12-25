@@ -15,7 +15,7 @@
  "sockit_owm_freecores": {"sheets": 2},
  "swd_target": {"page": "state"},
  "i2c_controller": {"page": "state"},
- "can_node": {"page": "state", "crc": "crc"},
+ "can_node": {"page": "state", "crc": "crc", "abc": true},
  "i2c_controller_FAST0": {},
  "i2s_top_tx_matejgomboc": {},
  "i2s_top_rx_matejgomboc": {"after": true}

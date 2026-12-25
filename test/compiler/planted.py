@@ -43,7 +43,7 @@ class Trials:
         self.top, self.files = programs.sources(core)
         self.keep = os.path.join(ROOT, 'build', 'planted', name)
         self.params = core['parameters']
-        self.r = build(self.files, self.top, params=self.params, do_prove=False, abc=False, **settings)[0]
+        self.r = build(self.files, self.top, params=self.params, do_prove=False, **{'abc': False, **settings})[0]
         self.pair = hasattr(self.r, 'sheets')
         self.good = {page: [list(ws) for ws in (part[1] if self.pair else [part[1]])] for page, part in self.r.parts.items()}    # one list for each sheet
         self.wrong = 0

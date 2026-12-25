@@ -947,14 +947,16 @@ def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, sma
     prog = Program(p, L, units, effort, homes_of, small)
     r = None
     if commits is None: commits = [None] if not prog.commit_needed or p.after else [0] if not prog.port_ops else COMMITS
+    # with `level`, every page has to be as long as the word in which the slowest one shows its pins, so an early commit saves words in all of them
+    cost = lambda s: (len(s.words) + 2 * s.commit, s.commit) if p.level else (len(s.words), s.commit) if p.after else (len(s.words),)
     for c in commits:
         if c and c >= 14 and r: break
         for _ in range(tries):
-            s = schedule(prog, rng, c, limit=(r.n if r else 250), noise=rng.choice((0.5, 1.5, 4)))
-            if s and (r is None or len(s.words) < r.n or p.after and (len(s.words), s.commit) < (r.n, r.s.commit)):
+            s = schedule(prog, rng, c, limit=(r.n + 6 * p.level if r else 250), noise=rng.choice((0.5, 1.5, 4)))
+            if s and (r is None or cost(s) < cost(r.s)):
                 r = Result(); r.n, r.s, r.prog, r.L, r.units = len(s.words), s, prog, L, homes_of or units
         if r and len(commits) > 1 and r.n <= max(prog.counts()) + 1: break
-    if r: r.counts = prog.counts(); r.size = (r.n, sum(r.counts))
+    if r: r.counts = prog.counts(); r.size = (cost(r.s)[0], sum(r.counts))
     return r
 
 
