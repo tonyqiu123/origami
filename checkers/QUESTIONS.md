@@ -43,3 +43,6 @@ Each one has the assumption that the shells and checkers used until it was answe
 11. **The longest period with a fraction (section 5, settings 1 to 3).** A period of 65535 and a fraction would be 65,537 clocks from one pass to the next, when the
    fractions carry. The chip gave 2 clocks, with a program of one word and the end mark. Found by the test `far_ticks`.
    **Answer (2026-12-25):** Now in SPEC.md, setting 3: the fraction must be 0 if the period is set to 65535. The test leaves this one combination out.
+12. **Settings 10 and 12 with a sheet that the chip does not have (section 5).** Bits 1 to 0 of both name a sheet, 0 to 3, and this chip has two. "Sheets that
+   the chip does not have ... do nothing" stands with the command byte. Does it hold for a link source and a neighbour too? Assumed: not promised, so the tests
+   never set bit 1 of either. (2026-12-25, open)

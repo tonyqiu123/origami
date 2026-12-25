@@ -9,7 +9,7 @@ import cocotb
 from cocotb.triggers import Timer, ValueChange
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from checkers.chip.model import Chip, Transfer                      # noqa: E402
+from checkers.chip.model import Chip, Transfer, settled             # noqa: E402
 from checkers.chip.port import Port                                 # noqa: E402
 from checkers.chip.programs import page, program, random_word     # noqa: E402
 from checkers.chip.words import END, ldi, look, word                # noqa: E402
@@ -84,20 +84,8 @@ class Board:
         assert not chip.wrong, (f"{what}{len(chip.wrong)} of {chip.asked} answers are wrong: {chip.wrong[:3]}. "
                                 f"The host before it: {self.story(int(chip.wrong[0].split()[1][:-1]))}")
         # SPEC.md does not say how fast the interrupt line is. Three clocks are allowed.
-        self.differs(what + "interrupt", *self.settled(self.lines, chip.lines[1:]), str)
+        self.differs(what + "interrupt", *settled(self.lines, chip.lines[1:]), str)
         return chip, len(need)
-
-    @staticmethod
-    def settled(seen, need, clocks=3):
-        """Both records of a line without the pulses that are shorter than that, and with the times of `seen` where they differ by no more."""
-        def long(record):
-            out = []
-            for (clock, level), (end, _) in zip(record, record[1:] + [(float("inf"), 0)]):
-                if end - clock > clocks and (not out or out[-1][1] != level):
-                    out.append((clock, level))
-            return out
-        seen, need = long(seen), long(need)
-        return seen, [(a[0] if abs(a[0] - b[0]) <= clocks else b[0], b[1]) for a, b in zip(seen, need)] + need[len(seen):]
 
     def differs(self, what, seen, need, text):
         for n, (a, b) in enumerate(zip(seen + [None], need + [None])):
@@ -429,7 +417,10 @@ async def clocks(dut):
         await port.run(sheet, ldi(29, 255), ldi(1, 0), ldi(30, 0))
         await port.set(sheet, 8, 0x0F << 4 * sheet, 7 << 3 * sheet)
     kinds = 60 * LONG
-    for _ in range(kinds):
+    for n in range(kinds):
+        if n == kinds // 2:                                         # both sheets rest. From now on each one shows the other half of the pins
+            for sheet in (0, 1):
+                await port.set(sheet, 8, 0xF0 >> 4 * sheet, 0x38 >> 3 * sheet)
         modes = [await any_clock(port, sheet, r, 7) for sheet in (0, 1)]
         for sheet in r.sample((0, 1), 2):
             await port.set(sheet, 0, modes[sheet])
@@ -486,7 +477,8 @@ async def lock(dut):
 @cocotb.test()
 async def far_ticks(dut):
     """Periods and lock delays of up to 65,536 clocks, so that each of their 16 bits decides something. On the way to a far tick come edges that are 256, 512,
-    ... 32,768 clocks before it and a few more, but never more than the window. None of them may count."""
+    ... 32,768 clocks before it and a few more, but never more than the window. None of them may count. The last two edges are one clock outside the window
+    and right at its border. Only that one counts."""
     r = random.Random(SEED)
     board = Board(dut)
     port = board.port
@@ -499,11 +491,11 @@ async def far_ticks(dut):
         return [t for (_, before), (t, now) in zip(shown, shown[1:]) if now != before]
 
     async def edges(sheet, start, length, delay, window):
-        """The clock of the next pass and of the one after it, worked out from SPEC.md. The last edge before the next pass is within the window."""
+        """The clock of the next pass and of the one after it, worked out from SPEC.md."""
         nonlocal count, levels
         far = [(1 << n) + r.randint(0, window) for n in range(15, 7, -1)]
         following = start + length
-        for distances in (far + [r.randint(0, window)], far):
+        for distances in (far + [window + 1, window], far):
             for distance in distances:
                 if following - distance > start:
                     edge = following - distance
@@ -522,9 +514,10 @@ async def far_ticks(dut):
         await port.set(sheet, 8, 15 << 4 * sheet)
     top, one, two = 0x8000 | r.randrange(256), 0x5500 | r.randrange(256), 0x2A00 | r.randrange(256)
     # Setting 3 in SPEC.md: the fraction must be 0 if the period is set to 65535. So the longest periods are 65535 without one and 65534 with one.
-    for part, values in LONG * ((0, ((0xFFFF, top), (top, 0xFFFF))), (255, ((top, 0xFFFF), (0xFFFE, top))), (255, ((one, two), (two, one))),
-                                (0, ((two, one), (one, two)))):
-        windows, tasks = [r.randrange(8, 255) for _ in values], []
+    rounds = LONG * ((0, ((0xFFFF, top), (top, 0xFFFF))), (255, ((top, 0xFFFF), (0xFFFE, top))), (255, ((one, two), (two, one))),
+                     (0, ((two, one), (one, two))))
+    for n, (part, values) in enumerate(rounds):
+        windows, tasks = [2 * r.randrange(4, 127) + n % 2 for _ in values], []         # even and odd ones, so that the lowest bit decides too
         more = int(part > 0)                                        # from the second pass on a fraction of 255 adds a clock to each period
         for sheet, (period, delay) in enumerate(values):
             await port.set(sheet, 1, *low_high(short - 1), part, delay & 255, windows[sheet], 0, 1 << sheet)     # watches ui[3] or ui[4]
