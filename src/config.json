@@ -20,8 +20,8 @@
   "CLOCK_PERIOD": 16.6,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.25,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.15,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
@@ -40,11 +40,15 @@
     "substituting_steps": { "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes", "+Odb.RemovePDNObstructions": "Project.PowerShorts", "OpenROAD.IRDropReport": "Project.IRDropReport" }
   },
 
-  "//": "Orientation FS turns the pins of the block up, to the logic. x is 3.36 + n * 11.24 um.",
+  "//": "One memory in each corner, pins to the middle: FS turns them up, N leaves them down. x is 3.36 + n * 11.24 um. All chip pins are",
+  "//": "at the top left, so m2 leaves a strip of 66 um above it for them. The gap between the columns lets wires pass from top to bottom.",
+  "//": "The right column ends at the core edge: a narrow strip there gets power stripes of 0.26 um whose vias short VPWR to VGND.",
   "MACROS": {
     "RM_IHPSG13_1P_256x64_c2_bm_bist": {
       "instances": {
-        "m0.mem.sram": { "location": [3.36, 3.78], "orientation": "FS" }
+        "m0.mem.sram": { "location": [3.36, 3.78], "orientation": "FS" },
+        "m1.mem.sram": { "location": [936.28, 3.78], "orientation": "FS" },
+        "m2.mem.sram": { "location": [936.28, 585.9], "orientation": "N" }
       },
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x64_c2_bm_bist.gds"],
       "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_256x64_c2_bm_bist.lef"],
@@ -57,7 +61,11 @@
   },
   "PDN_MACRO_CONNECTIONS": [
     "m0.mem.sram VPWR VGND VDD! VSS!",
-    "m0.mem.sram VPWR VGND VDDARRAY! VSS!"
+    "m0.mem.sram VPWR VGND VDDARRAY! VSS!",
+    "m1.mem.sram VPWR VGND VDD! VSS!",
+    "m1.mem.sram VPWR VGND VDDARRAY! VSS!",
+    "m2.mem.sram VPWR VGND VDD! VSS!",
+    "m2.mem.sram VPWR VGND VDDARRAY! VSS!"
   ],
   "PDN_CFG": "dir::pdn_cfg.tcl",
   "EXTEND_STRIPES_SRAM_ARRAY_EVERY_OTHER": true,
