@@ -9,7 +9,7 @@ from origami import isa
 from origami.isa import OP, Word
 
 AND = 0x88
-SHEETS = [0]
+SHEETS = [0, 1, 2, 3]
 
 
 @cocotb.test()
