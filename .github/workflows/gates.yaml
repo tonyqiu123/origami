@@ -1,0 +1,19 @@
+name: gates
+# Started by hand: repeats Tiny Tapeout's gate level test on the netlist of a finished gds run, with the tests of the branch it is started on.
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: 'Number of the gds run', required: true }
+permissions: { contents: read, actions: read }
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: tt_submission, path: from_run, run-id: '${{ inputs.run }}', github-token: '${{ github.token }}' }
+      - uses: actions/upload-artifact@v7
+        with: { name: tt_submission, path: from_run }
+      - run: rm -r from_run
+      - uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
