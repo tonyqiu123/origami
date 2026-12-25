@@ -283,11 +283,13 @@ class Split:
                     else: n.deps = [(x[1], 1)]
                 out.append(n)
             return 'o', clones[k]
+        second = {}
         for o in prog.ops:
             fix(made[o.id], o, made[o.id].sheet)
             if o.id in self.twice:              # the other sheet goes to the next page as well
-                n = copy.copy(o); Op.n += 1; n.id = Op.n; n.sheet = 1; out.append(n)
+                n = second[o.id] = copy.copy(o); Op.n += 1; n.id = Op.n; n.sheet = 1; out.append(n)
                 fix(n, o, 1)
+        for n in second.values(): n.deps = [(second.get(d.id, d), w) for d, w in n.deps]
         for n in out:                           # as in compile.py: a tied patch goes with its byte operation
             if n.tied is not None: n.deps += [d for d in n.tied.deps if d[0] is not n]
         r = copy.copy(prog)

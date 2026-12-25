@@ -231,7 +231,7 @@ class Unit:
         self.live = [i for i, b in enumerate(bits) if b in p.d_lit]
         self.free = [i for i, b in enumerate(bits) if b not in p.d_lit and p.src[b] > 1]    # nobody looks at these, so they may get any value
         self.home = None
-        self.choices = None
+        self.choices, self.after = None, {}     # after: {number of a choice: the choices whose operations must be done before its own}
 
     @property
     def patchy(self):
@@ -259,12 +259,13 @@ class Unit:
             if ways is None: return None
             for k, c in ways: res[k] = g.or_(res.get(k, 0), c)
         full = [p.d_lit.get(b, None) for b in self.q]
-        items = list(res.items())
-        for j, ((op, par, patches), cond) in enumerate(items):
-            others = g.any_([c for i, (_, c) in enumerate(items) if i != j])
-            cond = self.relax(cond, self.right(self.result(op, par, bytes_), patches, full), others)
-            items[j] = ((op, par, patches), cond)
-        return [(c, op, par, list(patches)) for (op, par, patches), c in items]
+        conds, self.after = settle(p, [(c, {0: self.right(self.result(op, par, bytes_), patches, full)}, self.covers(op, patches)) for (op, par, patches), c in res.items()])
+        return [(c, op, par, list(patches)) for (op, par, patches), c in zip(res, conds)]
+
+    def covers(self, op, patches):
+        """Does this operation write the whole byte, whatever is in it? Then it can come after another one and undo it."""
+        g = self.p.g
+        return op in ('ldi', 'mov') and not g.support([l for _, l in patches if l > 1]) & {l >> 1 for l in self.cur if l > 1}
 
     def right(self, res, patches, full):
         """Is this result, with the patches, what the byte becomes?"""
@@ -316,23 +317,6 @@ class Unit:
         if op == 'shr': return c[1:] + [{0: 0, 1: 1, 3: c[0]}[par]]
         if op == 'shl': return [{0: 0, 1: 1, 3: c[7]}[par]] + c[:7]
 
-    def relax(self, cond, ok, others):
-        """Drop parts of a guard that do not matter. ok: the operation would do the right thing. others: another operation runs."""
-        p, g = self.p, self.p.g
-
-        def fine(c): return not p.sat.sat([c, ok ^ 1]) and not p.sat.sat([c, others])
-        terms, stack = [], [cond]
-        while stack:
-            l = stack.pop()
-            f = g.fan[l >> 1]
-            if f and not l & 1: stack += list(f)
-            else: terms.append(l)
-        if len(terms) > 40: return cond
-        for t in sorted(terms, key=lambda l: -len(g.cone([l]))):
-            rest = [x for x in terms if x != t]
-            if len(rest) < len(terms) and fine(g.all_(rest)): terms = rest
-        return g.all_(terms)
-
     def match(self, v, cond, bytes_):
         p, g = self.p, self.p.g
         if all(l < 2 for l in v): return 'ldi', sum(l << i for i, l in enumerate(v)), []
@@ -372,12 +356,53 @@ class Unit:
         return best
 
 
+def relax(p, cond, ok, others):
+    """Drop parts of a guard that do not matter. ok: the operation would do the right thing. others: another operation runs."""
+    g = p.g
+
+    def fine(c): return not p.sat.sat([c, ok ^ 1]) and not p.sat.sat([c, others])
+    terms, stack = [], [cond]
+    while stack:
+        l = stack.pop()
+        f = g.fan[l >> 1]
+        if f and not l & 1: stack += list(f)
+        else: terms.append(l)
+    if len(terms) > 40: return cond
+    for t in sorted(terms, key=lambda l: -len(g.cone([l]))):
+        rest = [x for x in terms if x != t]
+        if len(rest) < len(terms) and fine(g.all_(rest)): terms = rest
+    return g.all_(terms)
+
+
+def settle(p, ops):
+    """The guards of the operations on a byte, or on the bytes of one register, as simple as they can be. ops: [(condition, {byte: the literal that says if the
+    operation does the right thing for it}, does it write the whole byte whatever is there)]. Returns (guards, {number: numbers that must come before it}).
+
+    One way is that only one operation runs. The other way uses that a load undoes what was there: `if (a) x <= 0; else x <= x + 1` can add every time, and then
+    load the 0 if a is 1. The first operation then needs no guard, or a simpler one."""
+    g, n = p.g, range(len(ops))
+    alone = [c for c, _, _ in ops]
+    meet = lambda i, j: i != j and bool(ops[i][1].keys() & ops[j][1].keys())
+    for j in n: alone[j] = relax(p, alone[j], g.all_(ops[j][1].values()), g.any_([alone[i] for i in n if meet(i, j)]))
+    order = [j for j in n if not ops[j][2]] + sorted((j for j in n if ops[j][2]), key=lambda j: -len(g.cone([ops[j][0]])))
+    late = [c for c, _, _ in ops]
+    for at in reversed(n):
+        j = order[at]
+        hidden = {k: g.any_([late[i] for i in order[at + 1:] if ops[i][2] and k in ops[i][1]]) for k in ops[j][1]}
+        others = g.any_([late[i] for i in n if meet(i, j) and not ops[i][2]]) if not ops[j][2] else 0
+        late[j] = relax(p, late[j], g.all_([g.or_(ok, hidden[k]) for k, ok in ops[j][1].items()]), others)
+    cost = lambda cs: (len(g.cone([c for c in cs if c > 1])), -cs.count(1))         # an operation without a guard can stand in any word
+    if cost(late) >= cost(alone): return alone, {}
+    after = {order[b]: [order[a] for a in range(b) if meet(order[a], order[b]) and p.sat.sat([late[order[a]], late[order[b]]])] for b in n if ops[order[b]][2]}
+    return late, {j: x for j, x in after.items() if x}
+
+
 class Linked(Unit):
     """A byte of a register with several, where some operations run through all of them and hand the carry on."""
 
-    def __init__(self, base, choices):
+    def __init__(self, base, choices, after):
         self.__dict__.update({k: v for k, v in base.__dict__.items() if k != 'home'})
-        self.base, self.choices = base, choices
+        self.base, self.choices, self.after = base, choices, after
 
     @property
     def home(self): return self.base.home
@@ -437,22 +462,20 @@ def link(p, parts, bytes_):
                 res[key] = g.or_(res.get(key, 0), c)
     if not chains: return None
     full = [[p.d_lit.get(b) for b in u.q] for u in parts]
-    out = [[] for _ in parts]
-    for c, ((op, x, patches), (cond, r)) in enumerate(chains.items()):
-        others = g.any_([cc for k, (cc, _) in chains.items() if k != (op, x, patches)] + [cc for res in single for cc in res.values()])
-        mine = [[(i - 8 * k, l) for i, l in patches if i >> 3 == k] for k in range(m)]
-        cond = parts[0].relax(cond, g.all_([u.right(r[8 * k:8 * k + 8], mine[k], full[k]) for k, u in enumerate(parts)]), others)
+    own = [[[(i - 8 * k, l) for i, l in patches if i >> 3 == k] for k in range(m)] for _, _, patches in chains]
+    ops = [(cond, {k: u.right(r[8 * k:8 * k + 8], mine[k], full[k]) for k, u in enumerate(parts)}, False) for (cond, r), mine in zip(chains.values(), own)]
+    alone = [(k, *key) for k, res in enumerate(single) for key in res]
+    ops += [(single[k][op, par, patches], {k: parts[k].right(parts[k].result(op, par, bytes_), patches, full[k])}, parts[k].covers(op, patches)) for k, op, par, patches in alone]
+    conds, before = settle(p, ops)
+    out, here = [[] for _ in parts], [[] for _ in parts]        # here: the numbers in ops of the choices of each byte
+    for c, ((op, x, patches), mine) in enumerate(zip(chains, own)):
         for k in range(m):
             place = m - 1 - k if op == 'shr' else k
             if op == 'add': f = ('adci' if place else 'addi', (-1 if x < 0 else 0) if place else x)
             else: f = (op, 2 if place else x)       # 2: the carry comes in
-            out[k].append((cond, 'chain', (*f, (parts[0].name, c), place), mine[k]))
-    for k, (u, res) in enumerate(zip(parts, single)):
-        for key, cond in res.items():
-            others = g.any_([c for x, c in res.items() if x is not key] + [c for c, _ in chains.values()])
-            op, par, patches = key
-            out[k].append((u.relax(cond, u.right(u.result(op, par, bytes_), patches, full[k]), others), op, par, list(patches)))
-    return [Linked(u, ch) for u, ch in zip(parts, out)]
+            out[k].append((conds[c], 'chain', (*f, (parts[0].name, c), place), mine[k])); here[k].append(c)
+    for c, (k, op, par, patches) in enumerate(alone, len(chains)): out[k].append((conds[c], op, par, list(patches))); here[k].append(c)
+    return [Linked(u, ch, {i: [ns.index(x) for x in before[c]] for i, c in enumerate(ns) if c in before}) for u, ch, ns in zip(parts, out, here)]
 
 
 def links(p, units, bytes_):
@@ -498,7 +521,7 @@ class Crc(Unit):
         self.q = [None] * self.pad + row
         self.cur = [0] * self.pad + [p.src[b] for b in row]
         self.live, self.free = list(range(self.pad, 32)), []
-        self.home, self.choices = Crc.HOME, None
+        self.home, self.choices, self.after = Crc.HOME, None, {}
 
     def analyse(self, bytes_, assume=1):
         """[(guard, 'crc', (polynomial, data), patches) or (guard, 'ldi', constant, [])], or None."""
@@ -520,7 +543,7 @@ class Crc(Unit):
         full, out = [p.d_lit.get(b) for b in self.q], []
         for k, cond in res.items():
             others = g.any_([c for x, c in res.items() if x is not k])
-            out.append((self.relax(cond, self.right(self.result(*k[:2], bytes_), k[2], full), others), *k[:2], list(k[2])))
+            out.append((relax(self.p, cond, self.right(self.result(*k[:2], bytes_), k[2], full), others), *k[:2], list(k[2])))
         return out
 
     def step(self, v, cond):
@@ -574,7 +597,9 @@ class PageUnit:
 
     def __init__(self, p):
         self.p, self.name, self.q, self.home = p, 'page', [], isa.PAGE
-        self.choices = [(l, 'ldi', ('page', v), []) for v, l in p.successors()]
+        next_ = p.successors()
+        conds, self.after = settle(p, [(l, {0: l}, True) for _, l in next_])
+        self.choices = [(c, 'ldi', ('page', v), []) for c, (v, _) in zip(conds, next_)]
 
 
 # ---------------------------------------------------------------- choosing homes and building operations
@@ -760,9 +785,9 @@ class Program:
             return ('o', o), 0
         chains = {}
         for u in units:
-            mine = []
+            mine, done = [], {}                 # done: the operations of each choice, with its patches
             for k, (cond, op, par, patches) in enumerate(u.choices):
-                gv = guard_value(u, k)
+                gv, here = guard_value(u, k), len(self.ops)
                 if isinstance(u, Crc) and op == 'ldi':              # one operation for each byte
                     for b in range(u.pad >> 3, 4):
                         o = Op('byte', ('byte', u.home + b), guard=gv, note=u.name, writes={8 * (u.home + b) + i for i in range(8)})
@@ -808,6 +833,9 @@ class Program:
                         t.tt |= (new if go else b[-1]) << j
                     t.deps.append((o, 0)); t.cur = a
                     self.ops.append(t)
+                done[k] = self.ops[here:]
+            for k, before in u.after.items():
+                for o in done[k]: o.deps += [(x, 1) for b in before for x in done[b]]
         for c in chains.values():
             c[0].first = True
             for k in range(1, len(c)): c[k - 1].then = c[k]; c[k].deps.append((c[k - 1], 1))

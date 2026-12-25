@@ -127,6 +127,8 @@ It searches for an order in which both slots are busy, and a proof follows at th
 - **Registers of several bytes.** A counter of 16 bits is two additions, and the second takes the carry of the first. Shift registers work in the same way.
 - **Wide comparisons.** `count == 1249` is one comparison for each byte, and all of them write the same flag.
 - **Patches.** If an operation is right for most bits of a byte, the bit slot corrects the others.
+- **A load hides what came before it.** For `if (a) x <= 0; else x <= x + 1;` the program adds in every pass, and then loads the 0 if `a` is 1. The addition then needs no
+  condition, and can stand in a word where the logic for `a` is not ready yet. The step to the next page works in the same way.
 - **Both ways.** Comparing in the byte unit is not always shorter than tables. The compiler searches both to the end and keeps the better program.
 
 ## 4. Instruction word (version 0.4)
