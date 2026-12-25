@@ -104,9 +104,10 @@ power grid found it. Now `power_shorts.py` compares every supply shape with ever
 before us ([1](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/1), [4](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/4)). We did not switch the check off. A step before
 it proves from the memory's own GDS that the area is empty.
 
-**Six faults of the compiler.** Two of them gave wrong programs that a test with 200 random states had accepted, and the proof rejected them. A third one, for a design on two sheets, named the wrong sheet as the
+**Seven faults of the compiler.** Two of them gave wrong programs that a test with 200 random states had accepted, and the proof rejected them. A third one, for a design on two sheets, named the wrong sheet as the
 one with the link, and only the proof saw it. The proof also rejected programs that were right, for two reasons: Verilog leaves a value unknown there, or the design loads a byte from an empty link and never uses it.
-Both rules are now written down and part of the proof.
+Both rules are now written down and part of the proof. The last one is of the kind that a proof cannot see: for a design whose clock is a
+pin, compiler and proof both let a byte move in every virtual clock, and not once in each period of the pin. On the chip an open JTAG core gave each byte four times, and its bench noticed.
 
 **A host that was too slow.** With UART, SWD and USB together, 2 of 110 USB packets were damaged. The chip was right. Our host looked at the USB link too rarely, and a link held only four bytes. The host now looks
 more often. With two sheets there was room for more, so a link now holds 16 bytes.

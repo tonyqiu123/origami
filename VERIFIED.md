@@ -82,7 +82,7 @@ A flipped bit can be harmless: an operand that the word does not use, or a state
 
 ### Compiler bugs found so far
 
-The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Six faults of the compiler have been found, all are
+The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Seven faults of the compiler have been found, all are
 fixed, and `python test/compiler/counterexamples.py` keeps a case for each of the first three.
 
 | Fault | Found by | Would 200 random states have shown it? |
@@ -93,6 +93,7 @@ fixed, and `python test/compiler/counterexamples.py` keeps a case for each of th
 | A program could start in a state that needs more than two clocks of reset | proof of `rxuartlite_zipcpu` | no, but no wrong program came of it |
 | On two sheets: if a design reads `in_data` and never `in_valid`, the program named sheet 0 as the one with the link, also if sheet 1 had it. The host would have fed the wrong sheet | proof of `spireg_opensatellite` | no |
 | A design whose clock is a pin: that pin and the input at the same place were taken for two inputs | the compiler's own check of `jtaglet_chrispville` | yes |
+| The same kind of design: a byte on a link moved in every virtual clock while `out_valid` was 1, so four times in one period of the pin, and not once | the bench of `jtaglet_chrispville` on the chip | no. The proof compared with the same wrong rule |
 
 The names of the registers in a program file are for people. For a core with an asynchronous reset they were made up by Yosys, also in the kept `spi_master_nandland`. Now they are those of the source. The programs did not change.
 

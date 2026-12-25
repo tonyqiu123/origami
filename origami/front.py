@@ -36,7 +36,7 @@ def prep_script(files, top, params=None, edges=False, clock_pin=False):
     if not edges: return s
     rename = f'cd {top}; rename clk clk_pin; cd ..; ' if clock_pin else ''
     before, after = s.split('async2sync; ')
-    if not clock_pin: before = f'read_json {own_clocks(before, files, top)}; '
+    before = f'read_json {(pin_links if clock_pin else own_clocks)(before, files, top)}; '
     return before + rename + EDGES.format(map=EDGE_MAP) + 'async2sync; ' + after
 
 
@@ -77,6 +77,36 @@ def own_clocks(script, files, top):
             raise SourceError(f'a register on a clock made by the design may read only inputs and registers on that same clock ({n})')
         change[n] = maker['connections']['D'][maker['connections']['Q'].index(own)]
     for n, b in change.items(): cells[n]['connections']['CLK'] = [b]
+    return changed(j)
+
+
+def pin_links(script, files, top):
+    """Run `script` on a design whose clk is a pin, let its links act only when that pin rises, and return the name of the new netlist file.
+
+    In Verilog a byte moves at a rising edge of clk if valid and ready are 1. The chip looks at them once in every virtual clock, and there are several
+    of these in one period of the pin. So out_valid and in_ready count only in the virtual clock that sees the edge."""
+    j = json.loads(yosys_json(script + 'opt_clean; dffunmap', files)); mod = j['modules'][top]
+    clk = mod['ports']['clk']['bits']
+    top_bit = max([b for x in (*mod['cells'].values(),) for v in x['connections'].values() for b in v if isinstance(b, int)] +
+                  [b for x in (*mod['ports'].values(), *mod['netnames'].values()) for b in x['bits'] if isinstance(b, int)])
+    one = f'{1:032b}'
+
+    def cell(kind, y, **con):
+        nonlocal top_bit
+        top_bit += 1; width = {'WIDTH': one} if kind == '$ff' else {'A_SIGNED': '0' * 32, **{f'{k}_WIDTH': one for k in [*con, y]}, **({'B_SIGNED': '0' * 32} if 'B' in con else {})}
+        mod['cells'][f'$link${top_bit}'] = {'hide_name': 1, 'type': kind, 'parameters': width, 'attributes': {}, 'port_directions': {**{k: 'input' for k in con}, y: 'output'},
+                                            'connections': {**con, y: [top_bit]}}
+        return [top_bit]
+    was = cell('$ff', 'Q', D=clk)
+    mod['netnames']['$link.was'] = {'hide_name': 1, 'bits': was, 'attributes': {}}
+    rise = cell('$and', 'Y', A=clk, B=cell('$not', 'Y', A=was))
+    for n in ('in_ready', 'out_valid'):
+        if n in mod['ports']: mod['ports'][n]['bits'] = mod['netnames'][n]['bits'] = cell('$and', 'Y', A=mod['ports'][n]['bits'], B=rise)
+    return changed(j)
+
+
+def changed(j):
+    """Keep a changed netlist under a hash of its content."""
     text = json.dumps(j, sort_keys=True)
     out = os.path.join(CACHE, 'clocks_' + hashlib.sha256(text.encode()).hexdigest()[:24] + '.json')
     if not os.path.exists(out):

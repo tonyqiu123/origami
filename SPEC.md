@@ -235,7 +235,8 @@ Details that a design may depend on:
   the select are watched for SPI. Two edges must be at least one pass apart. If a second edge comes earlier it is served right after the pass,
   and the late flag is set. Between edges nothing happens, so a byte that a design puts on `out_*` at one edge leaves the chip at the next one.
 - **A second clock that is a pin.** It is looked at once in every virtual clock. Its flip-flops act in the first virtual clock that sees the new level, so up to one virtual clock
-  later than in the source. The pin must hold each level for at least one virtual clock.
+  later than in the source. The pin must hold each level for at least one virtual clock. `clk` itself can be such a pin, for a design that uses both of its edges. A byte then moves on a link in the virtual clock that
+  sees the pin rise, so once in each period of the pin, as in Verilog.
 - **A clock that the design makes itself**, such as `clk` divided by two. Its flip-flops act in the same virtual clock as the register that makes it, exactly as in the source.
   The clock must come straight out of a register on `clk`, and flip-flops on it may read only inputs and registers on that same clock. The compiler refuses everything else.
 - **Unknown values.** Where the source says `x`, the program uses 0. The same holds for an index past the end of a vector.
