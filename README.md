@@ -14,7 +14,7 @@ turns one clock of the design into a list of up to 256 small operations, and the
 - **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip.
 - **Timing is exact.** A program has no branches, so a pin always changes the same number of clocks after a tick.
 - **Every program is proved.** A SAT solver shows that one pass of the program does what one clock of the Verilog does, for every state and every input. The proof uses the chip's own datapath.
-  Two independent readers of Verilog, Yosys and slang, must see the same circuit in the source, and that is proved too.
+  Two independent readers of Verilog, Yosys and slang, must see the same circuit in the source, and that is proved too, for every program but one: slang cannot read the WS2812 driver.
 
 ## What runs on it
 
@@ -39,6 +39,13 @@ Two designs run at the same time, one on each sheet. The slots each one needs, w
 Not run yet. We knew all the protocols above while we designed the chip, so they do not show that it can run one that it was not designed for. After the RTL and the compiler are
 frozen, a public random number draws five open cores of five other protocols, from a list of 37. Each gets one attempt with the same steps, and all five results will stand here, with the
 reasons for the failures. The rules are in [cores/draw.py](cores/draw.py) and do not change any more. They also name what is close to a protocol above: 15 of the 37 are.
+
+## The layout
+
+![The finished layout: two memory blocks at the bottom, the logic above them](docs/layout.jpg)
+
+Two sheets on 8x4 tiles, made by the `gds` workflow ([this run](https://github.com/tonyqiu123/origami/actions/runs/51794470635)). The two blocks at the bottom are the program memories. The logic of both sheets grows together
+above them, and the right and left edge stay empty. The wiring decides how much fits, and not the area: [SPEC.md, section 6](SPEC.md), says why the chip has two sheets.
 
 ## Where to look
 
