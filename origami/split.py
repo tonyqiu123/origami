@@ -73,6 +73,9 @@ class Split:
                 its |= {item(8 * f[k]) for k in ('A', 'index') if k in f} | ({item(8 * f['B'])} if f['op'] == 'mov' else set())
             its -= {None}
             if its: join(*its); self.fixed_to[o.id] = next(iter(its))
+        for o in self.ops:                      # the carry and the flag of a wide test stay on their sheet
+            for x in (o.then, o.onto):
+                if x: join(self.fixed_to[o.id], self.fixed_to[x.id])
         # a table that makes a flag belongs to the byte operations that the flag guards
         self.users, self.guards = {}, {}        # value -> operations that read it as a table input, as a guard
         for o in self.ops:
@@ -229,6 +232,7 @@ class Split:
             """Copies o's connections into n, which runs on sheet `me`."""
             n.ins = [(cross_value(v, me), i) for v, i in o.ins]
             n.guard, n.data = [x and (guard_value(x[0], me), x[1]) for x in (o.guard, o.data)]
+            n.then, n.onto = [x and made[x.id] for x in (o.then, o.onto)]
             n.writes = {at(a, me) for a in o.writes}
             n.reads = set()
             if o.kind == 'byte': n.reads = {at(a, me) for a in o.reads}

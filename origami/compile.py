@@ -58,15 +58,19 @@ class Op:
         self.reads = set()      # bit addresses whose old content is needed
         self.writes = set()
         self.tied = None        # a patch that must share this byte operation's word
+        self.then = None        # the operation on the next byte of the same register, which takes this one's carry
+        self.first = False      # the first operation of such a chain
+        self.onto = None        # a comparison that goes on with the flag of this one, for the next byte of the same register
         self.note = ''
         self.sheet = 0
         self.export = False     # a temporary that the neighbour sheet reads
         self.__dict__.update(k)
 
     def values(self):
-        return [v for v, _ in self.ins] + [x[0] for x in (self.guard, self.data) if x]
+        return [v for v, _ in self.ins] + [x[0] for x in (self.guard, self.data) if x] + ([('o', self.onto)] if self.onto else [])
 
 
+CARRY = {'addi', 'adci', 'sh', 'crc'}         # byte operations that change the carry
 def is_pin(a): return 224 <= a < 246          # an output that a commit shows
 
 
@@ -233,23 +237,34 @@ class Unit:
         for v, cond in merged.items():
             same = [i for i in self.live if v[i] != self.cur[i]]
             if not same: continue               # keeps its value
-            m = self.match(list(v), cond, bytes_)
-            ways = [(cond, m)]
-            if m is None or m[2]:               # an upper byte of a counter moves only if there is a carry
-                split = [(c, w, self.match(w, c, bytes_)) for c, w in self.steps(v, cond) if any(w[i] != self.cur[i] for i in self.live)]
-                if split and all(x and len(x[2]) <= (len(m[2]) if m else 8) for _, _, x in split): ways = [(c, x) for c, _, x in split]
-                elif m is None: return None
-            for c, (op, par, patches) in ways:
-                k = (op, par, tuple(patches))
-                res[k] = g.or_(res.get(k, 0), c)
-        guards = []
+            ways = self.ways(v, cond, bytes_)
+            if ways is None: return None
+            for k, c in ways: res[k] = g.or_(res.get(k, 0), c)
         full = [p.d_lit.get(b, None) for b in self.q]
         items = list(res.items())
         for j, ((op, par, patches), cond) in enumerate(items):
             others = g.any_([c for i, (_, c) in enumerate(items) if i != j])
-            cond = self.relax(cond, op, par, patches, others, full, bytes_)
+            cond = self.relax(cond, self.right(self.result(op, par, bytes_), patches, full), others)
             items[j] = ((op, par, patches), cond)
         return [(c, op, par, list(patches)) for (op, par, patches), c in items]
+
+    def right(self, res, patches, full):
+        """Is this result, with the patches, what the byte becomes?"""
+        g = self.p.g
+        want = [f if f is not None else None if i in self.free else self.cur[i] for i, f in enumerate(full)] + [0] * (8 - len(full))
+        res = list(res)
+        for i, l in patches: res[i] = l
+        return g.all_([g.xor(r, w) ^ 1 for r, w in zip(res, want) if w is not None])
+
+    def ways(self, v, cond, bytes_):
+        """[((operation, parameters, patches), condition)] that make v, or None."""
+        m = self.match(list(v), cond, bytes_)
+        res = [(m, cond)]
+        if m is None or m[2]:                   # an upper byte of a counter moves only if there is a carry
+            split = [(self.match(w, c, bytes_), c) for c, w in self.steps(v, cond) if any(w[i] != self.cur[i] for i in self.live)]
+            if split and all(x and len(x[2]) <= (len(m[2]) if m else 8) for x, _ in split): res = split
+            elif m is None: return None
+        return [((op, par, tuple(patches)), c) for (op, par, patches), c in res]
 
     def steps(self, v, cond):
         """v as the present value plus one of two neighbouring numbers: [(condition, 8 literals)], or nothing. Which one it is depends on the carry
@@ -283,13 +298,9 @@ class Unit:
         if op == 'shr': return c[1:] + [{0: 0, 1: 1, 3: c[0]}[par]]
         if op == 'shl': return [{0: 0, 1: 1, 3: c[7]}[par]] + c[:7]
 
-    def relax(self, cond, op, par, patches, others, full, bytes_):
-        """Drop parts of a guard that do not matter."""
+    def relax(self, cond, ok, others):
+        """Drop parts of a guard that do not matter. ok: the operation would do the right thing. others: another operation runs."""
         p, g = self.p, self.p.g
-        want = [f if f is not None else None if i in self.free else self.cur[i] for i, f in enumerate(full)] + [0] * (8 - len(full))
-        res = self.result(op, par, bytes_)
-        for i, l in patches: res[i] = l
-        ok = g.all_([g.xor(r, w) ^ 1 for r, w in zip(res, want) if w is not None])
 
         def fine(c): return not p.sat.sat([c, ok ^ 1]) and not p.sat.sat([c, others])
         terms, stack = [], [cond]
@@ -344,6 +355,115 @@ class Unit:
         return best
 
 
+class Linked(Unit):
+    """A byte of a register with several, where some operations run through all of them and hand the carry on."""
+
+    def __init__(self, base, choices):
+        self.__dict__.update({k: v for k, v in base.__dict__.items() if k != 'home'})
+        self.base, self.choices = base, choices
+
+    @property
+    def home(self): return self.base.home
+
+
+def link(p, parts, bytes_):
+    """The bytes of one register as Linked units, or None if no operation runs through all of them. A counter then needs one guard and no test for a carry,
+    and a shift needs no table to bring a bit from one byte to the next. The choice of such an operation is (guard, 'chain', (operation, B, number, place in the chain), patches)."""
+    g, m = p.g, len(parts)
+    lv = p.leaves([p.dbits[b] for u in parts for b in u.q])
+    if m < 2 or lv is None or any(len(u.q) != 8 for u in parts[:-1]) or parts[0].low: return None
+    pad = 8 * m - sum(len(u.q) for u in parts)
+    cur = [x for u in parts for x in u.cur]
+    live = [8 * k + i for k, u in enumerate(parts) for i in u.live]
+    free = {8 * k + i for k, u in enumerate(parts) for i in u.free}
+    merged = {}
+    for cond, bits in lv:
+        if not p.sat.sat([cond]): continue
+        v = tuple(p.lit(bits) + [0] * pad)
+        merged[v] = g.or_(merged.get(v, 0), cond)
+    n, chains, single = max(live) + 1, {}, [{} for _ in parts]
+
+    def through(v, cond):
+        """(operation, number, patches, result without them) that makes v out of cur in one go."""
+        ways = [('shl', 0), ('shr', 0), ('shl', 1), ('shr', 1)]
+        if live == list(range(n)):
+            sig = g.sim(p.samples, [v[i] for i in live] + cur[:n], WIDTH)
+            num = lambda S, j: sum((x >> j & 1) << i for i, x in enumerate(S))
+            seen = collections.Counter((num(sig[:n], j) - num(sig[n:], j)) % (1 << n) for j in range(WIDTH))
+            for d in dict.fromkeys([1, (1 << n) - 1, *(d for d, _ in seen.most_common(2))]):
+                for c in (d, d - (1 << n)):
+                    if -16 <= c <= 15 and c: ways.insert(0, ('add', c))
+        best = None
+        for op, x in ways:
+            r = g.add(cur, [x >> i & 1 for i in range(8 * m)])[0] if op == 'add' else [x] + cur[:-1] if op == 'shl' else cur[1:] + [x]
+            want = [v[i] if i in live else r[i] if i in free else cur[i] for i in range(8 * m)]
+            bad = []
+            for i in range(8 * m):
+                if r[i] != want[i] and not p.true([g.xor(r[i], want[i]) ^ 1], [cond]): bad.append((i, want[i]))
+                if len(bad) > (1 if op == 'add' else 2): break
+            else:
+                if best is None or len(bad) < len(best[2]): best = op, x, tuple(bad), r
+                if not bad: break
+        return best
+
+    for v, cond in merged.items():
+        if all(v[i] == cur[i] for i in live): continue
+        t = None if all(v[i] < 2 for i in live) else through(v, cond)
+        if t:
+            k = t[:3]
+            chains[k] = g.or_(chains.get(k, (0, 0))[0], cond), t[3]
+            continue
+        for u, res, k in zip(parts, single, range(m)):
+            w = list(v[8 * k:8 * k + 8])
+            for key, c in (u.ways(w, cond, bytes_) or ((None, 0),)) if any(w[i] != u.cur[i] for i in u.live) else ():
+                if key is None: return None
+                res[key] = g.or_(res.get(key, 0), c)
+    if not chains: return None
+    full = [[p.d_lit.get(b) for b in u.q] for u in parts]
+    out = [[] for _ in parts]
+    for c, ((op, x, patches), (cond, r)) in enumerate(chains.items()):
+        others = g.any_([cc for k, (cc, _) in chains.items() if k != (op, x, patches)] + [cc for res in single for cc in res.values()])
+        mine = [[(i - 8 * k, l) for i, l in patches if i >> 3 == k] for k in range(m)]
+        cond = parts[0].relax(cond, g.all_([u.right(r[8 * k:8 * k + 8], mine[k], full[k]) for k, u in enumerate(parts)]), others)
+        for k in range(m):
+            place = m - 1 - k if op == 'shr' else k
+            if op == 'add': f = ('adci' if place else 'addi', (-1 if x < 0 else 0) if place else x)
+            else: f = (op, 2 if place else x)       # 2: the carry comes in
+            out[k].append((cond, 'chain', (*f, (parts[0].name, c), place), mine[k]))
+    for k, (u, res) in enumerate(zip(parts, single)):
+        for key, cond in res.items():
+            others = g.any_([c for x, c in res.items() if x is not key] + [c for c, _ in chains.values()])
+            op, par, patches = key
+            out[k].append((u.relax(cond, u.right(u.result(op, par, bytes_), patches, full[k]), others), op, par, list(patches)))
+    return [Linked(u, ch) for u, ch in zip(parts, out)]
+
+
+def links(p, units, bytes_):
+    """[(bytes of a register, the same bytes as Linked units)]"""
+    regs = {}
+    for u in units:
+        if not isinstance(u, Crc) and u.wide: regs.setdefault(u.name.rsplit('[', 1)[0], []).append(u)
+    out = []
+    for us in regs.values():
+        us.sort(key=lambda u: u.part)
+        if [u.part for u in us] == list(range(len(us))):
+            l = link(p, us, bytes_)
+            if l: out.append((us, l))
+    return out
+
+
+def moves(sel, ok, groups):
+    """Every choice of units that differs from sel in one register: bits, bytes, or linked bytes."""
+    names = {u.name for u in sel if isinstance(u, Linked)}
+    for u in ok:
+        if u in sel:
+            if u.choices: yield 'bits ' + u.name, [x for x in sel if x is not u]
+        elif u.name not in names: yield 'byte ' + u.name, sel + [u]
+    for us, linked in groups:
+        if linked[0] in sel: yield 'not linked ' + us[0].name, [x for x in sel if x not in linked] + [u for u in us if u in ok]
+        else: yield 'linked ' + us[0].name, [x for x in sel if x not in us] + linked
+
+
 class Crc(Unit):
     """A whole register that is updated by the CRC operation. It fills bytes 4 to 7 from the top, and its polynomial is a constant in bytes 8 to 11.
     A register that shifts right is stored back to front."""
@@ -378,7 +498,7 @@ class Crc(Unit):
         full, out = [p.d_lit.get(b) for b in self.q], []
         for k, cond in res.items():
             others = g.any_([c for x, c in res.items() if x is not k])
-            out.append((self.relax(cond, *k, others, full, bytes_), *k[:2], list(k[2])))
+            out.append((self.relax(cond, self.right(self.result(*k[:2], bytes_), k[2], full), others), *k[:2], list(k[2])))
         return out
 
     def step(self, v, cond):
@@ -525,9 +645,10 @@ class Program:
         self.targets = [l for l, _ in want]
         nbytes = sum(len(u.choices) for u in units)
         extras = compares(p, homes_of or units) + bit_reads(p, homes_of or units) if tests or small is not None else []
-        luts, outs = map_tests(p, self.targets, effort, [l for l, _ in extras], nbytes) if tests else g.map_luts(self.targets, 3, effort)
+        size = [len(f) for _, f in extras]
+        luts, outs = map_tests(p, self.targets, effort, [l for l, _ in extras], size, nbytes) if tests else g.map_luts(self.targets, 3, effort)
         if small is not None:
-            luts, outs = shrink(p, self.targets, luts, outs, small, extras=[l for l, _ in extras], nbytes=nbytes)
+            luts, outs = shrink(p, self.targets, luts, outs, small, extras=[l for l, _ in extras], sizes=size, nbytes=nbytes)
         self.nlut_logic = len(luts)
         # ---- tables
         vals = {}
@@ -538,10 +659,12 @@ class Program:
         def value(ref):                         # -> (value, inversion)
             if ref[0] == 'x':
                 if ref not in made:
-                    f = extras[ref[1]][1]
-                    o = made[ref] = Op('byte', ('flag',), note='compare', fields=f)
-                    o.reads |= {8 * f['A'] + i for i in range(8)} | ({8 * f['index'] + i for i in range(3)} if 'index' in f else set())
-                    self.ops.append(o)
+                    o = None
+                    for f in extras[ref[1]][1]:             # a wide test takes one operation for each byte, all on the same flag
+                        o = Op('byte', ('flag',), note='compare', fields=f, onto=o)
+                        o.reads |= {8 * f['A'] + i for i in range(8)} | ({8 * f['index'] + i for i in range(3)} if 'index' in f else set())
+                        self.ops.append(o)
+                    made[ref] = o
                 return ('o', made[ref]), 0
             if ref[0] == 'pi': return ('s', node_addr[ref[1]]), node_inv.get(ref[1], 0)
             o = by_id[ref[1]]
@@ -612,6 +735,7 @@ class Program:
             if not inv: return v, 0
             o = Op('lut', ('flag',), tt=0b01, ins=[(v, 0)]); self.ops.append(o)
             return ('o', o), 0
+        chains = {}
         for u in units:
             mine = []
             for k, (cond, op, par, patches) in enumerate(u.choices):
@@ -623,7 +747,10 @@ class Program:
                     continue
                 o = Op('byte', ('byte', u.home), guard=gv, note=u.name)
                 f = o.fields
-                if op == 'ldi': f.update(op='ldi', const=par)
+                if op == 'chain':
+                    f.update(op='sh', A=u.home, B=(par[0] == 'shl') | par[1] << 1) if par[0][:2] == 'sh' else f.update(op=par[0], A=u.home, B=par[1] & 31)
+                    chains.setdefault(par[2], {})[par[3]] = o
+                elif op == 'ldi': f.update(op='ldi', const=par)
                 elif op == 'addi': f.update(op='addi', A=u.home, B=par & 31)
                 elif op == 'mov':
                     src = byte_home.get(par, None)
@@ -658,7 +785,9 @@ class Program:
                         t.tt |= (new if go else b[-1]) << j
                     t.deps.append((o, 0)); t.cur = a
                     self.ops.append(t)
-            for o in mine: o.group = set(x.id for x in mine)
+        for c in chains.values():
+            c[0].first = True
+            for k in range(1, len(c)): c[k - 1].then = c[k]; c[k].deps.append((c[k - 1], 1))
         # ---- inversions: a table that stores the complement changes how its readers see it
         for o in self.ops:
             o.ins = [(v, i ^ (v[1].neg if v[0] == 'o' else 0)) for v, i in o.ins]
@@ -675,7 +804,12 @@ class Program:
                 if x and x[0][0] == 's' and x[0][1]: o.reads.add(x[0][1])
         # A patch that takes its new value from the byte that the operation changes. Only in the same word do both see the old byte.
         # There is one table in a word, so a second such patch gets its value through a temporary.
+        chain_of = {o.id: list(c.values()) for c in chains.values() for o in c.values()}
         for o in [x for x in self.ops if x.note == 'patch']:
+            for k, (v, _) in enumerate(o.ins[:-1]):                 # nor may it wait for a byte that the same chain changes
+                if v[0] == 's' and any(v[1] in x.writes for x in chain_of.get(o.own.id, ()) if x is not o.own):
+                    c = Op('lut', ('temp',), tt=0b10, ins=[(('s', v[1]), 0)], reads={v[1]}, note='old bit')
+                    self.ops.append(c); o.ins[k] = (('o', c), 0); o.reads.discard(v[1])
             inside = [k for k, (v, _) in enumerate(o.ins[:-1]) if v[0] == 's' and v[1] in o.own.writes]
             if not inside: continue
             if o.own.tied is None: o.own.tied = o; continue
@@ -747,6 +881,9 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
             if o.id in seen: continue
             seen.add(o.id); prio[o.id] += 100
             st += [d for d, _ in o.deps]
+    for o in ops:                               # once a chain has begun, nothing else may touch the carry, so it goes on as soon as it can
+        if o.then: prio[o.then.id] += 50
+    waits = {}                                  # sheet -> the operation that the carry waits for
     late = {o.id for o in prog.after_commit}
     follower = {o.tied.id for o in ops if o.tied}
     in_flag = {v[1].id for o in ops for v in [x[0] for x in (o.guard, o.data) if x] if v[0] == 'o'}     # read by a byte operation: only flags will do
@@ -774,6 +911,11 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
         for d, w in o.deps:
             if d.id in todo or time[d.id] + w > t: return False
         if o.id in late and commit is not None and t <= commit: return False
+        if o.kind == 'byte' and o.fields['op'] in CARRY and waits.get(o.sheet) not in (None, o): return False
+        x = o.then if o.first else None
+        while x:                                # a chain begins when all of it could run
+            if x.id in late and commit is not None and t <= commit or blocked(x) or any(d.id in todo and d.then is not x for d, _ in x.deps): return False
+            x = x.then
         return not blocked(o)
 
     def clash(o, w):
@@ -788,6 +930,8 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
         for v in o.values():
             if v[0] == 'o': left_users[v[1].id].discard(o.id)
         w[o.sheet, o.kind] = o
+        if o.then: waits[o.sheet] = o.then
+        elif waits.get(o.sheet) is o: waits[o.sheet] = None
         if o.tied: put(o.tied, w)
 
     def reclaim():
@@ -807,7 +951,9 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
                 c = [o for o in todo.values() if o.kind == kind and o.sheet == sheet and ready(o) and not clash(o, w)]
                 c.sort(key=lambda o: -prio[o.id])
                 for o in c:
-                    if o.dest[0] in ('temp', 'flag'):
+                    if o.onto:                  # the flag of the test that it goes on with
+                        i = o.onto.id; a = gone[i] = loc.pop(i); loc[o.id] = a; pool_of[o.id] = pool_of[i]
+                    elif o.dest[0] in ('temp', 'flag'):
                         pool = flags if o.dest[0] == 'flag' else shown if o.export else free if free else flags
                         if o.dest[0] == 'flag':
                             # do not take a flag long before it can be used
@@ -887,6 +1033,7 @@ def emit(prog, s, where=None, sheet=0):
             if f['op'] == 'bput': x.A, x.B = addr(o.data[0]) | f['inv'] << 3 | o.data[1] << 4, 16 | f['index'] - 2
             if f['op'] == 'crc': x.Y, x.B = 0, addr(o.data[0])
             if 'against' in f: x.fl, x.B = f['against'] >> 5, f['against'] & 31
+            if o.onto: x.Y |= 8
             x.note += ' ' + o.note
         elif t == len(s.words) - 1: x.op, x.fl = OP['crc'], isa.NEVER
         out.append(x)
@@ -903,7 +1050,7 @@ def chunks(p):
         first = unseen if (len(bits) - unseen + 7) // 8 < (len(bits) + 7) // 8 else 0       # without them it fits into fewer bytes
         parts = [bits[i:i + 8] for i in range(first, len(bits), 8)]
         for k, b in enumerate(parts):
-            if sum(x in p.d_lit for x in b) >= 2: out.append(Unit(p, f'{n}[{first + 8 * k}]' if len(bits) > 8 else n, b, k, parts[:k])); out[-1].wide = len(parts) > 1
+            if sum(x in p.d_lit for x in b) >= (2 if len(parts) == 1 else 1): out.append(Unit(p, f'{n}[{first + 8 * k}]' if len(bits) > 8 else n, b, k, parts[:k])); out[-1].wide = len(parts) > 1
     return out
 
 
@@ -921,7 +1068,7 @@ def index_units(p, units):
 
 
 def bit_reads(p, units):
-    """One bit of a byte, selected by a register: [(literal, fields)]."""
+    """One bit of a byte, selected by a register: [(literal, [fields])]."""
     g = p.g
     units = [u for u in units if not isinstance(u, Crc)]
     homes = {u.name: u.home for u in units}
@@ -935,12 +1082,12 @@ def bit_reads(p, units):
             for inv in (0, 7):
                 v = [b[i ^ inv] for i in range(8)]
                 for x in ix: v = [g.mux(x, v[i], v[i + 1]) for i in range(0, len(v), 2)]
-                out.append((v[0], dict(op='bget', A=home, index=homes[n], inv=inv & 1)))
+                out.append((v[0], [dict(op='bget', A=home, index=homes[n], inv=inv & 1)]))
     return out
 
 
 def compares(p, units):
-    """Comparisons of byte registers with the constants that the source mentions: [(literal, fields)]."""
+    """Comparisons of byte registers with the constants that the source mentions: [(literal, [fields of each operation])]."""
     consts = {0}
     for c in p.d.cells.values():
         if c['type'] in ('$eq', '$ne', '$lt', '$le', '$gt', '$ge', '$eqx', '$nex'):
@@ -961,12 +1108,28 @@ def compares(p, units):
                 if 1 < lim < top: cand.append(('clti', lim, p.g.ult(cur, [lim >> i & 1 for i in range(8)])))
             for op, k, l in cand:
                 if l > 1 and l not in seen and l ^ 1 not in seen:
-                    seen.add(l); out.append((l, dict(op=op, A=u.home, against=k)))
+                    seen.add(l); out.append((l, [dict(op=op, A=u.home, against=k)]))
+    # tests of a whole register, or of its lower bytes: one after the other on the same flag, from the lowest byte up
+    regs = {}
+    for u in units:
+        if not isinstance(u, Crc) and u.wide and not u.free: regs.setdefault(u.name.rsplit('[', 1)[0], []).append(u)
+    for us in regs.values():
+        us.sort(key=lambda u: u.part)
+        if [u.part for u in us] != list(range(len(us))): continue
+        for m in range(2, len(us) + 1):
+            cur, top = [x for u in us[:m] for x in u.cur], 1 << (8 * (m - 1) + max(us[m - 1].live) + 1)
+            bits = lambda c: [c >> i & 1 for i in range(8 * m)]
+            for c in sorted(consts | {top - 1} if m == len(us) else {0, top - 1}):
+                cand = [('ceqi', c, p.g.eq(cur, bits(c)))] if c < top else []
+                if m == len(us): cand += [('clti', lim, p.g.ult(cur, bits(lim))) for lim in (c, c + 1) if 1 < lim < top]
+                for op, k, l in cand:
+                    if l > 1 and l not in seen and l ^ 1 not in seen:
+                        seen.add(l); out.append((l, [dict(op=op, A=u.home, against=k >> 8 * i & 255) for i, u in enumerate(us[:m])]))
     return out
 
 
-def map_tests(p, lits, effort, extras, nbytes):
-    """Tables for lits, where the literals of `extras` can be inputs. Each of these costs a byte operation, so there are not more operations of that kind
+def map_tests(p, lits, effort, extras, size, nbytes):
+    """Tables for lits, where the literals of `extras` can be inputs. Each of these costs `size` byte operations, so there are not more operations of that kind
     than tables. The small ones, that a table or two could do as well, go first."""
     g = p.g
     here = set(g.cone(lits))
@@ -981,9 +1144,10 @@ def map_tests(p, lits, effort, extras, nbytes):
         ref = lambda r: ('x', back[r[1]], *r[2:]) if r[0] == 'pi' and r[1] in back else r
         luts, outs = [(i, [ref(x) for x in ins], tt) for i, ins, tt in luts], [ref(o) for o in outs]
         used = {r[1] for r in [x for _, ins, _ in luts for x in ins] + outs if r[0] == 'x'}
-        over = nbytes + len(used) - max(len(luts), nbytes)
+        over = nbytes + sum(size[k] for k in used) - max(len(luts), nbytes)
         if over <= 0: return luts, outs
-        use = [k for k in use if k in used][:-max(1, over // 2)]
+        use = [k for k in use if k in used]
+        while over > 0 and use: over -= 2 * size[use.pop()]
 
 
 def port_bytes(p):
@@ -1032,6 +1196,8 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
     cand = [u for u in chunks(p) if not set(u.q) & set(skip)]
     if crc: cand = with_crc(cand, [p], crc)
     ok = byte_choices(p, cand, say)
+    groups = links(p, cand, {**port_bytes(p), **{u.name: u.cur for u in cand if not isinstance(u, Crc)}})
+    for _, linked in groups: say('  linked', [(u.name, [(op, par, len(pt)) for _, op, par, pt in u.choices]) for u in linked])
 
     def homes(sel, all_=True):
         """Every register gets a byte of its own if there is room, else only those that must have one."""
@@ -1039,42 +1205,50 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
         need = {u.name for u in sel} | {par if op == 'mov' else par[0] for u in sel for _, op, par, _ in u.choices if op in ('mov', 'bput')}
         return [u for u in cand if u.name in need]
 
-    def attempt(sel, fl, tries, effort=1, small=None, tests=None):
+    def attempt(sel, fl, tries, effort=1, small=None, tests=False):
         for all_ in (True, False):
             h = homes(sel, all_)
-            try: return solve(p, layout(p, h, fl, skip, far), sel, rng, tries, effort if abc else -1, homes_of=h, small=small, tests=way if tests is None else tests)
+            try: return solve(p, layout(p, h, fl, skip, far), sel, rng, tries, effort if abc else -1, homes_of=h, small=small, tests=tests)
             except CompileError: pass
-    sel, fl, way = list(ok), set(), False
-    best = attempt(sel, fl, tries)
-    r = attempt(sel, fl, tries, tests=True)
-    if r and (best is None or r.size < best.size): best, way = r, True
-    if best: say('  all bytes', best.n, best.counts, 'with tests' * way)
-    improved = True
-    while improved:
-        improved = False
-        for u in list(ok):
-            s2 = [x for x in sel if x is not u] if u in sel else sel + [u]
-            r = attempt(s2, fl, tries // 2)
-            if r and (best is None or r.size < best.size):
-                best, sel, improved = r, s2, True
-                say('  flip', u.name, r.n, r.counts)
-    if best is None: raise CompileError('no schedule found')
-    # flip-flops that act as guards are better off among the flags
-    single = [q for q in p.live if q not in {b for u in sel for b in u.q}]
-    for q in single:
-        r = attempt(sel, fl | {q}, tries // 2)
-        if r and r.size < best.size: best = r; fl |= {q}; say('  flag', p.d.name.get(q), r.n, r.counts)
-    for e in (2, 1) if abc else ():
-        for t in (False, True):
-            r = attempt(sel, fl, tries * 4, e, tests=t)
-            if r and r.size < best.size: best = r; say('  effort', e, r.n, r.counts, 'with tests' * t)
-    for k in range(shrinks):
-        for t in (False, True):
-            r = attempt(sel, fl, tries * 4, 1 + k % 2, seed + k, t)
-            if r: say('  shrink', k, r.n, r.counts, 'with tests' * t)
+
+    def climb(tests):
+        """The registers that are better off as bytes, and the flip-flops that are better off among the flags because they act as guards."""
+        sel, fl = [u for u in ok if not any(u in us for us, _ in groups)] + [u for _, linked in groups for u in linked], set()
+        best = attempt(sel, fl, tries, tests=tests)
+        if best: say('  all bytes', best.n, best.counts, 'with tests' * tests)
+        improved = True
+        while improved:
+            improved = False
+            for k in range(len(ok) + len(groups)):
+                todo = list(moves(sel, ok, groups))
+                if k >= len(todo): break
+                what, s2 = todo[k]
+                r = attempt(s2, fl, tries // 2, tests=tests)
+                if r and (best is None or r.size < best.size):
+                    best, sel, improved = r, s2, True
+                    say(' ', what, r.n, r.counts)
+        if best is None: return None, sel, fl
+        for q in [q for q in p.live if q not in {b for u in sel for b in u.q}]:
+            r = attempt(sel, fl | {q}, tries // 2, tests=tests)
+            if r and r.size < best.size: best = r; fl |= {q}; say('  flag', p.d.name.get(q), r.n, r.counts)
+        return best, sel, fl
+
+    def polish(tests):
+        """climb, and then the better mappers with that choice of registers."""
+        best, sel, fl = climb(tests)
+        if best is None: return None
+        for e in (2, 1) if abc else ():
+            r = attempt(sel, fl, tries * 4, e, tests=tests)
+            if r and r.size < best.size: best = r; say('  effort', e, r.n, r.counts)
+        for k in range(shrinks):
+            r = attempt(sel, fl, tries * 4, 1 + k % 2, seed + k, tests)
+            if r: say('  shrink', k, r.n, r.counts)
             if r and r.size < best.size: best = r
-    best.p, best.sel, best.in_flags = p, sel, fl
-    return best
+        best.p, best.sel, best.in_flags = p, sel, fl
+        return best
+    ways = [r for r in (polish(False), polish(True)) if r]      # what looks better at the start is often not better in the end
+    if not ways: raise CompileError('no schedule found')
+    return min(ways, key=lambda r: r.size)
 
 
 def with_crc(units, views, name):
@@ -1109,15 +1283,20 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             srcs = {**port_bytes(q), **{w.name: w.cur for w in mine if not isinstance(w, Crc)}}
             q.index = {n: ix for n, ix in index_units(q, mine).items() if can_index(next(w.home for w in mine if w.name == n))}
             for w in mine: w.choices = w.analyse(srcs)
-            sel = [w for w in mine if w.choices is not None]
-            best, way = solve(q, L, sel, rng, tries, effort, [commit], mine), False
-            r = solve(q, L, sel, rng, tries, effort, [commit], mine, tests=True)
-            if r and (best is None or r.size < best.size): best, way = r, True
-            for w in list(sel):
-                if not w.choices: continue
-                s2 = [x for x in sel if x is not w]
-                r = solve(q, L, s2, rng, tries // 2, effort, [commit], mine, tests=way)
-                if r and (best is None or r.size < best.size): best, sel = r, s2
+            ok = [w for w in mine if w.choices is not None]
+            groups = links(q, mine, srcs)
+            all_ = [u for u in ok if not any(u in us for us, _ in groups)] + [u for _, linked in groups for u in linked]
+            best = None
+            for tests in (False, True):         # start from scratch both ways, a good beginning can lead to a bad end
+                mine_, now = list(all_), solve(q, L, all_, rng, tries, effort, [commit], mine, tests=tests)
+                k = 0
+                while True:
+                    todo = [s for what, s in moves(mine_, ok, groups) if what[:4] != 'byte'][k:]
+                    if not todo: break
+                    r = solve(q, L, todo[0], rng, tries // 2, effort, [commit], mine, tests=tests)
+                    if r and (now is None or r.size < now.size): now, mine_ = r, todo[0]
+                    else: k += 1
+                if now and (best is None or now.size < best.size): best, sel = now, mine_
             if best is None: return None
             before = best.counts
             for k in range(shrinks if commit == last_commit else 0):

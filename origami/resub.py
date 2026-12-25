@@ -21,7 +21,7 @@ def lut_sim(tt, xs, ones):
 
 
 class Net:
-    def __init__(self, p, targets, luts, outs, seed=1, width=1024, extras=(), nbytes=0):
+    def __init__(self, p, targets, luts, outs, seed=1, width=1024, extras=(), sizes=(), nbytes=0):
         self.p, self.g, self.targets = p, p.g, targets
         self.node = {i: (tuple(ins), tt) for i, ins, tt in luts}
         self.outs = [o if o[0] == 'const' else (o[:2], o[2]) for o in outs]
@@ -30,6 +30,7 @@ class Net:
         self.pi = dict(p.make_samples(self.rng, width))
         self.pis = [('pi', n) for n in p.addr_of_pi] + [('pi', p.q_pi[q]) for q in p.live]
         self.extra = {('x', k): l for k, l in enumerate(extras)}
+        self.size = {('x', k): n for k, n in enumerate(sizes)}      # byte operations that each of them takes
         self.nbytes = nbytes                    # byte operations the program has anyway
         self.refresh()
 
@@ -169,9 +170,9 @@ class Net:
         v = self.val[('lut', i)]
         on, off = v & care, (v ^ self.ones) & care
         used = {r for j in self.order for r in self.node[j][0] if r[0] == 'x'} | {r for r in self.outrefs if r[0] == 'x'}
-        more = self.nbytes + len(used) + 2 <= len(self.node)
-        new_x = set(self.extra) - used
-        sigs = self.pis + [('lut', j) for j in self.order if j not in dep] + sorted(used) + (sorted(new_x) if more else [])
+        room = len(self.node) - self.nbytes - sum(self.size[x] for x in used)
+        new_x = {x for x in self.extra if x not in used and self.size[x] < room}
+        sigs = self.pis + [('lut', j) for j in self.order if j not in dep] + sorted(used) + sorted(new_x)
         options = []                            # (gain, tie, inputs, table)
         ins = list(self.node[i][0])
         free = lambda new: len(self.only_for(i, new))
@@ -245,6 +246,6 @@ class Net:
         return luts, [o if o[0] == 'const' else (*ref(o[0]), o[1]) for o in outs]
 
 
-def shrink(p, targets, luts, outs, seed=1, rounds=6, extras=(), nbytes=0):
+def shrink(p, targets, luts, outs, seed=1, rounds=6, extras=(), sizes=(), nbytes=0):
     if not luts: return luts, outs
-    return Net(p, targets, luts, outs, seed, extras=extras, nbytes=nbytes).run(rounds)
+    return Net(p, targets, luts, outs, seed, extras=extras, sizes=sizes, nbytes=nbytes).run(rounds)
