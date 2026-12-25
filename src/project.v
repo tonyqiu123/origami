@@ -3,7 +3,7 @@
 `default_nettype none
 
 `ifndef ORIGAMI_SHEETS
-`define ORIGAMI_SHEETS 3
+`define ORIGAMI_SHEETS 2
 `endif
 
 module tt_um_tonyqiu123_origami (
