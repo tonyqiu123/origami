@@ -95,14 +95,14 @@ def usb_false_end(when):
     return {"extra": USB_PINS, "out_valid": f"o_out_valid || {when}", "out_data": f"{when} ? 8'hC0 : o_out_data"}
 
 
-# The link of the chip, SPEC.md section 5: a buffer of four bytes, one for each way. A change with "link" puts the core behind two of them,
-# of that many bytes, and tells the bench with LINK=4.
+# The link of the chip, SPEC.md section 5: a buffer of sixteen bytes, one for each way. A change with "link" puts the core behind two of them,
+# of that many bytes, and tells the bench with LINK=16.
 LINK = """
 module link_buffer (input clk, input rst, input [7:0] in_data, input in_valid, output in_ready, output [7:0] out_data, output out_valid, input out_ready);
-reg [7:0] held [0:3];
-reg [2:0] count = 0;
-reg [1:0] first = 0;
-wire [1:0] last = first + count[1:0];
+reg [7:0] held [0:15];
+reg [4:0] count = 0;
+reg [3:0] first = 0;
+wire [3:0] last = first + count[3:0];
 wire put = in_valid && in_ready, take = out_valid && out_ready;
 assign in_ready = count != DEPTH, out_valid = count != 0, out_data = out_valid ? held[first] : 8'd0;
 always @(posedge clk) if (rst) begin count <= 0; first <= 0; end else begin
@@ -131,18 +131,18 @@ always @(posedge chip) begin
     left <= pins[0] != seen && (LOCKS) ? PHASE : left == 1 ? 40 : left - 1;
 end
 always @(negedge chip) run = tick;
-reg [7:0] held [0:3];
-reg [2:0] put = 0, took = 0;
-wire [2:0] waiting = put - took;
+reg [7:0] held [0:15];
+reg [4:0] put = 0, took = 0;
+wire [4:0] waiting = put - took;
 wire [7:0] from_data;
 wire from_valid;
-assign out_valid = waiting != 0, out_data = out_valid ? held[took[1:0]] : 8'd0;
+assign out_valid = waiting != 0, out_data = out_valid ? held[took[3:0]] : 8'd0;
 always @(posedge run) if (rst) put <= 0; else if (from_valid && waiting != DEPTH) begin
-    held[put[1:0]] <= from_data;
+    held[put[3:0]] <= from_data;
     put <= put + 1;
 end
 always @(posedge clk) if (rst) took <= 0; else if (out_valid && out_ready) took <= took + 1;
-LINKED linked (run, rst, uio_in, uio_out, uio_oe, pins, uo_out, in_data, in_valid, in_ready, from_data, from_valid, waiting != 4);
+LINKED linked (run, rst, uio_in, uio_out, uio_oe, pins, uo_out, in_data, in_valid, in_ready, from_data, from_valid, waiting != 16);
 """
 
 # The same for a CAN node: 120 chip clocks to a bit of 500 kbit/s. The clock starts anew at falling edges only, with the first edge AFTER chip
@@ -177,12 +177,12 @@ LINKED linked (run, rst, uio_in, out, oe, shown, uo_out, to_data, to_valid, to_r
 CROSSING = """
 module link_crossing (input put_clk, input take_clk, input rst, input [7:0] in_data, input in_valid, output in_ready,
     output [7:0] out_data, output out_valid, input out_ready);
-reg [7:0] held [0:3];
-reg [2:0] put = 0, took = 0;
-wire [2:0] waiting = put - took;
-assign in_ready = waiting != 4, out_valid = waiting != 0, out_data = out_valid ? held[took[1:0]] : 8'd0;
+reg [7:0] held [0:15];
+reg [4:0] put = 0, took = 0;
+wire [4:0] waiting = put - took;
+assign in_ready = waiting != 16, out_valid = waiting != 0, out_data = out_valid ? held[took[3:0]] : 8'd0;
 always @(posedge put_clk) if (rst) put <= 0; else if (in_valid && in_ready) begin
-    held[put[1:0]] <= in_data;
+    held[put[3:0]] <= in_data;
     put <= put + 1;
 end
 always @(posedge take_clk) if (rst) took <= 0; else if (out_valid && out_ready) took <= took + 1;
@@ -204,14 +204,14 @@ def node(fault):
     return reference(fault, "can_reference.v")
 
 
-def sheet(phase=19, locks="1", depth=4):
+def sheet(phase=19, locks="1", depth=16):
     return {"sheet": SHEET.replace("PHASE", str(phase)).replace("LOCKS", locks).replace("DEPTH", str(depth))}
 
 
 # core: {fault: (which variant, what must be in the message of the bench, what is changed)}
 def keeps_back(count):
     """The core never gets the bytes from this one on, although the link has taken them."""
-    return {"link": 4, "extra": "reg [7:0] n = 0; always @(posedge clk) if (!rst && in_valid && in_ready && n != 255) n <= n + 1;",
+    return {"link": 16, "extra": "reg [7:0] n = 0; always @(posedge clk) if (!rst && in_valid && in_ready && n != 255) n <= n + 1;",
             "c_in_valid": f"in_valid && n < {count}"}
 
 
@@ -219,12 +219,12 @@ FAULTS = {
     # Two cores of other people. Behind the link a test must wait for the last bytes, and must still see it if they never come.
     "i2s_top_tx_matejgomboc": {
         "none": (0, None, {}),
-        "none, with a link": (0, None, {"link": 4}),
+        "none, with a link": (0, None, {"link": 16}),
         "loses the last byte behind a link": (0, r"assert within|False = within", keeps_back(12)),
     },
     "i2c_master_alexforencich": {
         "none": (0, None, {}),
-        "none, with a link": (0, None, {"link": 4}),
+        "none, with a link": (0, None, {"link": 16}),
         "loses the last byte behind a link": (0, r"\[3\], \[1\], \[2\]", keeps_back(3)),
     },
     "i2c_controller": {
@@ -247,20 +247,20 @@ FAULTS = {
         "is too fast": (1, r"i2c\.fSCL", {"parameters": "FAST = 1"}),
         "offers a reply for one clock only": (0, r"the reply does not wait", {"extra": "reg was = 0; always @(posedge clk) was <= o_out_valid;",
                                                       "out_valid": "o_out_valid && !was", "c_out_ready": "1'b1"}),
-        "none, behind the link": (0, None, {"link": 4}),
-        "none, FAST 0, behind the link": (1, None, {"link": 4}),
-        # The link hides a core that does not wait until it is full: the fifth reply is lost, and SCL goes on. Seven bytes and a STOP are 64.
-        "does not wait for the host, behind the link": (0, r"the host takes no reply, and 64 clocks of SCL came, need 45", {"c_out_ready": "1'b1", "link": 4}),
-        "behind a link of three bytes": (0, r"the host takes no reply, and 36 clocks of SCL came, need 45", {"link": 3}),
+        "none, behind the link": (0, None, {"link": 16}),
+        "none, FAST 0, behind the link": (1, None, {"link": 16}),
+        # The link hides a core that does not wait until it is full: reply 17 is lost, and SCL goes on. Nineteen bytes and a STOP are 172.
+        "does not wait for the host, behind the link": (0, r"the host takes no reply, and 172 clocks of SCL came, need 153", {"c_out_ready": "1'b1", "link": 16}),
+        "behind a link of fifteen bytes": (0, r"the host takes no reply, and 144 clocks of SCL came, need 153", {"link": 15}),
     },
     "spi_target": {
         "none": (0, None, {}),
         "none, MODE 3": (3, None, {}),
-        "none, behind the link": (0, None, {"link": 4}),
-        "none, MODE 3, behind the link": (3, None, {"link": 4}),
+        "none, behind the link": (0, None, {"link": 16}),
+        "none, MODE 3, behind the link": (3, None, {"link": 16}),
         "uses up a byte in a select without a clock": (0, r"a byte is used up without a clock edge in a select", EMPTY_SELECT),
         "uses up a byte in a select without a clock, behind the link": (0, r"the next answer is \[\[0\]\], need \[\[195\]\]",
-                                                                         {**EMPTY_SELECT, "link": 4}),
+                                                                         {**EMPTY_SELECT, "link": 16}),
         "wrong phase": (0, r"went back", {"parameters": "MODE = 1"}),
         "wrong polarity": (1, r"spi\.phase", {"parameters": "MODE = 3"}),
         # Modes 0 and 3 sample on the rising edge, 1 and 2 on the falling one. This core has its first bit out before the first edge in
@@ -298,9 +298,9 @@ always @(posedge clk) if (o_out_valid) begin held <= o_out_data; full <= 1; end 
             "extra": """reg tck = 0; reg [2:0] ones = 0;
 always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_in[1] ? 0 : ones == 7 ? 7 : ones + 1; end""",
             "c_ui_in": "{ui_in[4:2], ui_in[1] && ones != 4, ui_in[0]}"}),
-        "none, behind the link": (0, None, {"link": 4}),
+        "none, behind the link": (0, None, {"link": 16}),
         "takes bytes that no scan asked for": (0, r"used up without Capture-DR", {"in_ready": "1'b1"}),
-        "takes bytes that no scan asked for, behind the link": (0, r"the scan read 0x0, need 0x96", {"in_ready": "1'b1", "link": 4}),
+        "takes bytes that no scan asked for, behind the link": (0, r"the scan read 0x0, need 0x96", {"in_ready": "1'b1", "link": 16}),
         "puts each byte out twice": (0, r"\[60, 60", {"extra": "reg again = 0; always @(posedge clk) again <= o_out_valid && !again;",
                                              "out_valid": "o_out_valid || again"}),
         "highest bit of the data first": (0, r"\[60, 1\]", {"out_data": "{" + ", ".join(f"o_out_data[{n}]" for n in range(8)) + "}"}),
@@ -317,9 +317,9 @@ always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_i
         "works on the other edge of SWCLK": (0, r"step 1, read of DP 0x0: got", {"c_clk": "~clk"}),
         "holds SWDIO into the turnaround": (0, r"SWDIO is driven by the target at clock", {
             "extra": "reg on = 0; always @(posedge clk) on <= o_uio_oe[0];", "uio_oe": "{7'd0, o_uio_oe[0] || on}"}),
-        "none, behind the link": (0, None, {"link": 4}),
+        "none, behind the link": (0, None, {"link": 16}),
         "takes a byte for each request": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1"}),
-        "takes a byte for each request, behind the link": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1", "link": 4}),
+        "takes a byte for each request, behind the link": (0, r"read of DP 0xc: got 001 0x0, need 001 0x800000a5", {"in_ready": "1'b1", "link": 16}),
         "puts each byte out twice": (0, r"\[79, 79", TWICE),
     },
     "usb_receiver": {
@@ -345,7 +345,7 @@ always @(posedge clk) begin tck <= ui_in[0]; if (ui_in[0] && !tck) ones <= !ui_i
         # Six bits without an edge of D- and a sender 1.5 % off need the clock to start anew inside a packet too.
         "on a sheet, locks only when a packet begins": (0, r"(every kind of packet|random traffic): packet \d+", sheet(locks="quiet > 290")),
         "on a sheet, samples at the end of each bit": (0, r"random traffic: packet \d+", sheet(phase=36)),
-        "on a sheet, with a link of three bytes": (0, r"a host that takes each byte 14\.\d+ us after it came loses some", sheet(depth=3)),
+        "on a sheet, with a link of fifteen bytes": (0, r"a host that takes each byte 7\d\.\d+ us after it came loses some", sheet(depth=15)),
         # Turns the level round at a seventh 1 in a packet, so that the core sees the 0 that should be there.
         "does not notice a seventh 1": (0, r"seven 1s in a row: packet 0, .* bits [01]+, need broken", {"extra": """
 reg old = 1, turned = 0, busy = 0;
@@ -490,7 +490,7 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "core.v").write_text((run.HERE / change["core"]).read_text() if change.get("core") else text)
         (folder / "wrapper.v").write_text(wrapper(name, change, parameters))
-        extra = {"VARIANT": str(variant), "LINK": "4" if change.get("link") or change.get("sheet") else "0", "LOCK": "1" if change.get("lock", True) else "0"}
+        extra = {"VARIANT": str(variant), "LINK": "16" if change.get("link") or change.get("sheet") else "0", "LOCK": "1" if change.get("lock", True) else "0"}
         passed, why = run.judge(core, extra, parameters, folder / "build",
                                 [folder / "wrapper.v", folder / "core.v", *(a for a in fetch.compile_args(core) if not a.endswith(core["shell"]))])
         good = passed if reason is None else not passed and "Error" in why.split(":")[0] and re.search(reason, why) is not None

@@ -31,7 +31,7 @@ PARAMETERS = CORE["variants"][VARIANT] if "variants" in CORE else {}        # ru
 if "variant_hz" in CORE:
     CORE["virtual_clock_hz"] = CORE["variant_hz"][VARIANT]
 STEPS = 8       # the models are called this many times in each virtual clock
-# How many bytes the link between this bench and the design holds, each way. 0 in an ordinary simulator, 4 on the chip, SPEC.md section 5.
+# How many bytes the link between this bench and the design holds, each way. 0 in an ordinary simulator, 16 on the chip, SPEC.md section 5.
 LINK = int(os.environ.get("LINK", "0"))
 
 
@@ -446,7 +446,8 @@ async def test_i2c_commands(dut):
 
     # A host that takes no reply. The link holds LINK of them, the one after that waits in the core with the same value, and the next byte
     # does not begin: LINK + 1 bytes go over the wire, and then SCL stands still. The host reads again, and every reply is there in order.
-    rom.memory[0x28:0x30] = data = bytes([0x77, 0x01, 0xFE, 0x80, 0x3C, 0xC3, 0x0F, 0xF0])
+    data = bytes([0x77, 0x01, 0xFE, 0x80, 0x3C, 0xC3, 0x0F, 0xF0, *(0x91 + 7 * n for n in range(LINK))])
+    rom.memory[0x28:0x28 + len(data)] = data
     first, count = len(bench.got), LINK + 2
     bench.to_send = [value for command in i2c_write(0x50, [0x28]) for value in command]
     await bench.until(lambda: len(bench.got) >= first + 2, 5000)
@@ -1172,7 +1173,7 @@ async def host_deadline(dut):
     byte at a time from a long transfer)."""
     bus = usb_traffic.fast_bytes()
     got, clocks = await listen(dut, bus.trace)
-    judge_packets("five bytes in a short time", bus, got, clocks)
+    judge_packets("many bytes in a short time", bus, got, clocks)
     came, data = [clocks[n] for n, _ in got], [byte for _, byte in got]
     wait = min(later - time for time, later in zip(came, came[LINK:]))          # then the link is full and one more byte comes
     for late, good in ((wait - 300, True), (wait + 300, False)):
@@ -1192,9 +1193,9 @@ async def host_deadline(dut):
     return wait / 1000, fine
 
 
-def fourth_after(got):
-    """The fewest clocks between a byte and the fourth one after it. A link of four bytes gives the host that time."""
-    return min((later - clock for (clock, _), (later, _) in zip(got, got[4:])), default=1000)
+def link_full(got):
+    """The fewest clocks between a byte and the sixteenth one after it. The link of sixteen bytes gives the host that time."""
+    return min((later - clock for (clock, _), (later, _) in zip(got, got[16:])), default=1000)
 
 
 async def test_usb_receiver(dut):
@@ -1205,7 +1206,7 @@ async def test_usb_receiver(dut):
         bus = make()
         bus.hold("J", 20 * usb.BIT)
         got, clocks = await listen(dut, bus.trace)
-        dut._log.info(f"result: {name}, {len(bus.sent)} packets, {len(got)} bytes, {len(clocks)} clocks, {fourth_after(got)} between a byte and the fourth one after it")
+        dut._log.info(f"result: {name}, {len(bus.sent)} packets, {len(got)} bytes, {len(clocks)} clocks, {link_full(got)} between a byte and the sixteenth one after it")
         judge_packets(name, bus, got, clocks)
         if name in usb_traffic.GOOD and not LINK:       # the core never waits: one clock with out_valid for each byte, whatever out_ready is
             for text, ready in (("at 0", lambda now: 0), ("at random", lambda now: chance.randrange(2))):
@@ -1213,7 +1214,7 @@ async def test_usb_receiver(dut):
                 n = next((n for n, (a, b) in enumerate(zip(got, offered)) if a != b), min(len(got), len(offered)))
                 assert offered == got, f"{name}: with out_ready {text} the bytes from number {n} on, as (clock, byte), are not the same: " \
                     f"it gave {offered[n:n + 4]}, need {got[n:n + 4]}"
-        shortest = min(shortest, fourth_after(got))
+        shortest = min(shortest, link_full(got))
         count, clocks_run = count + len(bus.sent), clocks_run + len(clocks)
         if LINK:
             dut._log.info(f"progress: {name} is right")
@@ -1232,9 +1233,9 @@ async def test_usb_receiver(dut):
         return
     bus = usb_traffic.fast_bytes()
     got, clocks = await listen(dut, bus.trace)
-    judge_packets("five bytes in a short time", bus, got, clocks)
-    dut._log.info(f"measured {count} packets right in {clocks_run} clocks, a byte and the fourth one after it are {shortest} clocks apart or more, "
-                  f"{fourth_after(got)} in the trace for the deadline of the host")
+    judge_packets("many bytes in a short time", bus, got, clocks)
+    dut._log.info(f"measured {count} packets right in {clocks_run} clocks, a byte and the sixteenth one after it are {shortest} clocks apart or more, "
+                  f"{link_full(got)} in the trace for the deadline of the host")
 
 
 TESTS = {

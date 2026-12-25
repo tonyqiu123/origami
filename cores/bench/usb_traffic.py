@@ -428,8 +428,9 @@ def two_packets():
 
 
 def fast_bytes():
-    """Data packets of 4 bytes without a stuffed bit, from a sender with a clock 1.5 % fast. Their 56 bits fill the last byte of the first
-    kind, and the end byte follows one bit later: five bytes in the shortest time."""
+    """Data packets of 4 bytes without a stuffed bit and with the shortest gaps, from a sender with a clock 1.5 % fast. Their 56 bits fill the
+    last byte of the first kind, and the end byte follows one bit later. No packets have seventeen bytes in a shorter time: the last eight of one
+    packet and the nine of the next, 111 bit times. Real traffic has an ACK and a token in between, so this is a little worse than any."""
     bus = Bus(12)
     for n in range(24):
         bits = packet_bits("DATA1", data=b"\x40\x12\x34\x56")
