@@ -14,14 +14,16 @@ WORK = os.path.join(os.path.dirname(HERE), 'build', 'planted_rtl')
 FAULTS = [
     ('a tick during a pass is forgotten', 'pend  <= ~start & (pend | tick);', 'pend  <= 1\'b0;'),
     ('a waiting tick starts two passes', 'pend  <= ~start & (pend | tick);', 'pend  <= pend | tick;'),
-    ('late is never set', 'late  <= ~clear & (late | (tick & ~idle));', 'late  <= 1\'b0;'),
+    ('late is never set', 'late  <= ~clear & (late | ((tick | start) & ~idle));', 'late  <= 1\'b0;'),
     ('a pass goes on after the end mark', 'wire         idle   = ~act | ending;', 'wire         idle   = ~act;'),
     ('the end mark in the fetch misses one bit', "wire         ending = act & (mem_q[22:15] == 8'hF8);", "wire         ending = act & (mem_q[22:16] == 7'h7C);"),
-    ('the next page is read before the last write to it', 'assign page     = irv ? st_n[7:0] : st[7:0];', 'assign page     = st[7:0];'),
+    ('the next page is read before the last write to it', 'assign page     = st_n[7:0];', 'assign page     = st[7:0];'),
     ('the word counter skips a word', "if (issue) pc <= mem_addr + 8'd1;", "if (issue) pc <= mem_addr + (mem_addr == 8'd77 ? 8'd2 : 8'd1);"),
     ('inputs are sampled in every word', 'if (first) begin', 'if (act) begin'),
     ('inputs are sampled one word late', 'first <= start;', 'first <= first_d; first_d <= start;'),
-    ('state changes without a word', 'if (irv) begin', 'if (irv | tick) begin'),
+    ('state changes without a word', '.valid(irv)', '.valid(irv | tick)'),
+    ('a follower starts by itself', 'wire         start  = follow ? peer_start : own_start;', 'wire         start  = own_start;'),
+    ('a follower that is started too early does not say so', '((tick | start) & ~idle)', '(tick & ~idle)'),
     ('a commit without a word', 'assign commit   = irv & cmt;', 'assign commit   = cmt;'),
 ]
 

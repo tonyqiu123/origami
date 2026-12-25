@@ -9,6 +9,7 @@
 
 module origami_exec (
     input  wire [63:0]  word,
+    input  wire         valid,    // 0: change nothing
     input  wire [183:0] st,       // bytes 1 to 23
     input  wire [6:0]   flags,    // byte 0, bits 7:1
     input  wire         carry,
@@ -48,7 +49,7 @@ module origami_exec (
 
     // ---- byte slot
     wire [7:0] f8 = {flags, 1'b1};
-    wire       go = f8[fl[2:0]] ^ fl[3];
+    wire       go = valid & (f8[fl[2:0]] ^ fl[3]);
     assign last   = (op == CRC) & (fl == 4'd8);
 
     wire [7:0] A = m[{fa, 3'b000} +: 8];
@@ -99,7 +100,7 @@ module origami_exec (
     wire       lt   = (A < cb);
     wire       old  = f8[fy[2:0]];
     wire       cres = is_get ? got : (op == CLTI) ? (lt | (eq & fy[3] & old)) : ((eq & (old | ~fy[3])) ^ fy[4]);
-    wire       cgo  = (op == CEQ) | is_get ? go : (op == CEQI) | (op == CLTI);
+    wire       cgo  = (op == CEQ) | is_get ? go : valid & ((op == CEQI) | (op == CLTI));
 
     // crc step: bytes 4 to 7 shift left, then xor with bytes 8 to 11
     wire [31:0] crc  = m[63:32];
@@ -114,7 +115,7 @@ module origami_exec (
     // Whole-word masks, and no loops over bits: a simulator runs this many times faster, and it is the same logic.
     wire [255:0] ymask = ywr ? {32{wen}} & (256'hFF << {fy, 3'b000}) : 256'd0;
     wire [255:0] fmask = cgo ? 256'd1 << fy[2:0] : 256'd0;
-    wire [255:0] dmask = 256'd1 << bd;
+    wire [255:0] dmask = {255'd0, valid} << bd;
     wire [255:0] n_y   = (m & ~ymask) | ({32{r}} & ymask);
     wire [255:0] n_c   = cwr ? {n_y[255:64], crcn, n_y[31:0]} : n_y;
     wire [255:0] n_f   = (n_c & ~fmask) | ({256{cres}} & fmask);

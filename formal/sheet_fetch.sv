@@ -3,6 +3,8 @@
 //   2. A tick that arrives during a pass is not lost, and `late` shows it.
 //   3. Inputs stay as sampled for the whole pass.
 //   4. State changes only when a word executes.
+//   5. A sheet that follows its neighbour takes its pass in the same clock as the neighbour, so word k of both executes in the same clock.
+//      If its own pass is not over by then, `late` shows it.
 // The program memory is free. One address `a` with one content `w`, both arbitrary, stands for all of them.
 //
 // This is the body of a check inside origami_sheet: src/sheet.v includes it when ORIGAMI_FORMAL is defined, so it sees the sheet's own signals.
@@ -29,7 +31,8 @@
     reg d_v = 0, x_v = 0, x_inj = 0, f_wait = 0; reg [7:0] d_a = 0, x_a = 0; reg [63:0] x_inj_word = 0;
     wire d_end   = d_v & (mem_q[22:15] == 8'hF8);
     wire f_free  = !d_v | d_end;
-    wire f_take  = f_free & (tick | f_wait);
+    wire f_own   = f_free & (tick | f_wait);
+    wire f_take  = follow ? peer_start : f_own;
     always @(posedge clk) if (!rst_n) begin
         d_v <= 0; x_v <= 0; x_inj <= 0; f_wait <= 0;
     end else begin
@@ -47,7 +50,9 @@
         if (x_inj) assert (ir == x_inj_word);
         assert (act == d_v);
         assert (pend == f_wait);
+        assert (own_start == f_own);
         if (f_past && $past(tick) && $past(d_v) && !$past(d_end) && !$past(clear)) assert (late);
+        if (f_past && $past(f_take) && $past(d_v) && !$past(d_end) && !$past(clear)) assert (late);
         // the page byte that counts is the one after the last word but one
         if (f_past && $past(f_take)) assert (f_ra == st[7:0]);
         // sampled inputs change only when word 0 is at the memory output

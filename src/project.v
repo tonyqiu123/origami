@@ -48,6 +48,9 @@ module tt_um_tonyqiu123_origami (
     wire [3:0]  commit;
     wire [13:0] own    [0:3];
     wire [2:0]  src    [0:3];
+    wire [1:0]  peer   [0:3];
+    wire [7:0]  share  [0:3];
+    wire [3:0]  own_start;
 
     origami_host host (
         .clk(clk), .rst_n(rst_i), .sck(ui_in[0]), .cs_n(ui_in[1]), .mosi(ui_in[2]), .miso(uo_out[0]),
@@ -82,6 +85,7 @@ module tt_um_tonyqiu123_origami (
                     .peek(peek[i]), .levels(levels[i]),
                     .m_en(m_en[i]), .m_wr(m_wr[i]), .m_addr(m_addr[i]), .mem_q(mem_q[i]),
                     .pins(pins), .staged(staged[i]), .commit(commit[i]), .own(own[i]),
+                    .peer(peer[i]), .peer_start(own_start[peer[i]]), .peer_byte(share[peer[i]]), .own_start(own_start[i]), .share(share[i]),
                     .src(src[i]), .x_valid(o_valid[src[i][1:0]]), .x_data(o_data[src[i][1:0]]), .x_take(x_take[i]),
                     .o_valid(o_valid[i]), .o_data(o_data[i]), .o_take(|take), .late(late[i])
                 );
@@ -89,6 +93,7 @@ module tt_um_tonyqiu123_origami (
             end else begin : n
                 assign peek[i] = 8'd0, m_en[i] = 1'b0, m_wr[i] = 1'b0, m_addr[i] = 8'd0, levels[i] = 8'd0, staged[i] = 22'd0, commit[i] = 1'b0, own[i] = 14'd0;
                 assign src[i] = 3'd0, x_take[i] = 1'b0, o_valid[i] = 1'b0, o_data[i] = 8'd0, late[i] = 1'b0, room[i] = 1'b0;
+                assign peer[i] = 2'd0, share[i] = 8'd0, own_start[i] = 1'b0;
             end
         end
     endgenerate

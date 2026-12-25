@@ -1,0 +1,21 @@
+name: trial
+on: [push, workflow_dispatch]
+env:
+  OSS_CAD: '2026-12-24'
+jobs:
+  split:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [spi_slave_nandland, can_level_bit_wangxuan, spi_module_janschiefer, i2c_master_alexforencich, uart_alexforencich]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install -r origami/requirements.txt && which python > python_path
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
+      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
+      - run: $(cat python_path) programs/try_split.py ${{ matrix.core }} shrinks=1 rounds=4

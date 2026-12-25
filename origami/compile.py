@@ -30,6 +30,13 @@ class CompileError(Exception):
     pass
 
 
+# Addresses while the compiler works. One sheet uses the chip's own numbers. For a design that is spread over two sheets, registers first get
+# places on a sheet of unlimited size (state bytes from 32, flags from bit 2048), and split.py then turns them into 256 * sheet + chip address.
+FAR_BYTES, FAR_FLAGS = range(32, 224), range(2048, 2062)
+def is_flag(a): return a < 8 or a >= FAR_FLAGS[0]
+def can_index(byte): return 2 <= byte <= 9 or byte >= FAR_BYTES[0]
+
+
 # ---------------------------------------------------------------- operations
 
 class Op:
@@ -51,6 +58,8 @@ class Op:
         self.writes = set()
         self.tied = None        # a patch that must share this byte operation's word
         self.note = ''
+        self.sheet = 0
+        self.export = False     # a temporary that the neighbour sheet reads
         self.__dict__.update(k)
 
     def values(self):
@@ -312,14 +321,14 @@ class Layout:
         self.flags = []         # flag bits for temporaries
 
 
-def layout(p, units, in_flags, skip=()):
+def layout(p, units, in_flags, skip=(), far=False):
     """Give every live flip-flop a place. Flip-flops that drive a port directly live in the port's register."""
     L = Layout()
     where = {}
     for a, l in p.out.items():
         if l > 1 and p.g.is_pi(l) and a not in (isa.POP, isa.PUSH): where.setdefault(l >> 1, []).append((a, l & 1))
     used = set(p.out)
-    bytes_ = list(STATE_BYTES)
+    bytes_ = list(FAR_BYTES if far else STATE_BYTES)
     unit_bits = set()
     needed = indexers(p, units) | {par[0] for u in units for _, op, par, _ in u.choices or () if op == 'bput'}
     for u in sorted(units, key=lambda u: (u.name not in needed, len(u.live) > 5)):
@@ -332,7 +341,7 @@ def layout(p, units, in_flags, skip=()):
         for i in u.live: L.addr[u.q[i]] = 8 * u.home + i; L.inv[u.q[i]] = 0
         unit_bits |= set(u.q)
     singles = [q for q in p.live if q not in unit_bits and q not in skip]
-    flags = list(range(1, 8))
+    flags = list(FAR_FLAGS if far else range(1, 8))
     gen = [8 * b + i for b in bytes_ for i in range(8)]
     for q in singles:
         w = [x for x in where.get(p.q_pi[q], []) if x[0] in p.out]
@@ -450,13 +459,13 @@ class Program:
             if ref[0] == 'x': r = (value(ref)[0], inv)
             elif ref[0] == 'pi':
                 a = node_addr[ref[1]]
-                if a < 8: r = (('s', a), inv ^ node_inv.get(ref[1], 0))
+                if is_flag(a): r = (('s', a), inv ^ node_inv.get(ref[1], 0))
                 else:
                     o = table_to(ref, node_inv.get(ref[1], 0), ('flag',)); r = (('o', o), inv)
             else:
                 o = by_id[ref[1]]
                 if ref[1] in taken:
-                    if o.dest[0] == 'bit' and o.dest[1] < 8: r = (('o', o), inv ^ o.neg)
+                    if o.dest[0] == 'bit' and is_flag(o.dest[1]): r = (('o', o), inv ^ o.neg)
                     elif o.dest[0] == 'flag': r = (('o', o), inv)
                     else: o2 = table_to(ref, 0, ('flag',)); r = (('o', o2), inv)
                 else: taken.add(ref[1]); o.dest = ('flag',); r = (('o', o), inv)
@@ -475,7 +484,7 @@ class Program:
                     if src is None: src = {'uio_in': isa.PIN_UIO, 'in_data': isa.IN_DATA}[par]
                     f.update(op='mov', B=src); o.reads |= {8 * src + i for i in range(8)}
                 elif op == 'bput':
-                    if not 2 <= byte_home[par[0]] <= 9: raise CompileError(f'index register {par[0]} is outside bytes 2 to 9')
+                    if not can_index(byte_home[par[0]]): raise CompileError(f'index register {par[0]} is outside bytes 2 to 9')
                     f.update(op='bput', index=byte_home[par[0]], inv=par[1] & 1)
                     o.data = guard_value(u, k, 'data')
                     o.reads |= {8 * f['index'] + i for i in range(3)}
@@ -542,6 +551,7 @@ class Program:
         # pins held in flip-flops must be shown before they change
         self.after_commit = [o for o in self.ops if any(224 <= a < 246 and a in homes and a in p.out for a in o.writes)]
         self.commit_needed = any(224 <= a < 246 for a in p.out)
+        self.pools = [(L.flags, L.free, [])]    # for each sheet: flags, temporaries, bits that the neighbour can see
 
     def counts(self):
         return sum(o.kind == 'lut' for o in self.ops), sum(o.kind == 'byte' for o in self.ops)
@@ -593,21 +603,16 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
     in_flag = {v[1].id for o in ops for v in [x[0] for x in (o.guard, o.data) if x] if v[0] == 'o'}     # read by a byte operation: only flags will do
     ports = {o.id for o in prog.port_ops}
     time, loc = {}, {}
-    flags, free = list(prog.L.flags), list(prog.L.free)
-    rng.shuffle(flags)
+    pools = [tuple(map(list, x)) for x in prog.pools]
+    for flags, _, _ in pools: rng.shuffle(flags)
+    order = [[(s, k) for k in ks for s in range(len(pools))] for ks in (('byte', 'lut'), ('lut', 'byte'))]
+    pool_of = {}                                # id -> the list that its place came from
     todo = {o.id: o for o in ops}
     words = []
     copies = {}                                 # id -> home address for tables split by a cycle
     t = 0
     idle = 0
 
-    def dead_after(done_now, pool, kind):
-        """Free temporaries whose last reader has run."""
-        for i in list(loc):
-            if i in left_users and left_users[i]: continue
-            a = loc[i]
-            if time[i] >= t and not done_now: continue
-            if (a < 8) == (kind == 'flag') and time[i] < t: pool.append(a); del loc[i]
     gone = {}
 
     def blocked(o):
@@ -625,7 +630,7 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
     def clash(o, w):
         """Both halves of a word would write the same bit. The table half wins, and a patch that does not fire writes the old bit back,
         so it may share a word only with the update that it belongs to."""
-        if o.tied and 'lut' in w: return True
+        if o.tied and (o.sheet, 'lut') in w: return True
         return any(o.writes & x.writes and getattr(o, 'own', None) is not x and getattr(x, 'own', None) is not o for x in w.values())
 
     def put(o, w):
@@ -633,34 +638,35 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
         for a in o.reads: readers[a].discard(o.id)
         for v in o.values():
             if v[0] == 'o': left_users[v[1].id].discard(o.id)
-        w[o.kind] = o
+        w[o.sheet, o.kind] = o
         if o.tied: put(o.tied, w)
 
     def reclaim():
         for i in list(loc):
             if not left_users.get(i) and time[i] < t:
                 a = loc.pop(i); gone[i] = a
-                (flags if a < 8 else free).append(a)
+                pool_of[i].append(a)
     while todo:
         if t > limit: return None
         w = {}
         for _ in range(3):
             did = False
-            for kind in (('byte', 'lut') if rng.random() < 0.5 else ('lut', 'byte')):
-                if kind in w: continue
+            for sheet, kind in order[0 if rng.random() < 0.5 else 1]:
+                if (sheet, kind) in w: continue
+                flags, free, shown = pools[sheet]
                 reclaim()
-                c = [o for o in todo.values() if o.kind == kind and ready(o) and not clash(o, w)]
+                c = [o for o in todo.values() if o.kind == kind and o.sheet == sheet and ready(o) and not clash(o, w)]
                 c.sort(key=lambda o: -prio[o.id])
                 for o in c:
                     if o.dest[0] in ('temp', 'flag'):
-                        pool = flags if o.dest[0] == 'flag' else free if free else flags
+                        pool = flags if o.dest[0] == 'flag' else shown if o.export else free if free else flags
                         if o.dest[0] == 'flag':
                             # do not take a flag long before it can be used
                             if not pool: continue
                             us = [todo[i] for i in left_users.get(o.id, ()) if i in todo and todo[i].kind == 'byte']
                             if us and len(pool) <= 2 and not any(all(d is o or d.id not in todo for d, _ in x.deps) and not blocked(x) for x in us): continue
                         if not pool: continue
-                        loc[o.id] = pool.pop(0)
+                        loc[o.id] = pool.pop(0); pool_of[o.id] = pool
                     put(o, w); did = True
                     break
             if not did: break
@@ -669,28 +675,28 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
             if idle >= 1 and not (commit is not None and t <= commit and late & set(todo)):
                 # A ring of values that wait for each other. Compute one early, into a temporary.
                 c = [o for o in todo.values() if o.kind == 'lut' and o.dest[0] == 'bit' and o.note == 'q' and o.id not in copies and
-                     all(d.id not in todo and time[d.id] + dw <= t for d, dw in o.deps) and (flags if o.id in in_flag else free)]
+                     all(d.id not in todo and time[d.id] + dw <= t for d, dw in o.deps) and pools[o.sheet][0 if o.id in in_flag else 1]]
                 if not c: return None
                 # prefer the one whose inputs block most others
                 c.sort(key=lambda o: -sum(len(readers.get(a, ())) == 1 for a in o.reads) + rng.random())
                 o = c[0]
-                n = Op('lut', o.dest, ins=[(('o', o), 0)], tt=0b10, note='copy', writes=set(o.writes))
+                n = Op('lut', o.dest, ins=[(('o', o), 0)], tt=0b10, note='copy', writes=set(o.writes), sheet=o.sheet)
                 n.deps = [(o, 1)] + [d for d in o.deps if d[0] is prog.push]
                 copies[n.id] = o; extra[o.id] = n
-                loc[o.id] = (flags if o.id in in_flag else free).pop(0); time[o.id] = t; del todo[o.id]
+                pool_of[o.id] = pools[o.sheet][0 if o.id in in_flag else 1]; loc[o.id] = pool_of[o.id].pop(0); time[o.id] = t; del todo[o.id]
                 for a in o.reads: readers[a].discard(o.id)
                 for v in o.values():
                     if v[0] == 'o': left_users[v[1].id].discard(o.id)
                 left_users.setdefault(o.id, set()).add(n.id)
                 todo[n.id] = n; prio[n.id] = prio[o.id]
                 if o.id in late: late = late | {n.id}
-                w['lut'] = o
+                w[o.sheet, 'lut'] = o
             elif idle > 8 and not (commit is not None and t <= commit): return None
         else: idle = 0
         if any(o.id in ports and time[o.id] > (commit if commit is not None else 999) for o in w.values()): return None
         words.append(w); t += 1
     n = len(words)
-    if 'byte' in words[-1]: words.append({}); n += 1
+    if any(k == 'byte' for _, k in words[-1]): words.append({}); n += 1
     while (commit is not None and commit >= len(words)) or any(time[o.id] > len(words) - 2 for o in ops if o.note == 'page'): words.append({})
     s = Schedule()
     s.words, s.loc, s.commit = words, {**gone, **loc}, commit
@@ -698,27 +704,30 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
     return s
 
 
-def emit(prog, s, where=None):
+def emit(prog, s, where=None, sheet=0):
     """Turn a schedule into program words. where: {state value: address of its page}."""
+    def place(o): return s.loc[o.id] if o.id in s.loc else o.dest[1]
+
     def addr(v):
-        if v[0] == 's': return v[1]
-        o = v[1]
-        return s.loc[o.id] if o.id in s.loc else o.dest[1]
+        a = v[1] if v[0] == 's' else place(v[1])
+        if a >> 8 == sheet: return a & 255
+        assert a & 255 >> 3 << 3 == 8 * isa.SHARE, a        # the only byte of the neighbour that a sheet can read
+        return 8 * isa.PEER + (a & 7)
     out = []
     for t, w in enumerate(s.words):
         x = Word()
         if t == s.commit: x.commit = 1
-        if 'lut' in w:
-            o = w['lut']
+        if (sheet, 'lut') in w:
+            o = w[sheet, 'lut']
             src = [addr(v) for v, _ in o.ins] + [0] * (3 - len(o.ins))
             n = len(o.ins)
             x.a, x.b, x.c = src
             x.tt = sum((o.tt >> (j & ((1 << n) - 1)) & 1) << j for j in range(8))
-            x.d = s.loc[o.id] if o.id in s.loc else o.dest[1]
+            x.d = place(o) & 255
             x.note = o.note
-        if 'byte' in w:
-            o = w['byte']; f = o.fields
-            x.op, x.Y = OP.get(f['op'], OP['sh']), s.loc[o.id] if o.id in s.loc else o.dest[1]
+        if (sheet, 'byte') in w:
+            o = w[sheet, 'byte']; f = o.fields
+            x.op, x.Y = OP.get(f['op'], OP['sh']), place(o) & 255
             x.A, x.B = f.get('A', 0), f.get('B', 0)
             if 'const' in f:
                 c = where[f['const'][1]] if isinstance(f['const'], tuple) else f['const']
@@ -766,7 +775,7 @@ def bit_reads(p, units):
     out = []
     names = indexers(p, units)
     for n, ix in index_units(p, units).items():
-        if not 2 <= homes[n] <= 9 or n not in names: continue
+        if not can_index(homes[n]) or n not in names: continue
         for home, b in src:
             if home == homes[n]: continue
             for inv in (0, 7):
@@ -786,7 +795,7 @@ def compares(p, units):
                 if b and all(x in ('0', '1') for x in b): consts.add(sum((x == '1') << i for i, x in enumerate(b)))
     out, seen = [], set()
     for u in units:
-        if len(u.live) < 2 or u.home >= 32: continue
+        if len(u.live) < 2: continue
         top = 1 << (max(u.live) + 1)
         cur = [p.src[b] for b in u.q] + [0] * (8 - len(u.q))
         for c in sorted(consts):
@@ -837,7 +846,8 @@ def byte_choices(p, cand, say):
     return [u for u in cand if u.choices is not None]
 
 
-def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=2):
+def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=2, far=False):
+    """far: on a sheet of unlimited size, for split.py."""
     rng = random.Random(seed)
     say = print if verbose else (lambda *a: None)
     cand = [u for u in chunks(p) if not set(u.q) & set(skip)]
@@ -852,7 +862,7 @@ def compile_flat(p, seed=1, tries=60, verbose=False, abc=True, skip=(), shrinks=
     def attempt(sel, fl, tries, effort=1, small=None):
         for all_ in (True, False):
             h = homes(sel, all_)
-            try: return solve(p, layout(p, h, fl, skip), sel, rng, tries, effort if abc else -1, homes_of=h, small=small)
+            try: return solve(p, layout(p, h, fl, skip, far), sel, rng, tries, effort if abc else -1, homes_of=h, small=small)
             except CompileError: pass
     sel, fl = list(ok), set()
     best = attempt(sel, fl, tries)

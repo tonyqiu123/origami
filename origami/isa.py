@@ -10,7 +10,8 @@ OP = {n: i for i, n in enumerate(OPS)}
 
 # byte addresses
 FLAGS, PAGE = 0, 1
-PIN_UIO, PIN_UI, IN_DATA, LIVE, OUT, OE, UO, OUT_DATA = 24, 25, 26, 27, 28, 29, 30, 31
+PIN_UIO, PIN_UI, IN_DATA, PEER, OUT, OE, UO, OUT_DATA = 24, 25, 26, 27, 28, 29, 30, 31
+SHARE = 23         # the neighbour sees this byte as its byte 27
 # bit addresses
 ONE = 0
 IN_VALID, OUT_READY, CARRY = 8 * PIN_UI + 5, 8 * PIN_UI + 6, 8 * PIN_UI + 7

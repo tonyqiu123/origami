@@ -66,7 +66,7 @@ def chain(words, d, commit):
     for k, w in enumerate(words):
         v.append(f"""module word_{k}(input [183:0] st, input [6:0] fl, input c, input [31:0] si, so,
   output [183:0] st_n, output [6:0] fl_n, output c_n, output [31:0] so_n, output commit, last);
-  origami_exec x(.word(64'h{w.encode():016x}), .st(st), .flags(fl), .carry(c), .specin(si), .specout(so),
+  origami_exec x(.word(64'h{w.encode():016x}), .valid(1'b1), .st(st), .flags(fl), .carry(c), .specin(si), .specout(so),
     .st_n(st_n), .flags_n(fl_n), .carry_n(c_n), .specout_n(so_n), .commit(commit), .last(last), .a_byte());
 endmodule""")
     n = len(words)

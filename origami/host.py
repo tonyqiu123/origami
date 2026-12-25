@@ -7,10 +7,11 @@ from . import isa
 from .isa import OP, Word
 
 PROG, RUN, CFG, SEND, PEEK, RECV, READ = range(1, 8)
-MODE, PERIOD, FRAC, LOCK_AT, LOCK_WIN, WATCH, OWN, SRC, STROBE = 0, 1, 3, 4, 5, 6, 8, 10, 11
+MODE, PERIOD, FRAC, LOCK_AT, LOCK_WIN, WATCH, OWN, SRC, STROBE, PEER = 0, 1, 3, 4, 5, 6, 8, 10, 11, 12
 IRQ = 16
 RUNNING, TIMER, EVENT, LOCK, RISE, FALL = 1, 2, 4, 8, 16, 32
 STEP, CLEAR_LATE, CLEAR_LINKS = 1, 2, 4
+FOLLOW = 4
 
 
 def cmd(op, sheet, addr=0, data=b''): return bytes([op << 4 | sheet, addr]) + bytes(data)
