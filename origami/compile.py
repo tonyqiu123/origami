@@ -657,8 +657,9 @@ def layout(p, units, in_flags, skip=(), far=False):
 class Program:
     """The operations of one pass, before scheduling."""
 
-    def __init__(self, p, L, units, effort=1, homes_of=None, small=None, tests=False):
-        """tests: comparisons of bytes with constants are byte operations from the start, and not only where resub.py finds a use for one."""
+    def __init__(self, p, L, units, effort=1, homes_of=None, small=None, tests=False, first=False):
+        """tests: comparisons of bytes with constants are byte operations from the start, and not only where resub.py finds a use for one.
+        first: the logic of the pins gets as few tables as it can, and the rest may only use them. Shared logic is shorter as a whole, but the pins wait longer for it."""
         g = p.g
         self.p, self.L, self.ops = p, L, []
         node_addr = dict(p.addr_of_pi)
@@ -694,9 +695,23 @@ class Program:
         nbytes = sum(len(u.choices) for u in units)
         extras = compares(p, homes_of or units) + bit_reads(p, homes_of or units) if tests or small is not None else []
         size = [len(f) for _, f in extras]
-        luts, outs = map_tests(p, self.targets, effort, [l for l, _ in extras], size, nbytes) if tests else g.map_luts(self.targets, 3, effort)
-        if small is not None:
-            luts, outs = shrink(p, self.targets, luts, outs, small, extras=[l for l, _ in extras], sizes=size, nbytes=nbytes)
+
+        def tables(which, nbytes, luts=(), outs=(), frozen=()):
+            """Tables for some of the targets, next to those that are there already."""
+            lits = [self.targets[k] for k in which]
+            new, ends = map_tests(p, lits, effort, [l for l, _ in extras], size, nbytes) if tests else g.map_luts(lits, 3, effort)
+            base = 1 + max((i for i, _, _ in luts), default=-1)
+            ref = lambda r: ('lut', r[1] + base, *r[2:]) if r[0] == 'lut' else r
+            luts, outs = [*luts, *((i + base, [ref(x) for x in ins], tt) for i, ins, tt in new)], {**dict(outs), **{k: ref(o) for k, o in zip(which, ends)}}
+            if small is not None:
+                ks = sorted(outs)
+                luts, ends = shrink(p, [self.targets[k] for k in ks], luts, [outs[k] for k in ks], small, extras=[l for l, _ in extras], sizes=size, nbytes=nbytes, frozen=frozen)
+                outs = dict(zip(ks, ends))
+            return luts, outs
+        pins = [k for k, (_, w) in enumerate(want) if w[0] == 'port' and is_pin(w[1])] if first else []
+        luts, outs = tables(pins, 0) if pins else ([], {})
+        luts, outs = tables([k for k in range(len(want)) if k not in pins], nbytes, luts, outs, [i for i, _, _ in luts])
+        outs = [outs[k] for k in range(len(want))]
         self.nlut_logic = len(luts)
         # ---- tables
         vals = {}
@@ -1241,9 +1256,9 @@ class Result:
     pass
 
 
-def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, small=None, tests=False):
-    """small: a seed for resub.shrink, or None to use the mapper's tables as they are. tests: see Program."""
-    prog = Program(p, L, units, effort, homes_of, small, tests)
+def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, small=None, tests=False, first=False):
+    """small: a seed for resub.shrink, or None to use the mapper's tables as they are. tests, first: see Program."""
+    prog = Program(p, L, units, effort, homes_of, small, tests, first)
     r = None
     if commits is None: commits = [None] if not prog.commit_needed or p.after else [0] if not prog.port_ops else COMMITS
     # with `level`, every page has to be as long as the word in which the slowest one shows its pins, so an early commit saves words in all of them
@@ -1351,7 +1366,7 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
     if crc: units = with_crc(units, list(views.values()), crc)
     byte_choices(p, units, lambda *a: None)
 
-    def pages(L, tries, commit, effort, only=None, start=None):
+    def pages(L, tries, commit, effort, only=None, again=0):
         out = {}
         for v, q in views.items():
             if only is not None and v not in only: continue
@@ -1366,24 +1381,24 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
             groups = links(q, mine, srcs)
             all_ = first(ok, groups)
             best = None
-            for tests in (False, True):         # start from scratch both ways, a good beginning can lead to a bad end
-                mine_, now = list(all_), solve(q, L, all_, rng, tries, effort, [commit], mine, tests=tests)
+            for tests, early in [(t, e) for e in (False, True)[:1 + p.level] for t in (False, True)]:    # start from scratch in each way, a good beginning can lead to a bad end
+                mine_, now = list(all_), solve(q, L, all_, rng, tries, effort, [commit], mine, tests=tests, first=early)
                 k = 0
                 while True:
                     todo = [s for _, s in moves(mine_, ok, groups)][k:]
                     if not todo: break
-                    r = solve(q, L, todo[0], rng, tries // 2, effort, [commit], mine, tests=tests)
+                    r = solve(q, L, todo[0], rng, tries // 2, effort, [commit], mine, tests=tests, first=early)
                     if r and (now is None or r.size < now.size): now, mine_ = r, todo[0]
                     else: k += 1
-                if now and (best is None or now.size < best.size): best, sel = now, mine_
+                if now and (best is None or now.size < best.size): best, sel, ahead = now, mine_, early
             if best is None: return None
             before = best.counts
             for k in range(shrinks if commit == last_commit else 0):
                 for t in (False, True):
-                    r = solve(q, L, sel, rng, tries * 2, 1 + k % 2 if abc else -1, [commit], mine, seed + k, t)
+                    r = solve(q, L, sel, rng, tries * 2, 1 + k % 2 if abc else -1, [commit], mine, seed + k + shrinks * again, t, ahead)
                     if r and r.size < best.size: best = r
             best.p = q; out[v] = best
-            say('  page', v, best.n, best.counts, 'operations before', before)
+            say('  page', v, best.n, best.counts, 'operations before', before, 'pins in word', best.s.commit, 'pins first' * ahead)
         return out
     L = layout(p, units, set(), skip, far)
     need = any(map(is_pin, p.out)) and not p.after
@@ -1394,6 +1409,12 @@ def compile_paged(p, reg, seed=1, tries=60, verbose=False, abc=True, shrinks=2, 
     else: raise CompileError('no schedule found')
     res = pages(L, tries, c, 1 if abc else -1)
     if not res: raise CompileError('no schedule found')
+    if p.level:                                 # every page shows its pins as late as the slowest one, so that one is worth more tries
+        for k in range(1, 9):
+            v = max(res, key=lambda v: (res[v].s.commit, res[v].n))
+            r = pages(L, tries, c, 1 if abc else -1, {v}, k)
+            if r and r[v].size < res[v].size: res[v] = r[v]
+            say('  again', k, 'page', v, 'pins in word', res[v].s.commit, 'length', res[v].n)
     best = Result()
     best.p, best.L, best.pages, best.reg, best.s = p, L, res, reg, next(iter(res.values())).s
     best.units = units
