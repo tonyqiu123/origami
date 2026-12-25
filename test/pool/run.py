@@ -38,7 +38,7 @@ def run(program, core, extra):
             log_file=build + '/build.log')
     bench = os.path.join(ROOT, 'cores', 'bench')
     res = r.test(hdl_toplevel=name, test_module='shell_sim', test_dir=bench, build_dir=build, log_file=build + '/test.log', results_xml=build + '/results.xml',
-                 extra_env={'CORE': name, 'PYTHONPATH': bench, **extra})
+                 extra_env={'CORE': name, 'PYTHONPATH': bench, 'LINK': '4', **extra})     # a link of the chip takes four bytes ahead
     return open(res).read(), open(build + '/test.log').read(), j
 
 

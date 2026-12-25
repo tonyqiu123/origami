@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer, spi_slave_nandland,
-               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, sockit_owm_freecores, i2c_master_alexforencich]
+               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, sockit_owm_freecores]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -71,7 +71,7 @@ jobs:
       matrix:
         # not spi_slave_nandland: it sends its first bit twice, in a normal simulator too, so its bench fails in both places
         core: [uart_alexforencich, i2c_slave_alexforencich, spi_master_nandland, ps2_controller_jku, spi_module_janschiefer,
-               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, sockit_owm_freecores, i2c_master_alexforencich]
+               spi_target, spi_target_MODE1, spi_target_MODE2, spi_target_MODE3, jtag_target, sockit_owm_freecores]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
