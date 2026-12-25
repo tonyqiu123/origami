@@ -157,10 +157,14 @@ module {j['name']} (
     end
     always @(negedge fclk) begin push = want_push; pop = want_pop; want_push = 0; want_pop = 0; end
 
-    // what the host does: program, starting state, starting pins, settings, run
+    // what the host does: program, starting state, starting pins, settings, run. rst resets the whole chip, so it starts the program again at any time
     initial begin #1;
         pin_q = 22'h{first:x};     // see the note on starting pins above
 {nl.join(mem)}
+    end
+    always @(posedge rst) begin
+        rst_n = 0;
+        #1 pin_q = 22'h{first:x};
     end
     always @(negedge rst) begin
         @(negedge fclk) rst_n = 1;

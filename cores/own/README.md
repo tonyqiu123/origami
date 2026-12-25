@@ -7,7 +7,8 @@ Each module has the ports of a shell (SPEC.md section 5), runs in any simulator,
 
 **spi_target**: the comment at the top of `spi_target.v`.
 
-**usb_receiver**: the comment at the top of `usb_receiver.v`. It listens to a low-speed USB bus and checks each packet. It never drives the bus, so it is not a USB device.
+**usb_receiver**: the comment at the top of `usb_receiver.v`. It listens to a low-speed USB bus and hands over the bits of each packet. The host
+checks PID and check sums. It never drives the bus, so it is not a USB device.
 
 **jtag_target**: a JTAG test access port (IEEE 1149.1). `clk` samples the bus, so half a period of TCK must be longer than one clock plus the
 time an output takes to appear. Pins: tck = `ui_in[0]`, tms = `ui_in[1]`, tdi = `ui_in[2]`, tdo = `uio[0]`, driven only in Shift-IR and Shift-DR.
@@ -20,8 +21,8 @@ instruction register has 4 bits and reads 0001 when captured. All registers shif
 | 0010 DATA | 8 bits. Capture-DR takes a byte from `in_*`, or 0 if there is none. Update-DR puts the byte that was shifted in on `out_*` |
 | all others, BYPASS | 1 bit, captured as 0 |
 
-**swd_target**: a serial wire debug port, protocol version 1 (ARM IHI 0031), without multidrop. `clk` samples the bus as above. Pins: swclk =
-`ui_in[0]`, swdio = `uio[0]`, which needs a pull-up. After a line reset (at least 50 clocks with SWDIO at 1, then at least 2 at 0) it answers
+**swd_target**: a serial wire debug port, protocol version 1 (ARM IHI 0031), without multidrop. `clk` is SWCLK, as in the debug ports of real chips.
+On the chip SWCLK is on `ui_in[0]`, and the sheet makes one pass for each of its rising edges. Pin: swdio = `uio[0]`, which needs a pull-up. After a line reset (at least 50 clocks with SWDIO at 1, then at least 2 at 0) it answers
 requests with good parity and stop bits. It does not answer a request with a wrong parity, stop or park bit, and then waits for a line reset.
 One clock of turnaround. It never answers WAIT. A write whose data has a wrong parity bit has no effect except that WDATAERR becomes 1. While
 WDATAERR is 1, every request except a read of DPIDR or CTRL/STAT and a write of ABORT gets the answer FAULT, without a data phase, and has no

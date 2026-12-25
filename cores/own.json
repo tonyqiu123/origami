@@ -156,7 +156,7 @@
    "variants": [
     {}
    ],
-   "status": "no simulation yet",
+   "status": "rewritten on Dec 25, its bench has to be run again",
    "lock_on": {
     "pin": "ui_in[0]",
     "edges": "both",
