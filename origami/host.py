@@ -44,8 +44,9 @@ def registers(j, state):
 
 
 def load(sheet, words, image, own_uio=0, own_uo=0, at=0):
-    """Stop the sheet, write the program and the starting state, then show the starting pin values."""
-    out = [config(sheet, MODE, 0), config(sheet, STROBE, CLEAR_LATE | CLEAR_LINKS)]
+    """Stop the sheet, write the program and the starting state, then show the starting pin values. A sheet that follows its neighbour stops only when
+    it no longer follows."""
+    out = [config(sheet, MODE, 0), config(sheet, PEER, 0), config(sheet, STROBE, CLEAR_LATE | CLEAR_LINKS)]
     out.append(cmd(PROG, sheet, at, b''.join((w if isinstance(w, int) else w.encode()).to_bytes(8, 'big') for w in words)))
     init = [ldi(b, image[b]) for b in range(32) if not 24 <= b < 28]
     out.append(config(sheet, OWN, own_uio, own_uo))
@@ -65,7 +66,7 @@ def load_program(j, sheets):
     parts = j.get('sheets', [j])
     assert len(sheets) == len(parts)
     out = []
-    for s, x in zip(sheets, parts): out += load(s, [int(w, 16) for w in x['words']], x['image'], x['own']['uio'], x['own']['uo']) + [config(s, PEER, 0)]
+    for s, x in zip(sheets, parts): out += load(s, [int(w, 16) for w in x['words']], x['image'], x['own']['uio'], x['own']['uo'])
     if len(parts) == 2:                         # each sees the other, and the second starts its passes with the first
         out += [config(sheets[0], PEER, sheets[1]), config(sheets[1], PEER, FOLLOW | sheets[0]), config(sheets[1], MODE, RUNNING)]
     return out
@@ -104,8 +105,8 @@ def commit_words(j):
 def lock_settings(clock_hz, virtual_hz, j):
     """(watched pins, mode bits, lock_at) for a virtual clock that restarts at edges of a pin. j['lock_on']: {'pin': 'ui_in[0]', 'edges': 'rise', 'fall'
     or 'both', 'after': the part of a virtual clock from an edge to the next tick}. A tick samples the pins lock_at + 1 clocks after the edge.
-    With 'to': 'output' the time counts from the edge at the pin to the change that the tick makes at the pins. The way in takes 2 or 3 clocks, and
-    word k of a pass shows its pins 3 + k clocks after the tick. That is taken off."""
+    With 'to': 'output' the time counts from the edge at the pin to the change that the tick makes at the pins. The way in takes 1 to 2 clocks, and
+    word k of a pass shows its pins 3 + k clocks after the tick. The longer way, 5 + k, is taken off."""
     lock = j['lock_on']
     way = 5 + max(commit_words(j)) if lock.get('to') == 'output' else 0
     at = round(clock_hz / virtual_hz * lock['after']) - 1 - way

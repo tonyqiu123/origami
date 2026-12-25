@@ -91,7 +91,7 @@ Each sheet picks its clock source:
 | One edge of a pin | a core whose clock is a pin | `posedge sck` |
 | Every edge of a set of pins | our SPI, JTAG and SWD targets | `@(sck or cs_n)` |
 
-If a tick comes before the last pass is finished, a sticky error flag is set. It is never hidden.
+If a tick comes before the last pass is finished, a sticky error flag is set. Only the host clears it.
 
 ### Pages
 A pass starts at an address held in the state and runs to an end mark. The compiler can make one page for each state of your state
@@ -252,9 +252,12 @@ An open I2S receiver is of the second kind.
 make every page show its pins in the same word.
 
 ### Pins before a program runs
-An output changes only when its owner commits. From chip reset until the first commit of its program a `uo` pin is therefore 0 and a `uio`
+An output changes only when its owner commits. A commit shows the pin bytes as they are after the same word. From chip reset until the first commit of its program a `uo` pin is therefore 0 and a `uio`
 pin is not driven. A line that must rest at 1 from power-up, such as a UART's TXD, looks like a break to the other side during that
 time. Put such a line on a `uio` pin with a pull-up, or connect the other side after the program has started.
+
+A `uio` pin that loses its last owner is released, and the next owner does not drive it before its own first commit. So a new program never shows a level that an old one left
+there. A `uo` pin has no such state: it keeps the last level until its new owner commits.
 
 ### Host port
 SPI mode 0, highest bit first, up to 8 MHz. One transfer is a command byte, an address byte and data, all while select is low. The command byte holds the operation in
@@ -285,14 +288,14 @@ In each transfer the chip answers with two bytes of its own before the data: fir
 | 10 | link source | bit 2: link in takes its bytes from the link out of the sheet in bits 1 to 0, not from the host |
 | 11 | strobes | bit 0 one pass now, bit 1 clear the late flag, bit 2 empty the links |
 | 12 | neighbour | bits 1 to 0: the sheet whose byte 23 is read as byte 27. Bit 2: start each pass together with it |
-| 16 | interrupt | for the whole chip. Bits 3 to 0: link out of the sheet has data. Bits 7 to 4: link in has room |
+| 16 | interrupt | for the whole chip. Bits 3 to 0: link out of the sheet has data. Bits 7 to 4: link in holds less than 15 bytes |
 
 A pass sees the pins as they were at the clock in which it was started, after the two flip-flops of the synchroniser. An edge and a tick in the same clock make one pass, D + 1
 clocks after the edge. So a design with a locked clock never sees the new level of the pin earlier than that. Our I2C controller depends on it: it is how SCL is high for a full clock
 after a target has let go of it.
 
-The way from a pin through a pass to another pin is not free. An edge takes 2 or 3 clocks to arrive, and word k of a pass shows its pins 3 + k clocks after the tick. For the I2C
-controller at 100 kHz that is 34 clocks, and SCL ran at 94.1 kHz until the host took them off the lock delay. The delay is the same in every pass, because a pass has no branches, so
+The way from a pin through a pass to another pin is not free. An edge takes 1 to 2 clocks to arrive: a pin that is new at a rising edge of the chip clock starts its pass one clock
+later. Word k of a pass shows its pins 3 + k clocks after the tick. For the I2C controller at 100 kHz that is up to 34 clocks, and SCL ran at 94.1 kHz until the host took them off the lock delay. The delay is the same in every pass, because a pass has no branches, so
 `origami/host.py` can work it out from the program file.
 
 **Passes and ticks**
@@ -303,8 +306,11 @@ controller at 100 kHz that is 34 clocks, and SCL ran at 94.1 kHz until the host 
 - Clearing the run bit lets the pass that has begun run to its end, and also one that waits. That takes at most 520 clocks, and normally one pass.
 - Bits 1 and 2 of the mode add up: a pass at each tick of the free-running clock and one at each watched edge. Bit 3 moves the free-running clock, so it does nothing without bit 1.
   With all three, an edge starts a pass at once, and the free-running clock goes on D + 1 clocks after the edge. Bits 4 and 5 hold for bits 2 and 3 alike.
-- The fractions of a clock are added up, and an edge that moves the clock does not clear their sum.
-- A sheet that follows its neighbour (setting 12, bit 2) needs no clock of its own. Its mode is 1. Its own ticks would start nothing and only set its late flag.
+- The fractions of a clock are added up, and an edge that moves the clock does not clear their sum. A tick that gives way to an edge in the same clock still adds its fraction. The sum is 0
+  when the run bit is set.
+- A sheet that follows its neighbour (setting 12, bit 2) needs no clock of its own. Its own ticks, and the strobe for one pass, do nothing and are not kept. Its run bit does not
+  stop it: it follows with mode 0 too. To stop it, stop the neighbour or clear setting 12. Set its mode to 1 while it runs, so that operation 5 keeps its value.
+- If a tick is late in the very clock in which the host clears the late flag, the flag stays set.
 
 **Transfers**
 

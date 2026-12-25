@@ -1,10 +1,10 @@
 // What the per-program proof takes for granted about src/sheet.v, proved here for every program and every input:
 //   1. After a tick is taken, the words at page, page + 1, ... execute in consecutive clocks, up to the end mark, and then nothing.
-//   2. A tick that arrives during a pass is not lost, and `late` shows it.
+//   2. A tick that arrives during a pass is not lost, and `late` shows it, also if the host clears the flag in that very clock.
 //   3. Inputs are those of the clock in which the pass was started, and stay so for the whole pass.
 //   4. State changes only when a word executes.
 //   5. A sheet that follows its neighbour takes its pass in the same clock as the neighbour, so word k of both executes in the same clock.
-//      If its own pass is not over by then, `late` shows it.
+//      If its own pass is not over by then, `late` shows it. Its own ticks do nothing, and none of them waits until it stops following.
 //   6. An edge of a locked clock sets the counter to the whole lock delay, all 16 bits, and the counter ticks at 0.
 // The program memory is free. One address `a` with one content `w`, both arbitrary, stands for all of them.
 //
@@ -41,7 +41,7 @@
         d_a <= f_take ? page : d_a + 8'd1;
         x_v <= d_v; x_a <= d_a;
         x_inj <= inj; x_inj_word <= inj_word;
-        f_wait <= !f_take & (f_wait | tick);
+        f_wait <= !f_take & !follow & (f_wait | tick);
     end
 
     reg f_past = 0; always @(posedge clk) f_past <= rst_n;
@@ -52,8 +52,12 @@
         assert (act == d_v);
         assert (pend == f_wait);
         assert (own_start == f_own);
-        if (f_past && $past(tick) && $past(d_v) && !$past(d_end) && !$past(clear)) assert (late);
-        if (f_past && $past(f_take) && $past(d_v) && !$past(d_end) && !$past(clear)) assert (late);
+        if (f_past && $past(tick) && !$past(follow) && $past(d_v) && !$past(d_end)) assert (late);
+        if (f_past && $past(f_take) && $past(d_v) && !$past(d_end)) assert (late);
+        if (f_past && $past(late) && !$past(clear)) assert (late);
+        if (f_past && $past(clear) && ($past(!d_v) || $past(d_end))) assert (!late);
+        if (f_past && !$past(late) && late) assert ($past(d_v) && !$past(d_end) && ($past(f_take) || ($past(tick) && !$past(follow))));
+        if (f_past && $past(follow)) assert (!pend);
         // the page byte that counts is the one after the last word but one
         if (f_past && $past(f_take)) assert (f_ra == st[7:0]);
         // sampled inputs change only when word 0 is at the memory output

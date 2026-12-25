@@ -12,9 +12,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(os.path.dirname(HERE), 'src')
 WORK = os.path.join(os.path.dirname(HERE), 'build', 'planted_rtl')
 FAULTS = [
-    ('a tick during a pass is forgotten', 'pend  <= ~start & (pend | tick);', 'pend  <= 1\'b0;'),
-    ('a waiting tick starts two passes', 'pend  <= ~start & (pend | tick);', 'pend  <= pend | tick;'),
-    ('late is never set', 'late  <= ~clear & (late | ((tick | start) & ~idle));', 'late  <= 1\'b0;'),
+    ('a tick during a pass is forgotten', 'pend  <= ~start & ~follow & (pend | tick);', 'pend  <= 1\'b0;'),
+    ('a waiting tick starts two passes', 'pend  <= ~start & ~follow & (pend | tick);', 'pend  <= ~follow & (pend | tick);'),
+    ('a tick of a follower waits until it stops following', 'pend  <= ~start & ~follow & (pend | tick);', 'pend  <= ~start & (pend | tick);'),
+    ('late is never set', 'late  <= (late & ~clear) | (((tick & ~follow) | start) & ~idle);', 'late  <= 1\'b0;'),
+    ('late is lost if the host clears it in the same clock', 'late  <= (late & ~clear) | (((tick & ~follow) | start) & ~idle);', 'late  <= ~clear & (late | (((tick & ~follow) | start) & ~idle));'),
+    ('the host cannot clear late', '(late & ~clear)', 'late'),
+    ('a follower is late by its own ticks', '((tick & ~follow) | start)', '(tick | start)'),
     ('a pass goes on after the end mark', 'wire         idle   = ~act | ending;', 'wire         idle   = ~act;'),
     ('the end mark in the fetch misses one bit', "wire         ending = act & (mem_q[22:15] == 8'hF8);", "wire         ending = act & (mem_q[22:16] == 7'h7C);"),
     ('the next page is read before the last write to it', 'assign page     = st_n[7:0];', 'assign page     = st[7:0];'),
@@ -23,7 +27,7 @@ FAULTS = [
     ('inputs are sampled one word late', 'first <= start;', 'first <= first_d; first_d <= start;'),
     ('state changes without a word', '.valid(irv)', '.valid(irv | tick)'),
     ('a follower starts by itself', 'wire         start  = follow ? peer_start : own_start;', 'wire         start  = own_start;'),
-    ('a follower that is started too early does not say so', '((tick | start) & ~idle)', '(tick & ~idle)'),
+    ('a follower that is started too early does not say so', '(((tick & ~follow) | start) & ~idle)', '((tick & ~follow) & ~idle)'),
     ('a locked clock ticks in the clock of its edge', ' & ~(lock_en & pedge)', ''),
     ('the lock delay loses its high byte', 'cnt <= lock_at;', "cnt <= {8'd0, lock_at[7:0]};"),
     ('inputs are those of the clock after the tick', 'pin_s <= pin_q;', 'pin_s <= pins;'),
