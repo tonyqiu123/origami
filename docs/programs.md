@@ -81,3 +81,25 @@ To run it on a board, pack `build/dial.json` as above. The `quick_start` job of 
 - **`--ticks`** is for a target on somebody else's bus, with the pins of the bus: `--ticks 'ui_in[0],ui_in[2]'`. The design then runs once at every edge of them, and answers in the same pass.
 
 An open core goes unchanged into such a module, with its settings tied to constants. The files in [cores/shells](../cores/shells) are examples of that.
+
+## Word by word
+
+Verilog is not a must. The compiler has an assembler next to it, for a program written by hand and for a look at what the compiler made. Its language is described at the top of
+[origami/asm.py](../origami/asm.py), and the instruction set in [SPEC.md, section 4](../SPEC.md).
+
+    python -m origami list programs/uart_alexforencich.json                       # the words of a program
+    python -m origami asm docs/example/uart_tx.s -o build/uart_tx.json            # a UART transmitter in six words
+    (cd test && make COCOTB_TEST_MODULES=test_asm)                                # it sends on the chip's RTL, and a UART model listens
+
+This is the whole of [docs/example/uart_tx.s](example/uart_tx.s) without its names and comments. One line is one clock of the chip, with a bit operation on one side and a byte operation on the other:
+
+```
+idle = (left == 0)              | commit
+first = idle & ready            | if !idle left = left add -1
+txd = !first & (idle | b2.0)    | if !idle data = data shr fill 1
+pop = first                     | if first data = B26
+if first left = 9
+end
+```
+
+One pass sends one bit, so it also runs at 6 Mbaud. What is lost is the proof: there is no Verilog to compare with, so this program is only tested.

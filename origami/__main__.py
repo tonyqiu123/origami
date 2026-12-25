@@ -1,16 +1,22 @@
 """python -m origami build --top NAME file.v ... --clock HZ [--prove] [-o program.json]      Verilog into a program
 python -m origami build --top NAME file.v ... --clock HZ --search [-o program.json]       the same, and it looks for the options by itself
 python -m origami pack program.json[@pin=pin,...] ... -o set.ori                          programs into one file for a board
-python -m origami list program.json                                                       print the words
+python -m origami list program.json                                                       print the words, in the language of the assembler
+python -m origami asm program.s -o program.json                                           a program written by hand, see origami/asm.py
 """
 import argparse
 import json
 import os
 import sys
 
-from . import isa
+from . import asm
 
 CHIP_HZ = 60e6
+
+
+def write(j, path):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, 'w') as f: json.dump(j, f, indent=1)
 
 
 def main():
@@ -27,6 +33,7 @@ def main():
     b.add_argument('--clock', type=float, metavar='HZ', help='the clock that the design needs. Without --ticks the chip makes it')
     b.add_argument('--ticks', metavar='PIN,PIN', help='run the design at every edge of these pins instead, for a target on a bus: ui_in[0],ui_in[1]')
     l = sub.add_parser('list', help='print a program'); l.add_argument('program')
+    s = sub.add_parser('asm', help='assemble a program that is written word by word'); s.add_argument('source'); s.add_argument('-o', '--out', required=True)
     k = sub.add_parser('pack', help='put programs into one file of SPI transfers for tools/board/origami_board.py')
     k.add_argument('programs', nargs='+', metavar='PROGRAM[@PIN=PIN,...]', help='a program file, and where its pins move: can.json@ui_in[0]=ui_in[1]')
     k.add_argument('-o', '--out', required=True); k.add_argument('--chip-clock', type=float, default=60e6, metavar='HZ')
@@ -34,11 +41,12 @@ def main():
     if o.cmd == 'pack':
         from .pack import pack
         return pack(o.programs, o.out, o.chip_clock)
-    if o.cmd == 'list':
-        j = json.load(open(o.program))
-        for s in j.get('sheets', [j]):
-            for k, w in enumerate(s['words']): print(f'{k:3} {w}  {isa.Word.decode(int(w, 16)).text()}')
-        return
+    if o.cmd == 'list': return print(asm.listing(json.load(open(o.program))))
+    if o.cmd == 'asm':
+        try: j = asm.from_file(o.source)
+        except asm.AsmError as e: print(f'{o.source}: {e}'); return 1
+        print(f'{j["name"]}: {j["longest_pass"]} words a pass, {len(j["words"])} in all')
+        return write(j, o.out)
     from .build import as_dict, build                       # these need the solver, the commands above do not
     kv = lambda xs: {k: int(v, 0) for k, v in (x.split('=') for x in xs)}
     if o.search:
@@ -55,9 +63,7 @@ def main():
     if o.clock:
         j['virtual_clock_hz'] = o.clock
         print(f'{o.top}: {CHIP_HZ / r.n:,.0f} clocks a second are possible at {CHIP_HZ / 1e6:.0f} MHz, {o.clock:,.0f} are needed: {"fast enough" if r.n * o.clock <= CHIP_HZ else "TOO SLOW"}')
-    if o.out:
-        os.makedirs(os.path.dirname(os.path.abspath(o.out)), exist_ok=True)
-        json.dump(j, open(o.out, 'w'), indent=1)
+    if o.out: write(j, o.out)
     return int(bool(o.clock) and r.n * o.clock > CHIP_HZ)
 
 
