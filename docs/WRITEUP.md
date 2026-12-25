@@ -16,16 +16,18 @@ protocol you load a different design. That design can be one that somebody else 
 
 ## What we can show
 
-| Claim | Evidence |
-|---|---|
-| Ten protocols run: UART, I2C, SPI, JTAG, SWD, CAN 2.0, low-speed USB (receive), I2S, 1-Wire, PS/2 | table in [SPEC.md, section 12](../SPEC.md), with the slots of each |
-| Every program is proved equal to its Verilog, for all states and inputs | `python programs/build.py --published`, on every push |
-| Every program passes its protocol bench on the chip's RTL | `on_chip` jobs of the `prove` workflow |
-| Two designs run at the same time | `test/test_together.py`, through the pins only |
-| The layout passes the Tiny Tapeout flow | `gds` workflow: layout, precheck, gate-level test, viewer |
-| The checks can fail | planted faults at every level, see below |
+| Claim | Evidence | Limits |
+|---|---|---|
+| Ten protocols run: UART, I2C, SPI, JTAG, SWD, CAN 2.0, low-speed USB, I2S, 1-Wire, PS/2 | table in [SPEC.md, section 12](../SPEC.md), with the slots of each | USB only receives: it hands every packet to the host and is not a device. PS/2 only receives. CAN stops at 500 kbit/s, and the host counts its errors. Two programs, an open SPI controller and our SPI target, have one slot to spare |
+| Eight of the fifteen programs are open cores, unchanged | [cores/pool.json](../cores/pool.json) has each one with its commit | Many open cores do not fit. An I2C controller needs 207 slots of 150, a WS2812 driver 16 of 8, and a CAN controller has more state than two sheets. The other seven programs are small cores that we wrote |
+| It can do protocols that it was not designed for | a hold-out test after the RTL is frozen: five protocols that we have not looked at, drawn by a public random number, one attempt each | **Not run yet.** We knew every core above while we designed the chip, so the table above does not answer this question |
+| Every program is proved equal to its Verilog, for all states and inputs | `python programs/build.py --published`, on every push | The proof starts from the netlist that Yosys makes of the Verilog. That this netlist is right is tested, not proved. And a program is only as good as its source: one open SPI target is proved, and it sends its first bit twice, here and in every other simulator |
+| Every program passes its protocol bench on the chip's RTL | `on_chip` jobs of the `prove` workflow | A simulation, with models of the other devices. Nothing has run on silicon or on a board |
+| Two designs run at the same time | `test/test_together.py`, through the pins only | The host has to keep up with both. A design that needs two sheets has the chip for itself |
+| The layout passes the Tiny Tapeout flow, and its gates are proved equal to the RTL | `gds` workflow: layout, precheck, gate-level test, viewer, netlist | Two sheets. We planned four, and three did not come out reliably either |
+| The checks can fail | planted faults at every level, see below | They show that a check sees the faults we thought of |
 
-No chip exists yet. Everything here is simulation, proof or layout. Every number has its command or its run in [VERIFIED.md](../VERIFIED.md).
+Every number has its command or its run in [VERIFIED.md](../VERIFIED.md).
 
 ## Why this design
 
@@ -38,7 +40,8 @@ on GitHub.
 The second is trust. A program for a protocol processor can only be tested. The meaning of ours is given by Verilog, so a SAT solver can compare the two completely. That matters when an AI
 wrote the compiler.
 
-The price is speed. The longest list decides how fast a design may run, and at 60 MHz a 1 MHz design has 60 slots. Ethernet at 10 Mbit/s and full-speed USB are out of reach.
+The price is speed. The longest list decides how fast a design may run, and at 60 MHz a 1 MHz design has 60 slots. Ethernet at 10 Mbit/s and full-speed USB are out of reach. A design also has to fit into 24
+bytes of state and 256 words, or twice that on both sheets.
 
 ## The hardware
 
@@ -97,13 +100,6 @@ unknown there; that rule is now written down.
 
 **A host that was too slow.** With UART, SWD and USB together, 2 of 110 USB packets were damaged. The chip was right. Our host looked at the USB link too rarely, and a link held only four bytes. The host now looks
 more often. With two sheets there was room for more, so a link now holds 16 bytes.
-
-## What it cannot do
-
-- Designs that need more than 256 words, 24 bytes of state, or a faster clock than their longest list allows. Two sheets double the words and the state.
-- USB as a device, Ethernet, WS2812 with the open core we tried. The reasons and numbers are in SPEC.md, sections 8 and 12.
-- CAN at 1 Mbit/s. Our CAN node also leaves the counting of errors to the host.
-- One open SPI target is proved and still useless: it sends its first bit twice, in any simulator. The proof says that a program equals its source, not that the source is right.
 
 ## Work of others that this rests on
 

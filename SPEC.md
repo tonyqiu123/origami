@@ -382,8 +382,10 @@ few bit times, and that has not been built.
 **Whose cores.** Most of the Verilog is other people's, unchanged, and is listed in `cores/pool.json`. Where no open core fits, there are small cores of our
 own in `cores/own/`. They are ordinary Verilog and pass the same bench in a normal simulator. Every table in this project says which are ours.
 
-**The flexibility test.** After the RTL is frozen we fix a public pool of open-source protocol cores and compile all of them. We
-report how many fit, how many do not, and why. A few are then drawn with a public random number and run end to end.
+**The hold-out test.** Every core so far was known while the chip was designed, so none of them shows that it can do what it was not designed for. After the RTL and the
+compiler are frozen, five open cores of five protocols that we have neither tried nor read are drawn with a public random number. The rules are in `cores/draw.py`, and they are
+committed before anybody searches for a core. Each core is compiled, proved and run once, with the same steps for all. All five results go into the README, the failures with their reason.
+The RTL does not change afterwards.
 
 ### What it cannot do
 - Latches, or asynchronous paths from pin to pin. Several clocks in one module only at low speed, and by the rules in section 5.
@@ -437,7 +439,7 @@ compiled, only three do: this one, and an open SPI target and an open JTAG targe
 | Dec 26 | One open UART core, unchanged: compiled, proved, and passing its own test bench on the RTL. One sheet through layout and precheck on GitHub Actions |
 | Dec 27 | **Go or no-go** in section 12, with measured slot counts for UART, SPI and I2C |
 | Dec 28 to Jan 2 | CAN on the chip. More open cores compiled, instruction set tuned. Faults planted in every check. Loader and examples for a real board |
-| Jan 3 to 4 | RTL frozen. Flexibility test drawn and run |
+| Jan 3 to 4 | RTL and compiler frozen. Hold-out test drawn and run |
 | Jan 5 to 6 | Final layout, gate-level tests, equivalence, planted bugs |
 | Jan 7 to 8 | Write-up, datasheet, examples. **Submittable** |
 | Jan 9 to 17 | Faster programs, more cores, a second reader for the write-up |

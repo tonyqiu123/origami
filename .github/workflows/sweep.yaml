@@ -6,6 +6,7 @@ on:
       cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
       starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
       count: { description: 'Seeds in each job', default: '2' }
+      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
       sheets: { description: '2 spreads each core over two sheets', default: '1' }
 env:
   OSS_CAD: '2026-12-24'
@@ -22,7 +23,7 @@ jobs:
   sweep:
     needs: list
     runs-on: ubuntu-26.04
-    timeout-minutes: 70
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +38,7 @@ jobs:
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
       - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME --seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS
+        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
       - uses: actions/upload-artifact@v7
         with:
           name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'

@@ -3,6 +3,16 @@
   python programs/sweep.py NAME [--seeds 1-8] [--minutes 30] [--sheets 2]
 
 Each seed is compiled with both table mappers. If no program is fast enough, the core is also split into pages by each register of 2 to 5 bits.
+  python programs/sweep.py NAME --ladder [--minutes 40]
+
+The same steps for every core, with nothing chosen for the core at hand. This is how the cores of the hold-out test are compiled (SPEC.md section 8):
+  1. one sheet, 4 seeds, both table mappers
+  2. one sheet, split into pages by each register of 2 to 5 bits
+  3. the best page register of step 2, and the CRC operation for each register of 5 to 16 bits
+  4. two sheets, 4 seeds, both table mappers
+  5. two sheets, split into pages by each register of 2 to 5 bits
+It stops at the first step with a program that is fast enough, and proves that one. Each step has --minutes of time. settings.json is not read.
+
 Writes programs/build/sweep_NAME.json and prints one table row. It ends with an error only if the tool itself breaks: a core that does not fit is a result.
 """
 import collections
@@ -33,8 +43,8 @@ def main():
     name = sys.argv[1]
     lo, hi = map(int, option('--seeds', '1-4').split('-'))
     end = time.time() + 60 * float(option('--minutes', '30'))
-    core = cores()[name]
-    known = {'params': core['parameters'], **options(core, json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {}))}
+    core, ladder = cores()[name], '--ladder' in sys.argv
+    known = {'params': core['parameters'], **options(core, {} if ladder else json.load(open(os.path.join(HERE, 'settings.json'))).get(name, {}))}
     need = known.pop('virtual_clock_hz', core.get('virtual_clock_hz'))
     if option('--sheets', ''): known['sheets'] = int(option('--sheets', ''))
     allowed = CLOCK_HZ // need if isinstance(need, int) else None
@@ -55,10 +65,24 @@ def main():
     fits = lambda: bool(good()) and (allowed is None or best()[1] <= allowed)
     try: regs = Design(files, top, core['parameters'], bool(known.get('clock_pin'))).regs
     except Exception as e: regs, out['why'] = None, f'{type(e).__name__}: {str(e).strip()[-300:]}'
-    if regs is not None:
+    if regs is not None and ladder:
+        pages = [n for n, b in regs.items() if 2 <= len(b) <= 5]
+        both = [{'seed': s, 'abc': a} for s in range(1, 5) for a in (False, True)]
+        paged = lambda: next((t[0]['page'] for t in sorted(good(), key=lambda t: (t[1], t[2])) if 'page' in t[0]), None)
+        steps = [lambda: both,
+                 lambda: [{'page': n, 'seed': 1, 'abc': False} for n in pages],
+                 lambda: [{**({'page': paged()} if paged() else {}), 'crc': n, 'seed': 1, 'abc': False} for n, b in regs.items() if 5 <= len(b) <= 16],
+                 lambda: [{'sheets': 2, **c} for c in both],
+                 lambda: [{'sheets': 2, 'page': n, 'seed': 1, 'abc': False} for n in pages]]
+        for out['step'], step in enumerate(steps, 1):
+            end = time.time() + 60 * float(option('--minutes', '40'))
+            run([{**known, **c} for c in step()])
+            if fits(): break
+    elif regs is not None:
         run([{**known, 'seed': s, 'abc': a} for s in range(lo, hi + 1) for a in (False, True)])
         if not fits() and 'page' not in known and time.time() < end:
             run([{**known, 'page': n, 'seed': 1, 'abc': False} for n, b in regs.items() if 2 <= len(b) <= 5])
+    if regs is not None:
         if good():
             config, n, words, _ = best()
             out['best'] = {'config': config, 'words_a_pass': n, 'words': words, 'fits': fits()}
@@ -69,9 +93,9 @@ def main():
         elif not out['why']: out['why'] = collections.Counter(t[3] for t in out['tries']).most_common(1)[0][0]
     flat = sorted(t[1] for t in good() if 'page' not in t[0] or t[0]['page'] == known.get('page'))
     b = out['best']
-    row = f"| {name} | {core['protocol']} | {core['role']} | {b['words_a_pass'] if b else ''} | {allowed or ''} | {b['words'] if b else ''} | {(b['config'].get('page') or '') if b else ''} | " \
+    row = f"| {name} | {core['protocol']} | {core['role']} | {b['words_a_pass'] if b else ''} | {allowed or ''} | {b['words'] if b else ''} | {' '.join(f'{k}={v}' for k, v in b['config'].items() if k in ('page', 'crc', 'sheets') and v) if b else ''} | " \
           f"{'yes' if b and b['fits'] else 'no'} | {'yes' if out['proved'] else 'no'} | {dict(sorted(collections.Counter(flat).items()))} | {out['why'].splitlines()[-1][:160] if out['why'] else ''} |"
-    head = '| Core | Protocol | Role | Words a pass | Allowed | Words in all | Page register | Fast enough | Proved | Words a pass: programs | Remark |\n' + '|---' * 11 + '|'
+    head = '| Core | Protocol | Role | Words a pass | Allowed | Words in all | Options | Fast enough | Proved | Words a pass: programs | Remark |\n' + '|---' * 11 + '|'
     print(head + '\n' + row)
     if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(head + '\n' + row + '\n')
     os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
