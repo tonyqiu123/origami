@@ -52,6 +52,11 @@ DS18B20 = {
 }
 
 
+def _span(start, end):
+    """The time between two edges, without the rounding error of the subtraction: the shortest legal times are used exactly."""
+    return round(end - start, 3)
+
+
 @dataclass
 class Access:
     """All that happens between two reset pulses."""
@@ -157,25 +162,26 @@ def check(trace, dq="dq", functions=None, multidrop=False):
         if rise is None:
             out.flag(trace.end, "ow.cut", "the wire is low at the end of the trace")
             return out.sort()
-        low = rise - fall
-        if released is not None and not presence and fall - released < RESET and low < RESET:
+        low = _span(fall, rise)
+        since = None if released is None else _span(released, fall)
+        if released is not None and not presence and since < RESET and low < RESET:
             presence = access.present = True
-            if not PRESENCE_DELAY[0] <= fall - released <= PRESENCE_DELAY[1]:
-                out.flag(fall, "ow.presence_delay", f"the presence pulse starts after {(fall - released) / US:.1f} us")
-            longest = PRESENCE_DELAY[1] + PRESENCE_LOW[1] - (fall - released) if multidrop else PRESENCE_LOW[1]
+            if not PRESENCE_DELAY[0] <= since <= PRESENCE_DELAY[1]:
+                out.flag(fall, "ow.presence_delay", f"the presence pulse starts after {since / US:.1f} us")
+            longest = PRESENCE_DELAY[1] + PRESENCE_LOW[1] - since if multidrop else PRESENCE_LOW[1]
             if not PRESENCE_LOW[0] <= low <= longest:
                 out.flag(fall, "ow.presence_low", f"the presence pulse is low for {low / US:.1f} us")
             continue
         if released is not None:
-            if fall - released < RESET:
-                out.flag(fall, "ow.reset_high", f"the master goes on {(fall - released) / US:.0f} us after the reset pulse")
+            if since < RESET:
+                out.flag(fall, "ow.reset_high", f"the master goes on {since / US:.0f} us after the reset pulse")
             if low < RESET and not presence:
                 out.flag(fall, "ow.absent", "a time slot without a presence pulse before it")
             released = None
         if previous is not None:
-            if fall - previous[1] < RECOVERY:
+            if _span(previous[1], fall) < RECOVERY:
                 out.flag(fall, "ow.recovery", f"high for {(fall - previous[1]) / US:.2f} us between two slots")
-            elif fall - previous[0] < SLOT + RECOVERY:
+            elif _span(previous[0], fall) < SLOT + RECOVERY:
                 out.flag(fall, "ow.slot", f"a slot starts {(fall - previous[0]) / US:.1f} us after the one before")
             previous = None
         if low >= RESET:

@@ -34,3 +34,71 @@ the voltage is right and tVSL has passed, and names a pull-up resistor for it. A
 of its program (SPEC.md section 5), so a real flash should have its select on a `uio` pin with a pull-up. The bench starts after that
 time and does not judge it. The three SPI controller shells here had the select on a `uo` pin at that time. It is on `uio[0]` now, always
 driven while the program runs, and their headers ask for the pull-up.
+
+## 2. The low time after a 1 on WS2812 (2026-12-24, settled)
+Design says: ws2812_sequence_splinedrive, simulated from source with its shell at 5 MHz, holds the line high through a row of ones. The
+first run showed a high time of 10 us.
+
+Checker says: `ws.high` and `ws.low_1`.
+
+Standard says: WS2812B data sheet, page 4: a 1 is 800 ns high and 450 ns low, each +- 150 ns.
+
+Result: the checker is right and stays. The mistake was in our shell. The core pulls the line low after a 1 only if that time is
+three clocks or more, and at 5 MHz it is two. The shell runs at 60 MHz / 9 now, where the short time is three clocks or 450 ns.
+The core is unchanged.
+
+## 3. The shortest reset pulse on 1-Wire (2026-12-24, settled)
+Design says: sockit_owm_freecores makes a reset pulse of 480 us and writes a 0 with 60 us low.
+
+Checker says: `ow.write` for the 0, because the difference of two times in the trace came out a rounding error below 60 us. The model of
+the thermometer did not answer the reset pulse, because it asked for more than 480 us.
+
+Standard says: DS18B20 data sheet, AC table: tRSTL is at least 480 us and tLOW0 at least 60 us. The limits themselves are allowed.
+
+Result: the design is right. The checker rounds differences to 1 ps, its limits are the same. The model takes a low time from 479 us on
+for a reset, a slot is low for 120 us at most.
+
+## 4. The first word on I2S (2026-12-24, settled)
+Design says: i2s_top_tx_matejgomboc sends its first byte before WS has changed for the first time.
+
+Bench says: the first byte is missing, all others are right.
+
+Standard says: Philips, I2S bus specification, section 3.1: the MSB is sent one clock period after WS changes. Without a change of WS a
+receiver can not know where a word begins.
+
+Result: no fault of the design. The bench now gives it bytes only after WS has changed.
+
+## 5. The order of the bytes in a CAN frame (2026-12-24, settled)
+Design says: can_top_wangxuan sends the four data bytes that its shell gets in reverse order. The frame itself is right.
+
+Bench says: the bytes should be on the bus in the order in which the shell got them.
+
+Standard says: CAN specification 2.0, section 3.2.1: the data field has 0 to 8 bytes, each with its MSB first. How a design gets them
+from its user is not part of the standard.
+
+Result: no fault of the core, which takes a word of 32 bits and sends its high byte first. Our shell put the first byte in the low end.
+It fills the word from the other side now, so that both links have the order of the bus.
+
+## 6. A pulse before the first bit on WS2812 (2026-12-24, settled)
+Design says: ws2812_sequence_splinedrive keeps its line at 0 until the first bit. The checker reads the right colours from the trace.
+
+Model says: the first colour is shifted by one bit, there was a pulse before it.
+
+Standard says: WS2812B data sheet, page 4: every bit starts with a rising edge of the line. There is none in the trace.
+
+Result: the design is right. The bench told its models that every pin was at 1 before the first step. It starts with the levels that the
+shell drives after reset now.
+
+## 7. The USB host answers late, and one keep-alive is long (2026-12-24, settled)
+Design says: usb_hid_host_min_nand2mario starts its ACK 8.4 bit times after the end of the report. Its first keep-alive after the bus
+reset is an SE0 of 2000 ns.
+
+Checker says: `usb.late` for both reports and `usb.eop_width` for the keep-alive.
+
+Standard says: USB 2.0, section 7.1.18.1: a host starts its answer within 7.5 bit times of the end of the packet. Section 7.1.13.2.1
+and table 7-10: a low speed EOP is 1.25 to 1.50 us long at its source.
+
+Result: the checker stays, and the core fails its bench. The late ACK is the core's own. The long keep-alive comes from a counter of
+the core (nrztxct) that has no reset value: it is unknown at the first transmission. Measured with the counter set by hand: from 0 the
+keep-alive is right, from 6 it is 2000 ns. A register without a start value begins at 0 on our chip (SPEC.md section 5), so only the
+late ACK is left there. The device model accepts both, and the bench gets its two keys.

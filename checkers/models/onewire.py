@@ -39,7 +39,8 @@ class OneWireThermometer(Model):
             self.drives["dq"] = None
         yield Wait(until=start + self.sample)
         bit = self.pins["dq"]
-        yield Wait(until=start + 480 * US, when=lambda pins: pins["dq"])
+        # A reset pulse of just 480 us is allowed, so the device has to know it before the wire goes up. A slot is low for 120 us at most.
+        yield Wait(until=start + 479 * US, when=lambda pins: pins["dq"])
         if not self.pins["dq"]:
             raise _Reset
         return bit

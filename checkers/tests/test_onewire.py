@@ -199,6 +199,16 @@ def test_nobody_there():
     assert report.ok and master.results == [(False, b"")] and not report.accesses[0].present
 
 
+@pytest.mark.parametrize("start", [0.0, 0.1, 1000.001])
+def test_the_shortest_times(start):
+    """The limits of the AC table are allowed, also when the times of the trace are no round numbers."""
+    master, device = OneWireMaster(reset=480, wait=480, low_1=1, low_0=60, slot=61), OneWireThermometer()
+    master.transact(write=[0xBE], read=9)
+    report = check(Bench(master, device, start_ns=start).run(20e6))
+    assert report.ok, report.violations
+    assert master.results == [(True, bytes(device.scratchpad) + bytes([crc8(device.scratchpad)]))]
+
+
 @pytest.mark.parametrize("times, rule", [
     (dict(reset=400), "ow.low"), (dict(wait=300), "ow.reset_high"), (dict(low_0=50), "ow.write"),
     (dict(slot=60, low_0=59.5), "ow.recovery"),
