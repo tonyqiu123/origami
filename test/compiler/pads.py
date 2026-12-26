@@ -22,8 +22,10 @@ from origami import front, pads                                                 
 from origami.build import build                                                       # noqa: E402
 
 FILES = pads.with_pad([os.path.join(HERE, 'pads.v')])
-# Other ways to drive a wire. Each is either taken for what it means or refused, True says that it must be the same as the source
-SHELL = """module NAME (input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out,
+# Other ways to drive a wire. Each is either taken for what it means or refused, True says that it must be the same as the source.
+# With this timescale pad.v once took the simulation a million times longer
+SHELL = """`timescale 1fs/1fs
+module NAME (input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out,
     input wire [7:0] in_data, input wire in_valid, output wire in_ready, output wire [7:0] out_data, output wire out_valid, input wire out_ready);
     assign uio_out[7:1] = 0, uio_oe[7:1] = 0, uo_out[5:1] = 0, in_ready = 1, out_data = 0, out_valid = 0;
     wire line; origami_pad pad (.clk(clk), .pad(line), .in(uio_in[0]), .out(uio_out[0]), .oe(uio_oe[0]));
@@ -42,6 +44,11 @@ LOST = ('z_register', 'inner_register', 'same_clock', 'two_edges', 'never_set') 
 GOOD = ['open_drain', 'z_register', 'byte_bus', 'two_drivers', 'inner_register', 'same_clock', 'two_edges', 'never_set']
 
 
+def by_slang(top):
+    a = reader.read(FILES, top, {}, False, False)
+    return reader.prove(a, reader.read(FILES, top, {}, False, True, like=a), True, True)
+
+
 def main():
     wrong = 0
 
@@ -51,7 +58,7 @@ def main():
     for top in GOOD:
         ok, text = source.same('pads_' + top, top, FILES, {}, 20000)
         say(ok and int(re.match(r'\d+', text)[0]) > 1_000_000, f'{top}, simulation', text)
-        ok, text, _ = reader.prove(reader.read(FILES, top, {}, False, False), reader.read(FILES, top, {}, False, True), True, True)
+        ok, text, _ = by_slang(top)
         say(ok and ('Not compared' in text) == (top in LOST), f'{top}, slang', text)
         try: r, _, proof = build(FILES, top); say(proof['proved'], f'{top}, program', f'{r.n} words, proved')
         except Exception as e:
@@ -61,7 +68,7 @@ def main():
     except front.SourceError as e: say('is no pin' in str(e), 'no_pin, refused', str(e))
     # Its clocks are pins, so it acts up to one virtual clock later than the source, and the two cannot be compared clock by clock
     ok, text = source.same('pads_pin_clocks', 'pin_clocks', FILES, {}, 20000); say(ok is None, 'pin_clocks, simulation', text)
-    ok, text, _ = reader.prove(reader.read(FILES, 'pin_clocks', {}, False, False), reader.read(FILES, 'pin_clocks', {}, False, True), True, True); say(ok, 'pin_clocks, slang', text)
+    ok, text, _ = by_slang('pin_clocks'); say(ok, 'pin_clocks, slang', text)
     try: r, _, proof = build(FILES, 'pin_clocks'); say(proof['proved'], 'pin_clocks, program', f'{r.n} words, proved')
     except Exception as e: say(False, 'pin_clocks, program', f'{type(e).__name__}: {e}')
     os.makedirs(front.CACHE, exist_ok=True)

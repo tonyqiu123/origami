@@ -58,7 +58,7 @@ class Split:
             return x
 
         def join(*xs):
-            xs = [root(x) for x in xs if x is not None]
+            xs = [root(x) for x in sorted(xs, key=str) if x is not None]          # sorted, so that a seed gives the same program each time
             for x in xs[1:]: up[root(x)] = root(xs[0])
         for u in units: join(*{item(8 * u.home + i) for i in range(8)} if u.home < 32 else [item(8 * u.home)])
         for a in [*prog.L.addr.values(), *(a for g in progs.values() for a in g.p.out), isa.ONE, *(a for o in self.ops for a in (*o.reads, *o.writes, *(v[1] for v in o.values() if v[0] == 's')))]: item(a)
@@ -72,7 +72,7 @@ class Split:
                 # bput writes a byte that it does not list as read
                 its |= {item(8 * f[k]) for k in ('A', 'index') if k in f} | ({item(8 * f['B'])} if f['op'] == 'mov' else set())
             its -= {None}
-            if its: join(*its); self.fixed_to[o.id] = next(iter(its))
+            if its: join(*its); self.fixed_to[o.id] = min(its, key=str)
         for o in self.ops:                      # the carry and the flag of a wide test stay on their sheet
             for x in (o.then, o.onto):
                 if x: join(self.fixed_to[o.id], self.fixed_to[x.id])
@@ -354,7 +354,9 @@ def compile_split(p, seed=1, tries=60, verbose=False, abc=True, shrinks=2, page=
                     best = Result(); best.n, best.size, best.done, best.commit = n, size, {v: done[v] for v in progs}, isa.AFTER if p.after else c0
                     best.counts = tuple(max(sum(o.kind == k for o in g.ops) for g, _ in done.values()) for k in ('lut', 'byte'))
                     say('  two sheets', n, 'words,', size, 'in all, estimate', round(c, 1), 'operations', best.counts, 'commit', c0)
-    if best is None: raise CompileError('no schedule found for two sheets')
+    if best is None:
+        n = min((tuple(max(g.counts()[i] for g in progs.values()) for i in (0, 1)) for progs in choices), key=max)
+        raise CompileError(f'no schedule found for two sheets, a pass has {n[0]} table and {n[1]} byte operations')
     best.p, best.units, best.reg = p, flat.units, page
     best.views = {v: q.p for v, q in flat.pages.items()} if page else {None: p}
     return finish_split(best)
