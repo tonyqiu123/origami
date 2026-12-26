@@ -115,6 +115,14 @@ module divides (`PORTS);
     always @(posedge clk or posedge rst) if (rst) begin a <= 0; b <= 0; end else begin a <= in_data % 10; b <= in_data / 5'd6 + uio_in[3:0] % 3; end
     assign out_data = a, uo_out = b;
 endmodule
+module divides_slowly (`PORTS);             // the same on a clock of the design's own
+    `REST
+    reg half; reg [7:0] a; reg [5:0] b;
+    always @(posedge clk or posedge rst) if (rst) half <= 0; else half <= ~half;
+    always @(posedge half or posedge rst) if (rst) a <= 0; else a <= a + in_data[3:0] + 1;
+    always @(negedge half or posedge rst) if (rst) b <= 0; else b <= a / 5'd6 + uio_in[3:0] % 3;
+    assign out_data = a, uo_out = b;
+endmodule
 
 // These must be refused.
 module both_edges (`PORTS);

@@ -23,7 +23,7 @@ from origami import clocks, front                                               
 from origami.build import build                                                       # noqa: E402
 
 FILES = [os.path.join(HERE, 'clocks.v')]
-GOOD = ['divided', 'ripple', 'gated', 'latches', 'resets', 'loads', 'selected', 'falling', 'slow_reset', 'divides']
+GOOD = ['divided', 'ripple', 'gated', 'latches', 'resets', 'loads', 'selected', 'falling', 'slow_reset', 'divides', 'divides_slowly']
 REFUSED = {'both_edges': 'both edges', 'clk_as_signal': 'as a signal', 'gated_clk': 'out of clk', 'circle': 'circle'}
 SIMPLE = ['ir_remote_matthewpoh', 'i2c_slave_alexforencich']
 DIVIDER = 'i2s_top_rx_matejgomboc'
