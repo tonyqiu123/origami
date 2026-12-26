@@ -23,7 +23,8 @@ from origami import clocks, front                                               
 from origami.build import build                                                       # noqa: E402
 
 FILES = [os.path.join(HERE, 'clocks.v')]
-GOOD = ['divided', 'ripple', 'gated', 'latches', 'resets', 'loads', 'selected', 'falling', 'slow_reset', 'divides', 'divides_slowly']
+GOOD = ['divided', 'ripple', 'gated', 'latches', 'resets', 'loads', 'selected', 'falling', 'slow_reset', 'latch_only', 'short_reset', 'self_reset', 'divides', 'divides_slowly']
+SLOW = {'divides', 'divides_slowly'}      # Verilog divides with 32 bits, so their netlists are large
 REFUSED = {'both_edges': 'both edges', 'clk_as_signal': 'as a signal', 'gated_clk': 'out of clk', 'circle': 'circle'}
 SIMPLE = ['ir_remote_matthewpoh', 'i2c_slave_alexforencich']
 DIVIDER = 'i2s_top_rx_matejgomboc'
@@ -36,7 +37,8 @@ PLANTED = [('a register on a divided clock sees what was there before the clock'
 
 
 def program(top):
-    try: r, _, proof = build(FILES, top, log=lambda *_: None); return proof['proved'], f'{r.n} words, proved'
+    """A short search: the program has to be right here, and not short."""
+    try: r, _, proof = build(FILES, top, abc=top in SLOW, shrinks=0, tries=10, log=lambda *_: None); return proof['proved'], f'{r.n} words, proved'
     except Exception as e: return False, f'{type(e).__name__}: {str(e)[-600:]}' + ''.join(open(f).read()[-2000:] for f in re.findall(r'see (\S+\.log)', str(e)))
 
 
@@ -48,8 +50,8 @@ def main():
         wrong += not ok; print(f'{"ok   " if ok else "WRONG"} {what}: {text}', flush=True)
     for top in GOOD:
         try:
-            ok, text = source.same('clocks_' + top, top, FILES, {}, 20000)
-            say(ok and int(re.match(r'\d+', text)[0]) > 1_500_000, f'{top}, simulation', text)
+            long = 2000 if top in SLOW else 20000; ok, text = source.same('clocks_' + top, top, FILES, {}, long)
+            say(ok and int(re.match(r'\d+', text)[0]) > 75 * long, f'{top}, simulation', text)
         except Exception as e: say(False, top, f'{type(e).__name__}: {str(e)[-600:]}')
     for top, why in REFUSED.items():
         try: front.Design(FILES, top); say(False, f'{top}, refused', 'accepted')
@@ -62,7 +64,7 @@ def main():
         top, files = sources(pool[n]); args = files, top, pool[n]['parameters'], 'clock_pin' in pool[n]
         try:
             a = front.Design(*args); front.prep_script = always; b = front.Design(*args)
-            for d in (a, b): d.called = {name: q for q, name in d.pretty.items() if not name[0].startswith('$')}
+            for d in (a, b): d.called = {name: q for q, name in d.pretty.items() if not name[0].startswith('$')}; d.behind = {}
             ok, text, _ = reader.prove(a, b); say(ok, f'{n}, both ways', text)
         except Exception as e: say(False, f'{n}, both ways', f'{type(e).__name__}: {str(e)[-600:]}')
         finally: front.prep_script = simple
