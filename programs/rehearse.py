@@ -4,8 +4,8 @@
 
 The cores in cores/pool.json were picked by hand, and the compiler was improved on them. This draws others of the same protocols by lot, with the rules
 and the code of cores/draw.py, and only the words below in place of its protocols. Then each one gets a shell from this script, by the same rules for all:
-its clock and its reset by their names, single inputs and outputs on pins, buses on the last byte from the host, an inout port on an origami_pad. A core that
-uses both edges of its clock, or the clock as a signal, gets one at half the rate from a register in the shell. No
+its clock and its reset by their names, single inputs and outputs on pins, buses on the last bytes from the host, an inout port on an origami_pad. The reset is
+turned round if more registers move then in a simulation with random inputs (test/compiler/alive.py). A core that uses both edges of its clock, or the clock as a signal, gets one at half the rate from a register in the shell. No
 parameter is changed. So these are no useful devices, and no bench runs. The question is only if the compiler can read the core, how short its program gets, if
 it is proved, and if it does what the source does. A virtual clock of 1 MHz is asked for, 60 words.
 
@@ -23,12 +23,14 @@ import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path[:0] = [ROOT, os.path.join(ROOT, 'cores')]
+sys.path[:0] = [ROOT, os.path.join(ROOT, 'cores'), os.path.join(ROOT, 'test', 'compiler')]
+import alive                                                                                          # noqa: E402
 import draw                                                                                           # noqa: E402
 import fetch                                                                                          # noqa: E402
 from origami.aig import tool                                                                          # noqa: E402
 from origami.clocks import TWICE                                                                      # noqa: E402
 from origami.front import YOSYS, Design, SourceError, includes, plain                                 # noqa: E402
+from origami.pads import with_pad                                                                     # noqa: E402
 
 #          words that are searched, marks of a module name, how many cores
 KNOWN = {'UART': (['uart'], ['uart', 'rs232'], 6), 'SPI': (['spi'], ['spi'], 6), 'I2C': (['i2c'], ['i2c', 'iic'], 6), 'I2S': (['i2s'], ['i2s'], 2),
@@ -55,13 +57,14 @@ def ports(core):
     return {n: (p['direction'], len(p['bits'])) for n, p in mod['ports'].items()}
 
 
-def shell(name, core, found, half=False):
-    """The shell, by rules that are the same for every core. half: the clock of the core is a register at half the rate"""
+def shell(name, core, found, half=False, low=None):
+    """The shell, by rules that are the same for every core. half: the clock of the core is a register at half the rate.
+    low: the reset is active when low, or None to go by its name"""
     single = [n for n, (way, w) in found.items() if way == 'input' and w == 1]
     clocks = [n for n in single if re.search('clk|clock', n, re.I)]
     clock = next((n for n in clocks if re.fullmatch(r'(i_|in_)?(sys_?)?(clk|clock)(_i|_in|in)?', n, re.I)), (clocks or [None])[0])
-    reset = next((n for n in single if re.search('rst|reset', n, re.I)), None)
-    low = bool(reset and re.search(r'(rst|reset)_?(n|ni|b|l)(_i|_in)?$|^(i_|in_)?n_?(rst|reset)', reset, re.I))
+    reset = next((n for n in single if re.search('(?<!bu)rst|reset', n, re.I)), None)          # not in burst
+    if low is None: low = bool(reset and re.search(r'(rst|reset)_?(n|ni|b|l)(_i|_in)?$|^(i_|in_)?n_?(rst|reset)', reset, re.I))
     pins = [f'ui_in[{i}]' for i in range(5)] + [f'uio_in[{i}]' for i in range(8)] + ['in_valid', 'out_ready']
     outs = [f'uo_out[{i}]' for i in range(6)] + [f'uio_out[{i}]' for i in range(8)] + ['out_valid', 'in_ready']
     text, con, rest, used = ['    reg half = 0; always @(posedge clk) half <= ~half;'] * half, [], [], set()
@@ -73,10 +76,10 @@ def shell(name, core, found, half=False):
         text.append(f'    origami_pad pad{i} (.clk(clk), .pad({p}), .in(uio_in[{i}]), .out(uio_out[{i}]), .oe(uio_oe[{i}]));')
         pins.remove(f'uio_in[{i}]'); outs.remove(f'uio_out[{i}]')
     wide = [n for n, (way, w) in found.items() if way == 'input' and w > 1]
-    if wide: text.append('    reg [7:0] held = 0; always @(posedge clk) if (in_valid) held <= in_data;')
-    for n in wide: con.append(f".{n}({{{-(-found[n][1] // 8)}{{held}}}})" if found[n][1] % 8 == 0 else f'.{n}(w_{n})')
-    for n in wide:
-        if found[n][1] % 8: text.append(f"    wire [{found[n][1] - 1}:0] w_{n} = {{{-(-found[n][1] // 8)}{{held}}}};")
+    # every bit of a bus has its own bit of the last bytes. One byte for all of them would tie the address of a register to its data, and the core would lose what it does
+    top = 8 * -(-sum(found[n][1] for n in wide) // 8); at = 0
+    if wide: text.append(f"    reg [{top - 1}:0] held = 0; always @(posedge clk) if (in_valid) held <= {f'{{held[{top - 9}:0], in_data}}' if top > 8 else 'in_data'};")
+    for n in wide: con.append(f'.{n}(held[{at + found[n][1] - 1}:{at}])'); at += found[n][1]
     k = 0
     for n in single:
         if n == clock: con.append(f'.{n}({"half" if half else "clk"})')
@@ -104,6 +107,14 @@ module {name} (
 endmodule
 `default_nettype wire
 """
+
+
+def turn(path, core, name):
+    """Do more registers of the core move with the reset the other way round? A core that is held in reset fits every time, and does nothing."""
+    files = [path, *(str(fetch.repo_dir(core) / f) for f in core['sources'])]
+    try: now, other = alive.both(os.path.join(ROOT, 'build', 'alive', name), name, with_pad(files), {}, 20000)
+    except Exception as e: print(f'  {name}: the reset is taken by its name: {type(e).__name__} {str(e).strip()[-150:]}'); return False
+    return other is not None and other[0] > now[0]
 
 
 def main():
@@ -137,6 +148,9 @@ def main():
                     if TWICE in str(e):
                         core['half'] = True
                         with open(path, 'w') as f: f.write(shell(name, core, found, True))
+                if turn(path, core, name):              # the name of a reset does not say reliably when it is active
+                    core['reset_turned'] = True; low = '~rst' not in open(path).read()
+                    with open(path, 'w') as f: f.write(shell(name, core, found, core.get('half', False), low))
             except (ValueError, KeyError, subprocess.TimeoutExpired) as e:
                 core['no_shell'] = str(e)[-300:]
                 with open(path, 'w') as f: f.write(f'module {name} (); endmodule\n')

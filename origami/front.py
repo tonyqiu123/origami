@@ -290,7 +290,7 @@ def memories(files, top, params):
     except SourceError: return                  # the full script says what is wrong
     used = [{c['parameters']['MEMID'].lstrip('\\') for c in mod['cells'].values() if c['type'].startswith(kind)} for kind in ('$memwr', '$memrd')]
     size = {n: m['width'] * m['size'] for n, m in mod.get('memories', {}).items() if all(n.lstrip('\\') in u for u in used)}
-    if sum(size.values()) > MEMORY: raise SourceError(f'the memory {max(size, key=size.get)} has {max(size.values())} bits, and two sheets hold 366 bits of state')
+    if sum(size.values()) > MEMORY: raise SourceError(f'the memory {max(size, key=size.get)} has {max(size.values())} bits, and two sheets have room for 366 bits of state')
 
 
 def silent(script, files):

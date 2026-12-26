@@ -52,6 +52,21 @@ jobs:
       - name: Two circuits may differ only where the source leaves a value open
         run: $(cat python_path) test/compiler/undefined.py
 
+  twin:
+    runs-on: ubuntu-26.04
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5] } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install -r origami/requirements.txt && which python > python_path
+      - uses: YosysHQ/setup-oss-cad-suite@v4
+        with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
+      - run: sh .github/iverilog.sh
+      - run: $(cat python_path) cores/fetch.py
+      - name: Every kept program on the chip's RTL does what its source does, with random pins and bytes
+        run: PATH=/usr/bin:$PATH PROGRAMS=$PWD/programs $(cat python_path) test/pool/twin.py --kept ${{ matrix.part }}/6 --clocks 5000 --planted 2
+
   program:
     runs-on: ubuntu-26.04
     strategy:
