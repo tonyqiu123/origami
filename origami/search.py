@@ -73,7 +73,9 @@ class Search:
     def prove(self):
         """Compiles the best one again, with its proof, and leaves (r, d, proof) in `made`."""
         if not self.good():
-            if not self.why: self.why = collections.Counter(t[3] for t in self.tries).most_common(1)[0][0] if self.tries else 'nothing to try'
+            late = self.why == 'time ran out'
+            if self.tries and (late or not self.why): self.why = collections.Counter(t[3] for t in self.tries).most_common(1)[0][0] + ', and for other tries time ran out' * late
+            self.why = self.why or 'nothing to try'
             return
         quick = self.fits()
         for config, n, words, _, _ in self.good()[:4]:
