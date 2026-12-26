@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 472" width="1180" height="472" role="img" aria-label="From the Verilog to the drawn wires, with the proofs and tests between each two of them">
+<defs><marker id="t59636e" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#59636e"/></marker><marker id="t0b5cad" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#0b5cad"/></marker><marker id="ta34a00" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#a34a00"/></marker></defs>
+<rect x="0.5" y="0.5" width="1179" height="471" rx="8" fill="#ffffff" stroke="#c4ccd4"/>
+<text x="24" y="34" font-size="16" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">From the Verilog to the wires</text>
+<text x="24" y="54" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Blue is a proof, for every state and every input. Orange is a test, or the check of a tool.</text>
+<rect x="24.0" y="76" width="136" height="56" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="92.0" y="100.0" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">Verilog</text>
+<text x="92.0" y="117.0" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">an open core</text>
+<path d="M160.0 104 L217.2 104" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#t59636e)"/>
+<rect x="223.2" y="76" width="136" height="56" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="291.2" y="100.0" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">netlist</text>
+<text x="291.2" y="117.0" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">registers and logic</text>
+<path d="M359.2 104 L416.4 104" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#t59636e)"/>
+<rect x="422.4" y="76" width="136" height="56" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="490.4" y="100.0" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">program</text>
+<text x="490.4" y="117.0" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">up to 256 words</text>
+<path d="M558.4 104 L615.5999999999999 104" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#t59636e)"/>
+<rect x="621.5999999999999" y="76" width="136" height="56" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="689.5999999999999" y="100.0" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">RTL</text>
+<text x="689.5999999999999" y="117.0" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">the chip</text>
+<path d="M757.5999999999999 104 L814.8 104" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#t59636e)"/>
+<rect x="820.8" y="76" width="136" height="56" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="888.8" y="100.0" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">gates</text>
+<text x="888.8" y="117.0" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">of the finished layout</text>
+<path d="M956.8 104 L1014.0 104" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#t59636e)"/>
+<rect x="1020.0" y="76" width="136" height="56" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<text x="1088.0" y="100.0" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="middle" xml:space="preserve">drawn wires</text>
+<text x="1088.0" y="117.0" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="middle" xml:space="preserve">the GDS file</text>
+<path d="M191.6 110L191.6 156" fill="none" stroke="#59636e"/>
+<rect x="98.6" y="156" width="186" height="134" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<rect x="108.6" y="167" width="4" height="49" fill="#0b5cad"/>
+<text x="120.6" y="178" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Yosys and slang read the</text>
+<text x="120.6" y="195" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">same circuit, in all</text>
+<text x="120.6" y="212" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">programs but one</text>
+<rect x="108.6" y="226" width="4" height="49" fill="#a34a00"/>
+<text x="120.6" y="237" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Source and netlist run</text>
+<text x="120.6" y="254" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">side by side in a</text>
+<text x="120.6" y="271" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">simulator</text>
+<path d="M390.8 110L390.8 156" fill="none" stroke="#59636e"/>
+<rect x="297.79999999999995" y="156" width="186" height="134" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<rect x="307.8" y="167" width="4" height="66" fill="#0b5cad"/>
+<text x="319.8" y="178" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">One pass of the program</text>
+<text x="319.8" y="195" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">does what one clock of the</text>
+<text x="319.8" y="212" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">netlist does. Uses the</text>
+<text x="319.8" y="229" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">datapath of the chip</text>
+<path d="M590.0 110L590.0 156" fill="none" stroke="#59636e"/>
+<rect x="497.0" y="156" width="186" height="134" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<rect x="507.0" y="167" width="4" height="32" fill="#0b5cad"/>
+<text x="519.0" y="178" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">The control runs each</text>
+<text x="519.0" y="195" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">word once and in order</text>
+<rect x="507.0" y="209" width="4" height="32" fill="#a34a00"/>
+<text x="519.0" y="220" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">500,000 random words</text>
+<text x="519.0" y="237" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">against a model</text>
+<rect x="507.0" y="251" width="4" height="32" fill="#a34a00"/>
+<text x="519.0" y="262" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Random programs through</text>
+<text x="519.0" y="279" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">the 24 pins</text>
+<path d="M789.2 110L789.2 156" fill="none" stroke="#59636e"/>
+<rect x="696.1999999999999" y="156" width="186" height="134" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<rect x="706.2" y="167" width="4" height="49" fill="#0b5cad"/>
+<text x="718.2" y="178" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Every register, output</text>
+<text x="718.2" y="195" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">and memory pin gets the</text>
+<text x="718.2" y="212" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">same value</text>
+<path d="M988.4 110L988.4 156" fill="none" stroke="#59636e"/>
+<rect x="895.4" y="156" width="186" height="134" rx="4" fill="#ffffff" stroke="#c4ccd4"/>
+<rect x="905.4" y="167" width="4" height="32" fill="#a34a00"/>
+<text x="917.4" y="178" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">LVS: the wires are the</text>
+<text x="917.4" y="195" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">netlist</text>
+<rect x="905.4" y="209" width="4" height="32" fill="#a34a00"/>
+<text x="917.4" y="220" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Tiny Tapeout's precheck</text>
+<text x="917.4" y="237" font-size="12" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">and gate-level test</text>
+<rect x="24" y="308" width="733.5999999999999" height="50" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<rect x="34" y="318" width="4" height="30" fill="#a34a00"/>
+<text x="48" y="330" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">Protocol checkers and models of the other devices</text>
+<text x="48" y="347" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Written by a second agent from the standards. They test the Verilog in an ordinary simulator, and then the program on the RTL.</text>
+<rect x="24" y="370" width="1132" height="50" rx="4" fill="#f3f5f7" stroke="#c4ccd4"/>
+<rect x="34" y="380" width="4" height="30" fill="#a34a00"/>
+<text x="48" y="392" font-size="13" fill="#1f2328" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="600" text-anchor="start" xml:space="preserve">Planted faults</text>
+<text x="48" y="409" font-size="12" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Changed sources, programs, RTL, gates and power wires. Each check has to reject them. The ones that got through are listed, and the check was repaired.</text>
+<text x="24" y="448" font-size="13" fill="#59636e" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-weight="400" text-anchor="start" xml:space="preserve">Not covered: nothing has run on silicon or on a board.</text>
+</svg>
