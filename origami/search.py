@@ -74,7 +74,8 @@ class Search:
         """Compiles the best one again, with its proof, and leaves (r, d, proof) in `made`."""
         if not self.good():
             late = self.why == 'time ran out'
-            if self.tries and (late or not self.why): self.why = collections.Counter(t[3] for t in self.tries).most_common(1)[0][0] + ', and for other tries time ran out' * late
+            last = [t for t in self.tries if t[0].get('sheets') == 2] or self.tries       # the reason why two sheets are not enough says more
+            if last and (late or not self.why): self.why = collections.Counter(t[3] for t in last).most_common(1)[0][0] + ', and for other tries time ran out' * late
             self.why = self.why or 'nothing to try'
             return
         quick = self.fits()
