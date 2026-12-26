@@ -140,27 +140,36 @@ class Net:
 
     def pairs_search(self, on, off, sigs, found, limit=3000):
         """All sets of up to three signals that tell `on` from `off`. Each must split some pair that is not split yet."""
-        low = lambda x: x & -x
-        val = self.val
-        tries = [0]
+        vals, ones, columns, tries = [self.val[s] for s in sigs], self.ones, {}, 0
+
+        def column(k):
+            """The signals that are 1 in the pattern k, as the bits of a number."""
+            if k not in columns: columns[k] = sum(1 << i for i, v in enumerate(vals) if v & k)
+            return columns[k]
+
+        def first(x): return column(x & -x)
+        def last(x): return column(1 << x.bit_length() - 1)
 
         def go(chosen, groups):
-            tries[0] += 1
-            if tries[0] > limit: return
-            if not groups: found(chosen); return
-            if len(chosen) == 3: return
-            a, b = groups[0]
-            pa, pb = low(a), low(b)
-            for s in sigs:
-                v = val[s]
-                if bool(v & pa) == bool(v & pb): continue
-                ng = []
+            nonlocal tries
+            tries += 1
+            if tries > limit: return
+            if not groups: found([sigs[i] for i in chosen]); return
+            x, y = groups[0]; split = first(x) ^ first(y)
+            if len(chosen) == 2:                # the third one has to split them all, so a few patterns of each rule out most signals
                 for x, y in groups:
-                    for m in (v, v ^ self.ones):
-                        if x & m and y & m: ng.append((x & m, y & m))
-                if len(chosen) == 2 and ng: continue
-                go(chosen + [s], ng)
-                if tries[0] > limit: return
+                    split &= (first(x) ^ first(y)) & (first(x) ^ last(y))
+                    if not split: return
+                    split &= last(x) ^ first(y)
+                    if not split: return
+            while split:
+                i = (split & -split).bit_length() - 1; split &= split - 1
+                v = vals[i]; w = v ^ ones
+                if len(chosen) == 2:
+                    if any(x & v and y & v or x & w and y & w for x, y in groups): continue
+                    go(chosen + [i], [])
+                else: go(chosen + [i], [(x & m, y & m) for x, y in groups for m in (v, w) if x & m and y & m])
+                if tries > limit: return
         go([], [(on, off)] if on and off else [])
 
     def improve(self, i, deep=True):
