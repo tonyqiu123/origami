@@ -15,12 +15,14 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE / "build"
+PAD = HERE.parent / "origami" / "pad.v"      # for the shell of a core with inout ports, see its header
 ENV = {
     **os.environ,
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -118,13 +120,21 @@ def check(core):
             raise FetchError(f"{name} has hash {got}, the commit has {want}")
 
 
+def uses_pad(core):
+    """Whether the shell joins an inout port of the core to a pin, by an origami_pad."""
+    if not core.get("shell"):
+        return False
+    text = (HERE / core["shell"]).read_text(encoding="utf-8")
+    return re.search(r"\borigami_pad\b", re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.S)) is not None
+
+
 def compile_args(core):
-    """Arguments for iverilog or Yosys read_verilog: the shell, the sources, the include folders."""
+    """Arguments for iverilog or Yosys read_verilog: the include folders, the shell, the sources, and pad.v if the shell needs it."""
     where = None if core.get("ours") else repo_dir(core)
     args = [f"-I{where / d}" for d in core.get("include_dirs", [])]
     if core.get("shell"):
         args.append(str(HERE / core["shell"]))
-    return args + [str(where / s) for s in core["sources"]]
+    return args + [str(where / s) for s in core["sources"]] + [str(PAD)] * uses_pad(core)
 
 
 def main():

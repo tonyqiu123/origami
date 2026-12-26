@@ -38,6 +38,8 @@ def cut_source(script, files, top, d):
         if c['type'] in ('$dff', '$ff'):
             q += c['connections']['Q']; dd += c['connections']['D']; del mod['cells'][n]
         elif 'dff' in c['type'] or 'latch' in c['type'] or 'mem' in c['type']: raise RuntimeError(f'unexpected {c["type"]}')
+    if not q:                                   # a design without a register gets one bit of state that nobody reads, a port needs a width
+        q = [1 + max(b for x in (*mod['ports'].values(), *mod['netnames'].values()) for b in (*x['bits'], 1) if isinstance(b, int))]; dd = ['0']
     mod['ports']['S__'] = {'direction': 'input', 'bits': q}
     mod['ports']['D__'] = {'direction': 'output', 'bits': dd}
     mod['attributes'] = {}
@@ -228,6 +230,10 @@ def prove(r, files, top, params=None, keep=None):
     for q in p.d.q: s0[idx[q]] = f"1'b{p.init[q]}"
     init = ' && '.join(f"D2[{idx[q]}] == 1'b{p.init[q]}" for q in known) if 'rst' in ports else ''
     head = nl.join([f'input [{ns - 1}:0] S'] + given)
+    # Two clocks of reset, from any state at all. For a design with clocks of its own as many as it takes, from the initial values
+    long = p.d.reset_clocks; r1 = ', '.join(con_rst); zero = ', '.join(f"1'b{p.d.init.get(q, 0)}" for q in sorted(p.d.q, key=lambda q: -idx[q]))
+    begin = f'{{{zero}}}' if p.d.settled else 'S'
+    more = ''.join(f'  wire [{ns - 1}:0] R{k}; source_cut r{k}(.S__({f"R{k - 1}" if k else begin}), .D__(R{k}), {r1});\n' for k in range(long - 2))
     open(d + '/facts.v', 'w').write(f"""module proof_facts({head}, output bad);
 {outs}
   wire [{ns - 1}:0] D;
@@ -235,10 +241,10 @@ def prove(r, files, top, params=None, keep=None):
   assign bad = ({fact('S')}) & !({fact('D')});
 endmodule
 module proof_start({head}, output bad);
-  // two clocks of reset from any state at all
-  wire [{ns - 1}:0] D1, D2;
-  source_cut a(.S__(S), .D__(D1), {', '.join(con_rst)});
-  source_cut b(.S__(D1), .D__(D2), {', '.join(con_rst)});
+  // {long} clocks of reset
+{more}  wire [{ns - 1}:0] D1, D2;
+  source_cut a(.S__({f'R{long - 3}' if more else begin}), .D__(D1), {r1});
+  source_cut b(.S__(D1), .D__(D2), {r1});
   wire [{ns - 1}:0] S0 = {{{', '.join(reversed(s0))}}};
   assign bad = !({init or "1'b1"}) | !({fact('S0')});
 endmodule""")
