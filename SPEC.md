@@ -589,7 +589,7 @@ All of them are proved. Of 36 open cores that went through the same fixed steps,
 
 - **Wiring cost.** 9 wires each way, and 3 flip-flops and an 8 bit multiplexer in each sheet. In synthesis and in the layout it is too small to see.
 - **Latency.** What one sheet writes in word k, the other reads from word k + 1. That is the rule inside one sheet too.
-- **The proof still works.** It follows two chains of words side by side. Of 40 random one-bit faults in a pair it rejected 21, and the other 19 do no harm.
+- **The proof still works.** It follows two chains of words side by side. Of 40 random one-bit faults in a pair it rejected 20, and the other 20 do no harm.
 
 **What is tight, and what does not work.**
 
