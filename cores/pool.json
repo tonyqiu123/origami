@@ -766,7 +766,8 @@
    "notes": "SCL is clk / 500, because it divides by 250 and uses both clock edges. I2C has no lowest speed. After a refusal it leaves the bus without a STOP.",
    "details": "virtual_clock_hz: I2C has no lowest SCL (UM10204, Table 10: 0 Hz), so the clock is only as high as the program allows. It is the one of the other open I2C controller here, chosen before any compile. A bus of 100 kHz would need 50 MHz, one slot. The core asks for 100 MHz, for 400 kHz. SCL and SDA are inout ports, see origami/pad.v. The core drives both to 1, and the shell makes that a release. It does not look at SCL, so no target may stretch the clock. After a missing acknowledge it stops with SCL high in the ninth clock: no STOP, and the next START comes in that same clock, where UM10204 3.1.6 wants SDA to stay high. checkers/DISPUTES.md, 18. Two bytes of data in each message, from the shell. Asynchronous active-low reset.",
    "fails": "i2c\\.byte: START after 8 bits of a byte",
-   "status": "right as long as the target acknowledges, but fails its simulation for a message after a refusal (checkers/DISPUTES.md, 18)"
+   "misfit": "Its program is too long: a clock of 400 kHz allows 150 words a pass, and the shortest program found has 167, on two sheets. On one sheet none was found. Neither this one nor the only other one, of 192 words, is proved: with a byte in the link they do what the source does, but with an empty link they read one bit of it twice (SPEC.md, section 5, \"An empty link\"). I2C itself fits: another open controller runs here with the same clock, and so does our own with a faster one.",
+   "status": "right as long as the target acknowledges, but fails its simulation for a message after a refusal (checkers/DISPUTES.md, 18). Run 51924982538: Yosys and slang read the same circuit but for the enable of SDA, where slang has no z, and source and netlist gave the same 1,919,424 output bits. 167 words of 150, not proved, not run on the chip"
   },
   {
    "name": "ws2812_sequence_splinedrive",
@@ -1432,8 +1433,8 @@
    },
    "notes": "It asks for 60 MHz, five clocks a bit, which leaves one slot. Our USB checker is for low speed only, so there is no bench.",
    "details": "D+ and D- are inout ports, see origami/pad.v. It connects itself 2 s after the reset, 120,000,000 clocks. A key that comes while one is under way is lost. No file header names a version of the licence, so the licence is taken as it stands in the licence file. Asynchronous active-low reset.",
-   "misfit": "The clock: full-speed USB has 5 chip clocks a bit, and the core asks for 60 MHz, five of its own clocks a bit, so each of them would have to be a single program word. It also holds its descriptors in a table of several hundred bytes. As with the other core for full speed, we count that speed as out of reach.",
-   "status": "shell written, not compiled and not simulated"
+   "misfit": "The clock: full-speed USB has 5 chip clocks a bit, and the core asks for 60 MHz, five of its own clocks a bit, so one word a pass. In one word two sheets do two byte operations and two single bits, and the core has 351 registers. The search ran out of time without a program, so this is a reason and not a proof, but we count full-speed USB as out of reach.",
+   "status": "no bench. Run 51871560372: Yosys and slang read the same circuit, and source and netlist gave the same output. No program found in the time, not run on the chip"
   },
   {
    "name": "sockit_owm_freecores",
@@ -1504,8 +1505,8 @@
    },
    "notes": "Its times are fixed for 100 MHz. 1-Wire allows them to be twice as long at most, so its clock can only go down to about 50 MHz, one slot.",
    "details": "Lowest clock: a 0 is low for 6000 clocks, and 1-Wire allows 120 us (DS18B20, tLOW0). At 60 MHz it is 100 us, and a 1 is low for 10 us of the 15 allowed. No bench, because the clock rules the core out. The wire is an inout port, see origami/pad.v. By its source it looks for the presence pulse only about 500 us after the reset pulse, at 100 MHz, when it is over, but it has no port that tells of it. Asynchronous active-low reset.",
-   "misfit": "The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 50 MHz, so a single slot. In every clock it counts with 32 bits, and two sheets do two byte operations in a slot. 1-Wire itself fits: another open controller, sockit_owm, runs here on two sheets with a clock of 1 MHz. What stays out of reach is a slow protocol in a core that insists on a fast clock.",
-   "status": "shell written, not compiled and not simulated"
+   "misfit": "The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 50 MHz, so one word a pass. The shortest program found has 17, on two sheets, and it is proved. 1-Wire itself fits: another open controller, sockit_owm, runs here with a clock of 1 MHz. What stays out of reach is a slow protocol in a core that insists on a fast clock.",
+   "status": "no bench. Run 51871560372: Yosys and slang read the same circuit, and source and netlist gave the same 1,919,424 output bits. 17 words of 1, proved, not run on the chip"
   },
   {
    "name": "one_wire_rx_cometisland",
@@ -1537,8 +1538,8 @@
    },
    "notes": "Its times are fixed for 100 MHz. 1-Wire allows them to be four times as long at most, so its clock can only go down to about 25 MHz, two slots.",
    "details": "Lowest clock: the presence pulse is 6000 clocks, and 1-Wire allows 240 us (DS18B20, tPDLOW), and a bit is read after 1500 clocks, at most 60 us into the slot. At 30 MHz that is 200 us and 50 us. No bench, because the clock rules the core out. By its source the presence pulse begins as soon as the wire falls, so inside the reset pulse, where a controller cannot see it. The wire is an inout port, see origami/pad.v. Asynchronous active-low reset.",
-   "misfit": "The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 25 MHz, so two slots, in which it has to count with 32 bits, compare them and do all the rest. We have no other 1-Wire target, so that role has not been shown here. A controller has, with a clock of 1 MHz.",
-   "status": "shell written, not compiled and not simulated"
+   "misfit": "The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 25 MHz, so two words a pass. The shortest proved program has 19, on two sheets, and no program found was shorter than 18. We have no other 1-Wire target, so that role has not been shown here. A controller has, with a clock of 1 MHz.",
+   "status": "no bench. Run 51871560372: Yosys and slang read the same circuit, and source and netlist gave the same 1,919,424 output bits. 19 words of 2, proved, not run on the chip"
   },
   {
    "name": "opendap_sw_dp_wren6991",
