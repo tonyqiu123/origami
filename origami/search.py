@@ -10,6 +10,7 @@ It stops at the first step with a program that is fast enough, and proves that o
 If every pass has to show its pins in the same word, because the host counts on that time, it is the one that shows them first.
 """
 import collections
+import re
 import concurrent.futures as cf
 import time
 
@@ -21,6 +22,13 @@ def attempt(files, top, config):
     try: r = build(files, top, do_prove=False, log=lambda *_: None, **config)[0]
     except Exception as e: return config, None, None, f'{type(e).__name__}: {str(e).strip()[-160:]}', 0
     return config, r.n, total(r), '', r.s.commit if config.get('level') and hasattr(r, 's') else 0
+
+
+def common(errors):
+    """The error that came most often, if the numbers in it do not count, and of those the one with the smallest numbers."""
+    kinds = collections.defaultdict(list)
+    for e in errors: kinds[re.sub(r'\d+', '#', e)].append(([int(x) for x in re.findall(r'\d+', e)], e))
+    return min(max(kinds.values(), key=len))[1]
 
 
 class Search:
@@ -74,7 +82,8 @@ class Search:
         """Compiles the best one again, with its proof, and leaves (r, d, proof) in `made`."""
         if not self.good():
             late = self.why == 'time ran out'
-            if self.tries and (late or not self.why): self.why = collections.Counter(t[3] for t in self.tries).most_common(1)[0][0] + ', and for other tries time ran out' * late
+            last = [t for t in self.tries if t[0].get('sheets') == 2] or self.tries       # the reason why two sheets are not enough says more
+            if last and (late or not self.why): self.why = common(t[3] for t in last) + ', and for other tries time ran out' * late
             self.why = self.why or 'nothing to try'
             return
         quick = self.fits()

@@ -58,7 +58,7 @@ class Split:
             return x
 
         def join(*xs):
-            xs = [root(x) for x in xs if x is not None]
+            xs = [root(x) for x in sorted(xs, key=str) if x is not None]          # sorted, so that a seed gives the same program each time
             for x in xs[1:]: up[root(x)] = root(xs[0])
         for u in units: join(*{item(8 * u.home + i) for i in range(8)} if u.home < 32 else [item(8 * u.home)])
         for a in [*prog.L.addr.values(), *(a for g in progs.values() for a in g.p.out), isa.ONE, *(a for o in self.ops for a in (*o.reads, *o.writes, *(v[1] for v in o.values() if v[0] == 's')))]: item(a)
@@ -72,7 +72,7 @@ class Split:
                 # bput writes a byte that it does not list as read
                 its |= {item(8 * f[k]) for k in ('A', 'index') if k in f} | ({item(8 * f['B'])} if f['op'] == 'mov' else set())
             its -= {None}
-            if its: join(*its); self.fixed_to[o.id] = next(iter(its))
+            if its: join(*its); self.fixed_to[o.id] = min(its, key=str)
         for o in self.ops:                      # the carry and the flag of a wide test stay on their sheet
             for x in (o.then, o.onto):
                 if x: join(self.fixed_to[o.id], self.fixed_to[x.id])
@@ -305,9 +305,9 @@ class Split:
         return r
 
 
-def variants(p, seed, tries, say, best, shrinks):
+def variants(p, seed, tries, say, best, shrinks, given=True):
     """Several ways to express the pass as operations: the best registers-as-bytes choice, mapped to tables differently."""
-    out = [best.prog]
+    out = [best.prog] if given else []
     for k in range(shrinks):
         for e, t in ((1, False), (2, False), (1, True), (2, True)):
             try: out.append(Program(p, layout(p, best.units, best.in_flags, (), True), best.sel, e, best.units, seed + k, t))
@@ -315,6 +315,36 @@ def variants(p, seed, tries, say, best, shrinks):
     out.sort(key=lambda g: max(g.counts()))
     say('  operations of the variants', [g.counts() for g in out])
     return out
+
+
+def divide(progs, units, page, rng, tries, steps, rounds, best, say):
+    """A schedule for two sheets that is better than `best`, or `best`."""
+    sp = Split(progs, units)
+    gs = list(progs.values())
+    commits = [None] if not gs[0].commit_needed or gs[0].p.after else [0] if not any(g.port_ops for g in gs) else COMMITS
+    for _ in range(rounds):
+        live_in = rng.choice((0, 2, 3, 4, 5))
+        s, c = sp.anneal(rng, steps, live_in)
+        if best and c >= best.n + 2: continue
+        for c0 in commits:
+            if c0 and c0 >= 14 and best: break
+            for _ in range(max(2, tries // 6) if page else tries):
+                try: new, pools = sp.homes(s, rng, live_in)
+                except CompileError as e: say('  ', e); break
+                done = {}
+                for v in sorted(progs, key=lambda v: -sum(progs[v].counts())):
+                    g = sp.place(s, v, new, pools); most = best.n if best else 250
+                    for _ in range(10 if page else 1):
+                        t = schedule(g, rng, c0, limit=min(most, len(done[v][1].words)) if v in done else most, noise=rng.choice((0.5, 1.5, 4)))
+                        if t and (v not in done or len(t.words) < len(done[v][1].words)): done[v] = g, t
+                    if v not in done: break
+                if len(done) < len(progs): continue
+                n, size = max(len(t.words) for _, t in done.values()), sum(len(t.words) for _, t in done.values())
+                if size > 256 or (best and (n, size) >= (best.n, best.size)): continue
+                best = Result(); best.n, best.size, best.done, best.commit = n, size, {v: done[v] for v in progs}, isa.AFTER if gs[0].p.after else c0
+                best.counts = tuple(max(sum(o.kind == k for o in g.ops) for g, _ in done.values()) for k in ('lut', 'byte'))
+                say('  two sheets', n, 'words,', size, 'in all, estimate', round(c, 1), 'operations', best.counts, 'commit', c0)
+    return best
 
 
 def compile_split(p, seed=1, tries=60, verbose=False, abc=True, shrinks=2, page=None, steps=6000, rounds=6):
@@ -328,33 +358,28 @@ def compile_split(p, seed=1, tries=60, verbose=False, abc=True, shrinks=2, page=
         choices = [{None: g} for g in variants(p, seed, tries, say, flat, shrinks)[:3]]
     rng = random.Random(seed)
     best = None
-    for progs in choices:
-        sp = Split(progs, flat.units)
-        gs = list(progs.values())
-        commits = [None] if not gs[0].commit_needed or p.after else [0] if not any(g.port_ops for g in gs) else COMMITS
-        for _ in range(rounds):
-            live_in = rng.choice((0, 2, 3, 4, 5))
-            s, c = sp.anneal(rng, steps, live_in)
-            if best and c >= best.n + 2: continue
-            for c0 in commits:
-                if c0 and c0 >= 14 and best: break
-                for _ in range(max(2, tries // 6) if page else tries):
-                    try: new, pools = sp.homes(s, rng, live_in)
-                    except CompileError as e: say('  ', e); break
-                    done = {}
-                    for v in sorted(progs, key=lambda v: -sum(progs[v].counts())):
-                        g = sp.place(s, v, new, pools); most = best.n if best else 250
-                        for _ in range(10 if page else 1):
-                            t = schedule(g, rng, c0, limit=min(most, len(done[v][1].words)) if v in done else most, noise=rng.choice((0.5, 1.5, 4)))
-                            if t and (v not in done or len(t.words) < len(done[v][1].words)): done[v] = g, t
-                        if v not in done: break
-                    if len(done) < len(progs): continue
-                    n, size = max(len(t.words) for _, t in done.values()), sum(len(t.words) for _, t in done.values())
-                    if size > 256 or (best and (n, size) >= (best.n, best.size)): continue
-                    best = Result(); best.n, best.size, best.done, best.commit = n, size, {v: done[v] for v in progs}, isa.AFTER if p.after else c0
-                    best.counts = tuple(max(sum(o.kind == k for o in g.ops) for g, _ in done.values()) for k in ('lut', 'byte'))
-                    say('  two sheets', n, 'words,', size, 'in all, estimate', round(c, 1), 'operations', best.counts, 'commit', c0)
-    if best is None: raise CompileError('no schedule found for two sheets')
+    if not page:
+        # The registers that are best as bytes on one sheet are often not the best for two. So look at the others quickly, and then closely at what was best.
+        flags = lambda sel: flat.in_flags - {b for u in sel for b in u.q}
+
+        def quick(sel):
+            L, found = layout(p, flat.units, flags(sel), (), True), None
+            for tests in (False, True):
+                try: found = divide({None: Program(p, L, sel, 1 if abc else -1, flat.units, None, tests)}, flat.units, None, rng, tries // 6, steps // 2, 2, found, lambda *a: None)
+                except CompileError: pass
+            return (found.n, sum(found.counts)) if found else (999, 0)
+        sel = flat.sel; now = start = quick(sel); k = 0
+        while k < len(todo := list(flat.moves(sel))):
+            what, other = todo[k]; r = quick(other)
+            if r < now: now, sel, k = r, other, 0; say('  two sheets,', what, *r)
+            else: k += 1
+        if now < start:
+            flat.sel, flat.in_flags = sel, flags(sel); other = variants(p, seed, tries, say, flat, shrinks, False)[:3]
+            for g in other: best = divide({None: g}, flat.units, None, rng, tries, steps, rounds, best, say)
+    for progs in choices: best = divide(progs, flat.units, page, rng, tries, steps, rounds, best, say)
+    if best is None:
+        n = min((tuple(max(g.counts()[i] for g in progs.values()) for i in (0, 1)) for progs in choices), key=max)
+        raise CompileError(f'no schedule found for two sheets, a pass has {n[0]} table and {n[1]} byte operations')
     best.p, best.units, best.reg = p, flat.units, page
     best.views = {v: q.p for v, q in flat.pages.items()} if page else {None: p}
     return finish_split(best)
