@@ -108,6 +108,23 @@ module slow_reset (`PORTS);
     assign out_data = a, uo_out = {3'd0, state};
 endmodule
 
+// a latch and nothing else, that follows a register on clk
+module latch_only (`PORTS);
+    `REST
+    reg [7:0] n, seen;
+    always @(posedge clk) if (rst) n <= 0; else n <= n + in_data;
+    always @* if (ui_in[0]) seen = n;
+    assign out_data = seen, uo_out = 0;
+endmodule
+
+// a counter that resets itself, and no clock but clk
+module self_reset (`PORTS);
+    `REST
+    reg [3:0] n; wire ten = n == 10;
+    always @(posedge clk or posedge ten or posedge rst) if (rst) n <= 0; else if (ten) n <= 0; else n <= n + ui_in[0];
+    assign out_data = 0, uo_out = n;
+endmodule
+
 // a division, which has nothing to do with clocks, but Yosys leaves it to the front end in the same way
 module divides (`PORTS);
     `REST

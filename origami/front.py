@@ -207,6 +207,23 @@ def keep(text, name, kind):
     return out
 
 
+def loops(mod):
+    """Is there a loop of logic without a register?"""
+    into, left = {}, {}
+    out = lambda c: [b for b in c['connections'].get('Y', []) if isinstance(b, int)]
+    drv = {b: n for n, c in mod['cells'].items() for b in out(c)}
+    for n, c in mod['cells'].items():
+        if 'Y' not in c['connections']: continue
+        makers = {drv[b] for p, v in c['connections'].items() if p != 'Y' for b in v if b in drv}; left[n] = len(makers)
+        for m in makers: into.setdefault(m, []).append(n)
+    ready = [n for n, k in left.items() if not k]
+    while ready:
+        for m in into.get(ready.pop(), []):
+            left[m] -= 1
+            if not left[m]: ready.append(m)
+    return any(left.values())
+
+
 def lower_pmux(mod):
     """Turn every many-way choice into a chain of two-way choices. A higher select wins, as in Yosys."""
     top = max([b for c in mod['cells'].values() for v in c['connections'].values() for b in v if isinstance(b, int)] + [0]) + 1
@@ -298,12 +315,16 @@ class Design:
         if empty: raise SourceError(f'the module {empty} has no content')
         clk = (mod['ports'].get('clk') or {'bits': [None]})['bits'][0]
         ways = [(c['connections']['CLK'][0], int(c['parameters']['CLK_POLARITY'], 2)) for c in mod['cells'].values() if 'CLK' in c['connections']]
-        if clock_pin or set(ways) - {(clk, 1)}:
+        # async2sync lets a latch keep what it showed before the clock, although it still follows what the clock changes. And it cannot do a register that resets itself
+        early = json.loads(yosys_json(self.first.split('async2sync; ')[0] + 'opt_clean; dffunmap', files))['modules'][top]
+        early = next((c['type'] for c in early['cells'].values() if c['type'] in ('$dlatch', '$adlatch', '$dlatchsr', '$sr', '$dffsr', '$aldff')), None)
+        if early or clock_pin or set(ways) - {(clk, 1)} or loops(mod):
             try:
+                if early: raise SourceError(f'{early} needs more')
                 self.script = prep_script(files, top, params, True, clock_pin)
                 mod = json.loads(yosys_json(self.script, files))['modules'][top]
                 left = next((c['type'] for c in mod['cells'].values() if re.search('ff|latch|sr$', c['type']) and c['type'] not in ('$ff', '$dff')), None)
-                if left or clk is not None and not clock_pin and signal(mod, clk): raise SourceError(f'{left or "clk as a signal"} needs more')
+                if left or loops(mod) or clk is not None and not clock_pin and signal(mod, clk): raise SourceError(f'{left or "clk as a signal, or a loop,"} needs more')
             except SourceError:
                 self.settled = True
                 self.script = prep_script(files, top, params, 'settle', clock_pin)
