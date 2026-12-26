@@ -58,7 +58,7 @@ class Split:
             return x
 
         def join(*xs):
-            xs = [root(x) for x in xs if x is not None]
+            xs = [root(x) for x in sorted(xs, key=str) if x is not None]          # sorted, so that a seed gives the same program each time
             for x in xs[1:]: up[root(x)] = root(xs[0])
         for u in units: join(*{item(8 * u.home + i) for i in range(8)} if u.home < 32 else [item(8 * u.home)])
         for a in [*prog.L.addr.values(), *(a for g in progs.values() for a in g.p.out), isa.ONE, *(a for o in self.ops for a in (*o.reads, *o.writes, *(v[1] for v in o.values() if v[0] == 's')))]: item(a)
@@ -72,7 +72,7 @@ class Split:
                 # bput writes a byte that it does not list as read
                 its |= {item(8 * f[k]) for k in ('A', 'index') if k in f} | ({item(8 * f['B'])} if f['op'] == 'mov' else set())
             its -= {None}
-            if its: join(*its); self.fixed_to[o.id] = next(iter(its))
+            if its: join(*its); self.fixed_to[o.id] = min(its, key=str)
         for o in self.ops:                      # the carry and the flag of a wide test stay on their sheet
             for x in (o.then, o.onto):
                 if x: join(self.fixed_to[o.id], self.fixed_to[x.id])
