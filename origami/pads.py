@@ -156,7 +156,7 @@ def open_pads(netlist, top):
             new['parameters']['CLK_POLARITY'] = c['parameters']['CLK_POLARITY']
             if more: new['parameters'] |= {'ARST_POLARITY': c['parameters']['ARST_POLARITY'], 'ARST_VALUE': '0' if c['parameters']['ARST_VALUE'][-1 - i] == 'z' else '1'}
             first = [v['attributes']['init'][-1 - v['bits'].index(b)] for v in names.values() if b in v['bits'] and 'init' in v['attributes'] and v['bits'].index(b) < len(v['attributes']['init'])]
-            names[f'{called.get(b, "$pad")}.driven${e}'] = {'hide_name': 0 if b in called else 1, 'bits': [e], 'attributes': {'init': '1'} if any(x in '01' for x in first) else {}}
+            names[f'{called[b]}.driven${names[called[b]]["bits"].index(b)}' if b in called else f'$pad.driven${e}'] = {'hide_name': 0 if b in called else 1, 'bits': [e], 'attributes': {'init': '1'} if any(x in '01' for x in first) else {}}
             new['connections']['D'] = [enable(con['D'][i])]
         known[b] = e
         return e
