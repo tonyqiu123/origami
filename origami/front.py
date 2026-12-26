@@ -292,6 +292,8 @@ class Design:
         self.settled = False
         self.script = self.first = prep_script(files, top, params)
         mod = json.loads(yosys_json(self.script, files))['modules'][top]
+        empty = next((c['type'] for c in mod['cells'].values() if c['type'][0] != '$'), None)
+        if empty: raise SourceError(f'the module {empty} has no content')
         clk = (mod['ports'].get('clk') or {'bits': [None]})['bits'][0]
         ways = [(c['connections']['CLK'][0], int(c['parameters']['CLK_POLARITY'], 2)) for c in mod['cells'].values() if 'CLK' in c['connections']]
         if clock_pin or set(ways) - {(clk, 1)}:

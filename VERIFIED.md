@@ -216,6 +216,25 @@ The simulation was then run over the rest of the pool too ([17](https://github.c
 Icarus Verilog 13 refuses two, the `ben_marshall` UARTs, which use a parameter before its declaration. Version 12 takes them. The first run showed differences in three cores, and the fault was in our bench: it left inputs at 0 from the start, so an
 `always @(*)` that copies them never ran and its output stayed unknown, and it did not start registers without a starting value at 0, as the chip does.
 
+**`inout` pins, and clocks that a design makes itself.** Between the reader and the compiler stand two steps of our own. `origami/pads.py` takes the wire of an `inout` port apart into a value, an enable and a level.
+`origami/clocks.py` works out what one edge of `clk` sets off in a design with dividers, ripple counters, gated clocks, latches or asynchronous resets. A mistake there would be proved right, so each has a test that
+does not use it. Both run in the job `source` of the `prove` workflow ([run](https://github.com/tonyqiu123/origami/actions/runs/51876995331)):
+
+| Check | `test/compiler/pads.py` | `test/compiler/clocks.py` |
+|---|---|---|
+| Small designs, each written in another way | 8, and 4 of one line | 10 |
+| Source against netlist in a simulator, 1.9 million output bits for each design | 0 differ, for 7 and the 4. The clocks of the eighth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
+| The same netlist if slang reads the source, proved | the 8, but for 5 an enable cannot be compared: slang does not keep a `z` that goes through a register or a `case` | not run |
+| Compiled, and the program proved | the 8 | all |
+| Must be refused | 8 of 8: pull-ups, drive strengths, switches, `notif0`, and an inner wire with two drivers | 4 of 4: both edges of `clk`, `clk` as a signal, `clk` with a gate, and clocks that drive each other in a circle |
+| Our step spoiled on purpose | 2 of 2 rejected | 3 of 3 rejected |
+
+In a simulator `origami/pad.v` finds out by the strength of the level if the core drives its wire. The compiler looks for the places where the source says `z`. So the two do not share a way of thinking.
+For the clocks there is also a comparison with the two simpler steps that we had before: on two open cores the result is proved the same, and a third one, with a divider, is the same in the simulator.
+
+The first of these tests found a fault in Yosys: version 0.72 reads the gate `notif0`, which drives its output while the enable is 0, as `notif1`, which does so while it is 1. In the simulator 92,092 of 1.9 million bits differed
+([run](https://github.com/tonyqiu123/origami/actions/runs/51874629119)). The line is in `frontends/ast/simplify.cc`, where only `bufif0` is asked for. Yosys also reads past drive strengths without a word. The compiler refuses both now.
+
 The second reader found one thing. In `opendap_sw_dp_wren6991` an `always` block and the output of a submodule drive the same register, which Verilog does not allow. The two readers made two different circuits of it,
 and neither said a word. Our compiler took the first one. Now it refuses a register with two drivers.
 

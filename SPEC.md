@@ -253,7 +253,8 @@ Details that a design may depend on:
   sees the pin rise, so once in each period of the pin, as in Verilog.
 - **A clock that the design makes itself.** Dividers, ripple counters, gated clocks, latches, and asynchronous resets, sets and loads all work, also from a pin. All that one edge of `clk` sets off happens in the
   same virtual clock, in the order in which a Verilog simulator does it: first the registers on `clk`, then the ones whose clock has changed by that, and so on. A register on a
-  divided clock sees the registers on `clk` as they are after the edge, and the pins and the link as they were at the edge. The rules are at the top of
+  divided clock sees the registers on `clk` as they are after the edge, and the pins and the link as they were at the edge. If such a value comes through a wire (`assign`, or a port), Verilog leaves open if it is
+  already the new one, and a simulator may take the old one. The program always takes the new one. The rules are at the top of
   [origami/clocks.py](origami/clocks.py). Refused are clocks and resets that drive each other in a circle, and loops of logic. A clock made by logic from several registers has no glitches here.
 - **Both edges of `clk`, `clk` with a gate, or `clk` as a signal.** The virtual clock is one moment and not a signal with two levels, so this is refused. Give such a core a clock that a register
   makes, `reg half = 0; always @(posedge clk) half <= ~half;`, and make the virtual clock twice as fast. Then both edges are there, exactly.
