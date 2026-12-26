@@ -210,12 +210,12 @@ endmodule
 // Bit 0 takes the pin in every clock, and the others only move with ui_in[1]. Without it the new byte is the old one with a new bit 0, so nothing may have changed it before.
 module shift_or_sample (input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out,
     input wire [7:0] in_data, input wire in_valid, output wire in_ready, output wire [7:0] out_data, output wire out_valid, input wire out_ready);
-    reg [7:0] bits; reg pin, before;
+    reg [7:0] bits; reg pin, was_on;
     always @(posedge clk)
-        if (rst) begin bits <= 0; pin <= 0; before <= 0; end
+        if (rst) begin bits <= 0; pin <= 0; was_on <= 0; end
         else begin
-            pin <= ui_in[0]; before <= ui_in[1];
-            if (ui_in[1] & ~before) bits <= {bits[6:0], pin};
+            pin <= ui_in[0]; was_on <= ui_in[1];
+            if (ui_in[1] & ~was_on) bits <= {bits[6:0], pin};
             else bits[0] <= pin;
         end
     assign uo_out = bits[5:0], out_data = bits, out_valid = ui_in[3], in_ready = 1, uio_out = 0, uio_oe = 0;
