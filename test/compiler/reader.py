@@ -29,7 +29,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'programs')]
 from build import cores, sources                                                      # noqa: E402  programs/build.py
-from origami import front                                                             # noqa: E402
+from origami import front, pads                                                       # noqa: E402
 from origami.aig import Aig                                                           # noqa: E402
 from origami.front import Design, SourceError, yosys_json                             # noqa: E402
 
@@ -58,7 +58,9 @@ def read(files, top, params, clock_pin, slang, option=''):
     def other(files, top, params=None, edges=False, clock_pin=False):
         given = ''.join(f'-G {k}={v} ' for k, v in (params or {}).items())
         dirs = ''.join(f'-I {d} ' for d in sorted({os.path.dirname(f) for f in files}))
-        front.PREP = f'read_slang --single-unit {option}{given}{dirs}--top {{top}} {{files}}; ' + LOWER.format(tribuf) + prep[len(FIRST):]
+        lower = LOWER.format(tribuf)
+        if pads.needed(files): given += '-D YOSYS '; lower = lower[:lower.index('techmap')]        # pads.py needs to see where the source says z
+        front.PREP = f'read_slang --single-unit {option}{given}{dirs}--top {{top}} {{files}}; ' + lower + prep[len(FIRST):]
         return script(files, top, None, edges, clock_pin)
     try:
         if slang: front.prep_script = other
