@@ -32,6 +32,10 @@ Each one has the assumption that the shells and checkers used until it was answe
    ports cannot be wrapped in it in plain Verilog. Will the compiler split such pins, for example with the `tribuf` pass of Yosys?
    Assumed: no. Such cores are in the pool with `"shell": null`.
    **Answer:** No. Such cores keep `"shell": null`.
+   **Answer (2026-12-25), instead of that one:** Yes. The shell joins each such port to an `origami_pad`, a cell with the input, the value and the enable of
+   the pin, and the compiler takes the drivers of the wire apart (`origami/pad.v`, `origami/pads.py`). The core stays as it is. In a simulator `pad.v` finds the
+   enable by the strength of the level, so a bench has to give the pad the level of the real wire, also while the core drives it. `cores/fetch.py` adds that
+   file for a shell that needs it. All cores of the pool have a shell now.
 9. **Two sheets that empty the same link (section 5, setting 10).** Both sheets can name the link out of the same sheet as the source of their
    link in. Who gets a byte then, one of them, both, or is it not promised? Assumed: not promised, so the test of the chip did not set it.
    **Answer (2026-12-25):** Now in SPEC.md, setting 10: the byte leaves as soon as one of them has room and goes to each one that has room in that clock.
