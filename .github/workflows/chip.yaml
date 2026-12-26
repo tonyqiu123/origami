@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - run: sh .github/iverilog.sh && pip install -r test/requirements.txt
       - run: SEED=${{ matrix.seed }} LONG=5 python checkers/chip/run.py random_programs clocks pairs interrupt owners
 
   faults:
@@ -33,5 +33,5 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: sudo apt-get update && sudo apt-get install -y iverilog && pip install -r test/requirements.txt
+      - run: sh .github/iverilog.sh && pip install -r test/requirements.txt
       - run: python checkers/chip/mutate.py $((25*${{ matrix.group }}+1)) 25

@@ -37,7 +37,7 @@ jobs:
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: sudo apt-get update && sudo apt-get install -y iverilog        # version 12, for the sources that 13 refuses
+      - run: sh .github/iverilog.sh        # version 12, for the sources that 13 refuses
       - run: $(cat python_path) cores/fetch.py
       - name: The netlist that the compiler and the proof start from does what the source does
         run: $(cat python_path) test/compiler/source.py
@@ -107,7 +107,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: sh .github/iverilog.sh
       - run: pip install -r test/requirements.txt
       - uses: actions/download-artifact@v7
         with: { name: 'program-${{ matrix.core }}', path: programs/build }
@@ -135,7 +135,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: sh .github/iverilog.sh
       - run: pip install -r test/requirements.txt
       - run: python cores/fetch.py ${{ matrix.cores }}
       - name: The kept program files on the chip's RTL, against the protocol checkers
@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: sh .github/iverilog.sh
       - run: pip install -r test/requirements.txt
       - name: Our core in an ordinary simulator, without the chip
         run: python cores/bench/run.py ${{ matrix.core }}
@@ -192,7 +192,7 @@ jobs:
       - uses: actions/setup-python@v7         # after the tools, which bring a Python of their own
         with: { python-version: '3.12' }
       - name: Icarus from the system, as README.md says
-        run: sudo apt-get update && sudo apt-get install -y iverilog && rm "$(dirname "$(which yosys)")"/iverilog "$(dirname "$(which yosys)")"/vvp
+        run: sh .github/iverilog.sh && rm "$(dirname "$(which yosys)")"/iverilog "$(dirname "$(which yosys)")"/vvp
       - name: The commands of README.md and of the example in docs/programs.md, as they stand there
         run: |
           sed -n '/^## Quick start/,/^## The power/p' README.md | sed -n 's/^    //p' > quick.sh
@@ -230,7 +230,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
-      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: sh .github/iverilog.sh
       - run: pip install -r test/upstream/requirements.txt
       - uses: actions/download-artifact@v7
         with: { name: upstream-uart, path: test/upstream/build }

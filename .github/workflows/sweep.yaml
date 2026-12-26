@@ -1,34 +1,12 @@
 name: sweep
-# Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
-on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
-env:
-  OSS_CAD: '2026-12-24'
+on: { workflow_dispatch: {} }
+permissions: { contents: read, actions: read }
+env: { OSS_CAD: '2026-12-24' }
 jobs:
-  list:
+  limit:
     runs-on: ubuntu-26.04
-    outputs: { cores: '${{ steps.list.outputs.cores }}' }
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env: { CORES: '${{ inputs.cores }}' }
-        run: |
-          python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
-  sweep:
-    needs: list
-    runs-on: ubuntu-26.04
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3] } }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -36,30 +14,27 @@ jobs:
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
-      - name: The netlist that was compiled and proved does what the source does
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          sudo apt-get update && sudo apt-get install -y iverilog
-          mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
-          $(cat python_path) test/compiler/reader.py $NAME 2>&1 | tee programs/build/slang_$NAME.txt || true
-      - name: The best program on the chip's RTL, with the bench of the core
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          if [ -f programs/build/$NAME.json ]; then
-            $(cat python_path) -m pip install -q -r test/requirements.txt
-            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
-          path: |
-            programs/build/*.json
-            programs/build/chip_*.txt
-            programs/build/source_*.txt
-            programs/build/slang_*.txt
-            build/proof
-      - name: Red if the netlist is not the source
-        run: "! grep '^WRONG' programs/build/source_*.txt programs/build/slang_*.txt"
+      - run: $(cat python_path) cores/fetch.py
+      - run: |
+          cat > limit.py <<'E2'
+          import concurrent.futures as cf, json, sys, time
+          sys.path[:0] = ['.', 'programs']
+          from build import cores, sources, options
+          from origami import resub
+          from origami.build import build
+          C, S = cores(), json.load(open('programs/settings.json'))
+          def one(a):
+              n, limit, shrinks, seed, abc = a; resub.Net.pairs_search.__defaults__ = (limit,); c = C[n]; top, files = sources(c); o = {k: v for k, v in options(c, S[n]).items() if k not in ('virtual_clock_hz', 'seed', 'abc')}
+              t = time.time()
+              try: r = build(files, top, params=c.get('parameters'), do_prove=False, log=lambda *_: None, seed=seed, abc=abc, shrinks=shrinks, **o)[0]; return a, r.n, sum(r.counts), time.time() - t
+              except Exception as e: return a, 999, str(e)[:40], time.time() - t
+          names = ['uart_alexforencich', 'jtag_target', 'simpleuart_picorv32', 'spi_master_cs_nandland', 'mdio_master_alexforencich', 'i2c_controller_FAST0', 'jtaglet_chrispville', 'i2c_master_alexforencich', 'i2c_slave_alexforencich', 'can_node', 'ir_remote_matthewpoh', 'swd_target']
+          mine = names[int(sys.argv[1])::4]; ways = [(3000, 2), (15000, 2), (60000, 2), (3000, 6), (15000, 6)]
+          with cf.ProcessPoolExecutor() as pool:
+              res = list(pool.map(one, [(n, l, s, seed, abc) for n in mine for l, s in ways for seed in (1, 2, 3, 4) for abc in (False, True)]))
+          for n in mine:
+              for w in ways:
+                  x = [r for r in res if r[0][0] == n and r[0][1:3] == w]
+                  print(f'{n:28} limit {w[0]:6} shrinks {w[1]}: words', sorted(r[1] for r in x), ' seconds', round(sum(r[3] for r in x)), flush=True)
+          E2
+          $(cat python_path) -u limit.py ${{ matrix.part }}
