@@ -187,12 +187,12 @@ they move, once in every pass. It covers all steps from the source to the RTL at
 
 | Kept programs | 24 |
 |---|---|
-| The same as their source, and a pin or a byte moved | 19, with 360,000 values each |
+| The same as their source, and a pin or a byte moved | 19, with 360,000 values each or more |
 | The same, but nothing moved, also not in ten times as many clocks | 4: the I2C, SWD and SPI targets `i2c_slave_alexforencich`, `swd_target` and `spireg_opensatellite`, and `usb_receiver` |
 | Not compared, because a clock is a pin | 1, `jtaglet_chrispville` |
 
 For the four in the second line this check says next to nothing. Random inputs never call a target by its address, and only the benches show that these work. One flipped bit in a program was noticed in 15 of 46 cases. Some of the others do no harm, as the next section shows, but the proof looks at
-all states and this check does not. ([prove, 995662d](https://github.com/tonyqiu123/origami/actions/runs/51953731523), jobs `twin`.) Command: `PROGRAMS=programs python test/pool/twin.py --kept 0/1 --planted 2`.
+all states and this check does not. ([prove, e79e1b0](https://github.com/tonyqiu123/origami/actions/runs/52000674379), jobs `twin`.) Command: `PROGRAMS=programs python test/pool/twin.py --kept 0/1 --planted 2`.
 
 ## Can the proof fail?
 
@@ -201,15 +201,15 @@ byte put right too late, a false fact, and random one-bit faults. An accepted fa
 
 | Program | Faults that must be rejected | Harmless changes | 40 random one-bit faults |
 |---|---|---|---|
-| uart_alexforencich | 5 of 5 rejected | 2 of 2 accepted | 34 rejected, 6 accepted |
-| spi_master_nandland | 5 of 5 rejected | 2 of 2 accepted | 31 rejected, 9 accepted |
-| i2c_slave_alexforencich, pages | 8 of 8 rejected | 7 of 7 accepted, five of them a commit too early in a page whose last write to the pins changes nothing | 17 rejected, 23 accepted |
-| spi_target (ours), pins in the same pass | 5 of 5 rejected | 3 of 3 accepted | 24 rejected, 16 accepted |
-| i2c_controller (ours), both | 11 of 11 rejected | 2 of 2 accepted | 16 rejected, 24 accepted |
-| spi_slave_nandland, two sheets | 8 of 8 rejected | 3 of 3 accepted | 18 rejected, 22 accepted |
+| uart_alexforencich | 5 of 5 rejected | 2 of 2 accepted | 29 rejected, 11 accepted |
+| spi_master_nandland | 5 of 5 rejected | 2 of 2 accepted | 28 rejected, 12 accepted |
+| i2c_slave_alexforencich, pages | 7 of 7 rejected | 8 of 8 accepted, six of them a commit too early in a page whose last write to the pins changes nothing | 24 rejected, 16 accepted |
+| spi_target (ours), pins in the same pass | 5 of 5 rejected | 3 of 3 accepted | 27 rejected, 13 accepted |
+| i2c_controller (ours), both | 11 of 11 rejected | 2 of 2 accepted | 17 rejected, 23 accepted |
+| spi_slave_nandland, two sheets | 7 of 7 rejected | 3 of 3 accepted | 20 rejected, 20 accepted |
 
-All 100 random faults that the proof accepted agree with the core on random states, so no verdict was wrong. From the `planted` jobs of
-[prove, 995662d](https://github.com/tonyqiu123/origami/actions/runs/51953731523).
+All 95 random faults that the proof accepted agree with the core on random states, so no verdict was wrong. From the `planted` jobs of
+[prove, e79e1b0](https://github.com/tonyqiu123/origami/actions/runs/52000674379).
 
 A flipped bit can be harmless: an operand that the word does not use, or a state that cannot happen.
 
@@ -250,7 +250,7 @@ virtual clock too late. The program of `i2s_top_rx_matejgomboc` was proved, and 
 | exact | in the same pass | 0x4F | passes, 13 words of 234 |
 
 `python test/compiler/source.py` now compares that netlist with the source for every core, in an ordinary simulator, and `--planted` must reject the old step. On GitHub
-([prove, 995662d](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `source`) it compares 32 cores with 3 times 20,000 random clocks each: 0 of 60.7 million output bits differ.
+([prove, e79e1b0](https://github.com/tonyqiu123/origami/actions/runs/52000674379), job `source`) it compares 32 cores with 3 times 20,000 random clocks each: 0 of 60.7 million output bits differ.
 0.7 million more bits are unknown in the source, because a register has no value yet, and are not compared; most of them belong to `swd_target`. With the old step 60,099 bits of the I2S receiver differ,
 the first one 20 clocks after the start. This is a test with random inputs, not a proof.
 The two cores whose clock is a pin (`jtaglet_chrispville`, `spi_slave_nandland`) are left out of it.
@@ -267,11 +267,11 @@ same: every register has the same next value and every output is the same, for e
 
 | Cores | Proved the same | Not compared |
 |---|---|---|
-| the cores of the job `source`: every program that we keep, and more | 33 of 34 ([prove, 995662d](https://github.com/tonyqiu123/origami/actions/runs/51953731523)) | `ws2812_sequence_splinedrive`, see the next line |
+| the cores of the job `source`: every program that we keep, and more | 33 of 34 ([prove, e79e1b0](https://github.com/tonyqiu123/origami/actions/runs/52000674379)) | `ws2812_sequence_splinedrive`, see the next line |
 | the other cores of the pool | 22 of 26 ([20](https://github.com/tonyqiu123/origami/actions/runs/51777798781), [2](https://github.com/tonyqiu123/origami/actions/runs/51779994125), runs that are red because of the four on the right) | slang refuses `uart8_hell03end` (blocking and non-blocking assignments to one register) and `ws2812_sequence_splinedrive` (a `real` constant). Our compiler refused `opendap_sw_dp_wren6991`, see below, and `swdcap_disdi`, whose source keeps four modules apart. It reads that one now, but it has 540 bits of state |
 
 Slang does not take the non-blocking assignments in the `initial` block of `sockit_owm_freecores`, so the starting values of that one are not compared. A changed cell in the second circuit must be
-rejected: 326 of 330 were, and the other four made no difference in 4,096 random states ([prove, 995662d](https://github.com/tonyqiu123/origami/actions/runs/51953731523)).
+rejected: 326 of 330 were, and the other four made no difference in 4,096 random states ([prove, e79e1b0](https://github.com/tonyqiu123/origami/actions/runs/52000674379)).
 
 The simulation was then run over the rest of the pool too ([17](https://github.com/tonyqiu123/origami/actions/runs/51780277001), [5 of them again](https://github.com/tonyqiu123/origami/actions/runs/51781298120), [1 more](https://github.com/tonyqiu123/origami/actions/runs/51781507536)), 5,000 clocks three times each: 0 bits differ in 18 cores, among them the two that slang refuses.
 Icarus Verilog 13 refuses two, the `ben_marshall` UARTs, which use a parameter before its declaration. Version 12 takes them. The first run showed differences in three cores, and the fault was in our bench: it left inputs at 0 from the start, so an
@@ -279,12 +279,12 @@ Icarus Verilog 13 refuses two, the `ben_marshall` UARTs, which use a parameter b
 
 **`inout` pins, and clocks that a design makes itself.** Between the reader and the compiler stand two steps of our own. `origami/pads.py` takes the wire of an `inout` port apart into a value, an enable and a level.
 `origami/clocks.py` works out what one edge of `clk` sets off in a design with dividers, ripple counters, gated clocks, latches or asynchronous resets. A mistake there would be proved right, so each has a test that
-does not use it. Both run in the job `source` of the `prove` workflow. The numbers are from [prove, 995662d](https://github.com/tonyqiu123/origami/actions/runs/51953731523):
+does not use it. Both run in the job `source` of the `prove` workflow. The numbers are from [prove, e79e1b0](https://github.com/tonyqiu123/origami/actions/runs/52000674379):
 
 | Check | `test/compiler/pads.py` | `test/compiler/clocks.py` |
 |---|---|---|
-| Small designs, each written in another way | 9, and 4 of one line | 15 |
-| Source against netlist in a simulator, 1.9 million output bits for each design | 0 differ, for 8 and the 4, one of them only with its registers known at the start, see below. The clocks of the ninth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
+| Small designs, each written in another way | 9, and 4 of one line | 16 |
+| Source against netlist in a simulator, 1.9 million output bits for each design, and 0.19 million for the two that divide | 0 differ, for 8 and the 4, one of them only with its registers known at the start, see below. The clocks of the ninth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
 | The same netlist if slang reads the source, proved | the 9, but for 6 an enable cannot be compared: slang does not keep a `z` that goes through a register or a `case` | not run |
 | Compiled, and the program proved | the 9 | all |
 | Must be refused | 8 of 8: pull-ups, drive strengths, switches, `notif0`, and an inner wire with two drivers | 5 of 5: both edges of `clk`, `clk` as a signal, `clk` with a gate, clocks that drive each other in a circle, and a memory of 65,536 bits |
@@ -330,7 +330,7 @@ compiler faults. Corrected, it is proved with 29 words of 30 on two sheets ([run
 |---|---|---|
 | `src/exec.v` against the Python model written from SPEC.md | 500,000 random words, 0 differences | `python test/lockstep/run.py 500000 1` |
 | `src/sheet.v` runs the words of a pass in order, once per tick, whatever the program and the inputs are | proved by induction | `sby -f sheet_fetch.sby` in formal/ |
-| The same check on 20 planted faults in `src/sheet.v` | 20 of 20 rejected, the sheet itself passes ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `fetch`) | `python formal/planted_rtl.py` |
+| The same check on 20 planted faults in `src/sheet.v` | 20 of 20 rejected, the sheet itself passes ([run](https://github.com/tonyqiu123/origami/actions/runs/52000674379), job `fetch`) | `python formal/planted_rtl.py` |
 | Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
 | Whole chip: the pass after an edge comes exactly the lock delay later, for delays of 100, 255, 256 and 1,500 clocks | passes | the same command |
 | Whole chip: full links in both directions lose nothing | passes | the same command |
@@ -482,11 +482,11 @@ Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A
 | spi_target, modes 0 to 3 | passes | 12 of 12 | 6 of 6 | passes in all four modes, 138 selects at 1.01 MHz |
 | jtag_target | passes | 9 of 9 | 2 of 2 | passes, 402 scans |
 | swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
-| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 29 of 29 | 6 of 6 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `on_chip (can_node)`) |
+| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 29 of 29 | 6 of 6 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.18 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/52000674379), job `on_chip (can_node)`) |
 | usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
 
-**What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.6 us for the host, and a host that takes a byte every 5.9 us loses nothing. Both are
-measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
+**What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.5 us for the host, and a host that takes a byte every 5.8 us loses nothing. Both are
+measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/52000674379), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
 The host also checks PID and check sums, `cores/bench/usb_packets.py` shows how. An independent reference receiver, written by the second agent from
 the comment at the top of the core alone, passes the same bench.
 
