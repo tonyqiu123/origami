@@ -183,3 +183,14 @@ module circle (`PORTS);
     assign out_data = d, uo_out = {4'd0, b, a};
 endmodule
 `default_nettype wire
+
+// 8192 bytes, where two sheets hold 366 bits. It has to be refused before Yosys makes registers of them, which takes all the memory of the computer.
+module large_memory (input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out,
+    input wire [7:0] in_data, input wire in_valid, output wire in_ready, output wire [7:0] out_data, output wire out_valid, input wire out_ready);
+    reg [7:0] memory [0:8191]; reg [12:0] at_write, at_read;
+    always @(posedge clk) if (rst) begin at_write <= 0; at_read <= 0; end else begin
+        if (in_valid) begin memory[at_write] <= in_data; at_write <= at_write + 1; end
+        if (out_valid & out_ready) at_read <= at_read + 1;
+    end
+    assign out_data = memory[at_read], out_valid = at_read != at_write, in_ready = 1, uio_out = 0, uio_oe = 0, uo_out = 0;
+endmodule

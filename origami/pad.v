@@ -12,6 +12,7 @@
 module origami_pad (input clk, inout pad, input in, output out, output oe);
 endmodule
 `else
+`timescale 1ns/1ps          // its own, or it takes the one of the file before it, and with `timescale 1fs/1fs there PAD_STEP is a million times shorter
 module origami_pad (input wire clk, inout wire pad, input wire in, output reg out, output reg oe);
     assign (weak1, weak0) pad = in;
 

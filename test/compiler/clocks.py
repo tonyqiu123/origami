@@ -3,7 +3,7 @@
     python test/compiler/clocks.py                needs Icarus Verilog
 
 clocks.v has dividers, ripple counters, gated clocks, latches and resets that a design makes itself. For each of them source.py simulates the source next
-to the netlist that the compiler starts from (origami/clocks.py makes it), and the program is compiled and proved. Four designs must be refused.
+to the netlist that the compiler starts from (origami/clocks.py makes it), and the program is compiled and proved. Five designs must be refused, one of them for its memory.
 Then the two older and simpler ways are switched off for three open cores that they can treat. For two the result must be the same, proved for every state and
 input. The third has a divider, and there the older way keeps the clock twice, so that one is simulated.
 At last clocks.py is changed in three places, one at a time. The simulation must reject each change.
@@ -25,7 +25,7 @@ from origami.build import build                                                 
 FILES = [os.path.join(HERE, 'clocks.v')]
 GOOD = ['divided', 'ripple', 'gated', 'latches', 'resets', 'loads', 'selected', 'falling', 'slow_reset', 'latch_only', 'short_reset', 'self_reset', 'divides', 'divides_slowly']
 SLOW = {'divides', 'divides_slowly'}      # Verilog divides with 32 bits, so their netlists are large
-REFUSED = {'both_edges': 'both edges', 'clk_as_signal': 'as a signal', 'gated_clk': 'out of clk', 'circle': 'circle'}
+REFUSED = {'both_edges': 'both edges', 'clk_as_signal': 'as a signal', 'gated_clk': 'out of clk', 'circle': 'circle', 'large_memory': '65536 bits'}
 SIMPLE = ['ir_remote_matthewpoh', 'i2c_slave_alexforencich']
 DIVIDER = 'i2s_top_rx_matejgomboc'
 # what is changed in clocks.py, and the design whose simulation has to notice it
