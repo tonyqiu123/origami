@@ -360,12 +360,13 @@ class Design:
         # an asynchronous reset hides the register's own name behind a multiplexer: use that name for people
         self.pretty = dict(self.name)
         pub = {b: (nm, i) for nm, n in mod['netnames'].items() if not n.get('hide_name') for i, b in enumerate(n['bits'])}
-        behind = {}
+        behind = {}; self.after = {}        # after: net bit -> register, for each multiplexer between a register and a constant
         for c in self.cells.values():
             if c['type'] in ('$mux', '$_MUX_'):
                 con = c['connections']
                 for a, b, y in zip(con['A'], con['B'], con['Y']):
                     for q, k in ((a, b), (b, a)):
+                        if q in self.qset and k in ('0', '1'): self.after.setdefault(y, q)
                         if q in self.qset and k in ('0', '1') and self.pretty.get(q, ('$',))[0].startswith('$') and y in pub: self.pretty[q] = pub[y]; behind[q] = y
         # and in the program file, if one name holds the whole register. The best one is as wide as the register
         at = {}
