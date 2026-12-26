@@ -234,7 +234,8 @@ An existing core is instantiated unchanged inside such a module. Fixed settings,
 
 Details that a design may depend on:
 
-- **Starting state.** Registers start at their `initial` value, or at 0 if they have none. Then `rst` is 1 for two clocks and stays 0.
+- **Starting state.** Registers start at their `initial` value, or at 0 if they have none. Then `rst` is 1 for two clocks and stays 0. If registers on a clock that the design makes itself
+  need more clocks to see the reset, it lasts longer, at most 64.
 - **Bytes nobody takes.** If `out_valid` is 1 while `out_ready` is 0, no byte moves, as in Verilog. `out_valid` may fall again: that byte is lost.
   On the chip each link holds 16 bytes, so `out_ready` is 0 only while 16 bytes wait for the host or for the other sheet.
 - **An empty link.** While `in_valid` is 0, `in_data` has no meaning, as in Verilog. It can be any byte, and each bit of it can be another one in the next clock. A design may load it, if it
@@ -250,10 +251,18 @@ Details that a design may depend on:
 - **A second clock that is a pin.** It is looked at once in every virtual clock. Its flip-flops act in the first virtual clock that sees the new level, so up to one virtual clock
   later than in the source. The pin must hold each level for at least one virtual clock. `clk` itself can be such a pin, for a design that uses both of its edges. A byte then moves on a link in the virtual clock that
   sees the pin rise, so once in each period of the pin, as in Verilog.
-- **A clock that the design makes itself**, such as `clk` divided by two. Its flip-flops act in the same virtual clock as the register that makes it, exactly as in the source.
-  The clock must come straight out of a register on `clk`, and flip-flops on it may read only inputs and registers on that same clock. The compiler refuses everything else.
-- **Unknown values.** Where the source says `x`, the program uses 0. The same holds for an index past the end of a vector.
-- **`inout` ports** are not supported. The shell has a value and an enable for each pin.
+- **A clock that the design makes itself.** Dividers, ripple counters, gated clocks, latches, and asynchronous resets, sets and loads all work, also from a pin. All that one edge of `clk` sets off happens in the
+  same virtual clock, in the order in which a Verilog simulator does it: first the registers on `clk`, then the ones whose clock has changed by that, and so on. A register on a
+  divided clock sees the registers on `clk` as they are after the edge, and the pins and the link as they were at the edge. The rules are at the top of
+  [origami/clocks.py](origami/clocks.py). Refused are clocks and resets that drive each other in a circle, and loops of logic. A clock made by logic from several registers has no glitches here.
+- **Both edges of `clk`, `clk` with a gate, or `clk` as a signal.** The virtual clock is one moment and not a signal with two levels, so this is refused. Give such a core a clock that a register
+  makes, `reg half = 0; always @(posedge clk) half <= ~half;`, and make the virtual clock twice as fast. Then both edges are there, exactly.
+- **Unknown values.** Where the source says `x`, the program uses 0. The same holds for an index past the end of a vector. A simulator treats an unknown value in its own way, for example in an `if`, so a design whose
+  registers are never set may do something else there. After a division by zero the result has no meaning.
+- **`inout` ports.** The shell has a value, an enable and a level for each pin, and a core with an `inout` port has one wire for all three. An `origami_pad` in the shell joins the two, and the core stays as it is
+  ([origami/pad.v](origami/pad.v)). The compiler finds the enable in the places where the source says `z`, also behind registers. While the core drives the wire it reads the pin, like everybody else on it.
+  If two places of a core drive the wire at once, 0 wins. Two pads cannot share a wire, and a wire inside the core that has two drivers and is no pin is refused. So are pull-ups, drive strengths such as
+  `(strong0, highz1)`, the gate `notif0`, and switches such as `tranif1`.
 
 What the pins do, exactly: at virtual clock edge k the design has state S(k) and sees inputs I(k). The pins then show the module's
 outputs for S(k) and I(k), a fixed number of chip clocks after the edge and never more than one virtual clock later. This is what a Verilog simulation shows, plus a constant delay.
@@ -412,7 +421,7 @@ The guesses assumed that logic can move freely between the two slots, and they i
 
 We tried 22 open-source modules. By size alone 19 fit one sheet and 2 do not: one has a memory and 236 flip-flops, one needs 354 slots. The
 last uses a vendor output pad and did not synthesise. Of the 19, 16 have one clock and one edge. The other 3 use both clock edges or
-two clocks. The compiler folds such clocks into the virtual clock now, by the rules in section 5.
+two clocks. The rules for such clocks are in section 5.
 
 Two lessons for the instruction set: most of the work is comparing small fields with constants, and larger state machines spend most
 slots on states they are not in. The first needs a cheap compare. The second is what pages are for.
@@ -457,7 +466,7 @@ One case is not in that file: if the port `clk` of a drawn core is a clock that 
 The RTL does not change afterwards.
 
 ### What it cannot do
-- Latches, or asynchronous paths from pin to pin. Several clocks in one module only at low speed, and by the rules in section 5.
+- A path from pin to pin faster than one pass. A second clock from a pin is looked at once in every virtual clock, so it has to be slow (section 5).
 - More than 191 bits of state or 256 words in one sheet, or twice that in a pair. Larger designs must be split by hand over links.
 - Full-speed USB (12 Mbit/s): five chip clocks a bit is too few.
 - A target on a bus answers a clock edge after the synchroniser and the first slots of its pass, and its pass must end before the next edge. That limits
@@ -559,15 +568,14 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 
 All of them are proved. Of 36 open cores that went through the same fixed steps, 30 fit and are proved, and 27 of these pass on the chip. VERIFIED.md has a row for each of the 36.
 
-**What a second sheet buys.** The same Verilog, spread over two sheets that run in step:
+**What a second sheet buys.** The same Verilog, spread over two sheets that run in step. Four of the 36 open cores fit only that way. The shortest programs of [the search](https://github.com/tonyqiu123/origami/actions/runs/51837353033):
 
 | Core | One sheet | Two sheets | Allowed |
 |---|---|---|---|
-| 1-Wire controller (sockit_owm) | 89 | 47 | 60 |
-| JTAG target (ours) | 46 | 25 | 50 |
-| UART (alexforencich) | 26 | 14 | 65 |
-| SPI target (ours) | 24 | 12 | 25 |
-| SWD target (ours), pages | 37 | 23 | 60 |
+| 1-Wire controller (sockit_owm) | 74, pages | 44 | 60 |
+| CAN bit timing (wangxuan), pages | 51 | 38 | 48 |
+| SPI target with registers (opensatellite), pages | 37 | 27 | 30 |
+| WS2812 driver (splinedrive), pages | 12 | 10 | 10 |
 
 - **Wiring cost.** 9 wires each way, and 3 flip-flops and an 8 bit multiplexer in each sheet. In synthesis and in the layout it is too small to see.
 - **Latency.** What one sheet writes in word k, the other reads from word k + 1. That is the rule inside one sheet too.

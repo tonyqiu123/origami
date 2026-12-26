@@ -82,7 +82,7 @@ To run it on a board, pack `build/dial.json` as above. The `quick_start` job of 
   takes minutes, a large one can take hours. Without `--search` you choose yourself: `--prove`, `--seed N`, `--page` with the name of a state register, `--sheets 2`.
 - **`--ticks`** is for a target on somebody else's bus, with the pins of the bus: `--ticks 'ui_in[0],ui_in[2]'`. The design then runs once at every edge of them, and answers in the same pass.
 
-An open core goes unchanged into such a module, with its settings tied to constants. The files in [cores/shells](../cores/shells) are examples of that.
+An open core goes unchanged into such a module, with its settings tied to constants. If it has an `inout` port, put an `origami_pad` between that port and the pin, as shown at the top of [origami/pad.v](../origami/pad.v). The files in [cores/shells](../cores/shells) are examples of that.
 
 ## Word by word
 

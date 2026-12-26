@@ -95,7 +95,12 @@ What stopped the others:
 - `usb_hid_host_min_nand2mario`, USB low speed. The clock and a memory: 12 MHz leaves 5 slots, and the core runs a program of its own from a ROM of 2,800 bits, which becomes logic here and costs slots. The search ran out of time, and we do not know which of the two decides. The core also fails its bench in an ordinary simulator. A low-speed USB host has not been shown here. Listening at low speed fits, with our own receiver.
 
 Every core whose clock leaves 10 slots or more fits, except `can_top_wangxuan`, which has too much state. None of the four with 6 slots or fewer fits. For `opendap_sw_dp_wren6991` there is no number. So in these 36 the border lies between 6 and 10 slots, a virtual clock of 6 to 10 MHz.
-That is what we saw, and not a law. In plain words, two things stay out of reach: signals that must be looked at much more often than 6 million times a second, and designs that keep more than 382 bits on the chip.
+That is what we saw, and not a law.
+
+How long it took, for the whole job with installation, search, proof, comparison with the source and bench, on GitHub's standard machine ([run](https://github.com/tonyqiu123/origami/actions/runs/51837353033)): 18 of the 30 that fit 0.6 to 4.5 minutes, 11 of them 7.9 to 43.6 minutes, and `can_level_bit_wangxuan` 129 minutes.
+Of the six misfits, one is refused in half a minute, and the others took 17 to 203 minutes until the search gave up.
+
+In plain words, two things stay out of reach: signals that must be looked at much more often than 6 million times a second, and designs that keep more than 382 bits on the chip.
 
 Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
 
@@ -403,8 +408,9 @@ The compiler had only looked at the length of a pass. For such a core it now als
 | tries the slowest page again ([run](https://github.com/tonyqiu123/origami/actions/runs/51846811860)) | with ABC | 55, 48, 49, 46 | 76, 68, 75, 70 | only seed 4 passes |
 | the same | without | 39, 40, 40, 42 | 74, 77, 76, 76 | all pass |
 | and the logic of the pins first ([run](https://github.com/tonyqiu123/origami/actions/runs/51859165145)) | with ABC | 28, 37, 38 | 82, 93, 94 | all pass |
+| the same | without | 38, 41, 38 | 75, 73, 75 | all pass |
 
-So more tries were enough without ABC, and with ABC the pins had to come first. The kept program is the one with word 28. The bench has found the limit between word 46 and word 48, for this core at 120 words a bit.
+So without ABC more tries were enough, and the pins first changed little. With ABC the pins had to come first. The kept program is the one with word 28. The bench has found the limit between word 46 and word 48, for this core at 120 words a bit.
 
 ### Can the benches fail?
 
