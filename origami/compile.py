@@ -701,6 +701,7 @@ class Program:
             if not always or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
         for u in homes_of or units:
             if isinstance(u, Crc): self.image.update({8 * Crc.POLY + i: u.poly >> i & 1 for i in range(32)} | {8 * u.home + i: 0 for i in range(u.pad)})
+            else: self.image.update({8 * u.home + i: 1 for i, b in enumerate(u.q) if i not in u.live and i not in u.free and (p.whole or p).src[b] == 1})     # a bit that is always 1
         self.targets = [l for l, _ in want]
         nbytes = sum(len(u.choices) for u in units)
         extras = compares(p, homes_of or units) + bit_reads(p, homes_of or units) if tests or small is not None else []
@@ -1349,6 +1350,17 @@ class Result:
     pass
 
 
+def spread(commits, tries, seen):
+    """[(commit word, number of tries)]: all tries if there is one word to choose. Else a few for each, and most of them for the two that were best.
+    seen: {commit word: the best cost so far}, which the caller fills in."""
+    few = tries if len(commits) == 1 else max(2, tries // 8)
+    for c in commits:
+        if c and c >= 14 and seen: break
+        yield c, few
+    if len(commits) > 1:
+        for c in sorted(seen, key=seen.get)[:2]: yield c, tries - few
+
+
 def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, small=None, tests=False, first=False):
     """small: a seed for resub.shrink, or None to use the mapper's tables as they are. tests, first: see Program."""
     prog = Program(p, L, units, effort, homes_of, small, tests, first)
@@ -1356,10 +1368,10 @@ def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, sma
     if commits is None: commits = [None] if not prog.commit_needed or p.after else [0] if not prog.port_ops else COMMITS
     # with `level`, every page has to be as long as the word in which the slowest one shows its pins, so an early commit saves words in all of them
     cost = lambda s: (len(s.words) + 2 * s.commit, s.commit) if p.level else (len(s.words), s.commit) if p.after else (len(s.words),)
-    for c in commits:
-        if c and c >= 14 and r: break
-        for _ in range(tries):
-            s = schedule(prog, rng, c, limit=(r.n + 6 * p.level if r else 500 if L.far else 250), noise=rng.choice((0.5, 1.5, 4)))
+    for c, k in spread(commits, tries, seen := {}):
+        for _ in range(k):
+            s = schedule(prog, rng, c, limit=(r.n + 3 * (len(commits) > 1) + 6 * p.level if r else 500 if L.far else 250), noise=rng.choice((0.5, 1.5, 4)))
+            if s: seen[c] = min(seen.get(c, cost(s)), cost(s))
             if s and (r is None or cost(s) < cost(r.s)):
                 r = Result(); r.n, r.s, r.prog, r.L, r.units = len(s.words), s, prog, L, homes_of or units
         if r and len(commits) > 1 and r.n <= max(prog.counts()) + 1: break
