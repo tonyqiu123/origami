@@ -66,8 +66,9 @@ SWAP = {'$and': '$or', '$or': '$and', '$xor': '$xnor', '$add': '$sub', '$sub': '
         '$logic_not': '$reduce_bool', '$not': '$pos', '$shl': '$shr', '$shr': '$shl'}
 
 
-def read(files, top, params, clock_pin, slang, option='', ones=False):
-    """The core as the compiler sees it. With slang only the reader is another one. ones: see ONES"""
+def read(files, top, params, clock_pin, slang, option='', ones=False, like=None):
+    """The core as the compiler sees it. With slang only the reader is another one. ones: see ONES. like: the other circuit. Both have to go through
+    clocks.py or none, because the two ways keep a register with an asynchronous reset in different forms, and slang makes loads out of some resets"""
     os.makedirs(front.CACHE, exist_ok=True); tribuf, shiftx = (os.path.join(front.CACHE, n) for n in ('tribuf.v', 'shiftx.v'))
     with open(tribuf, 'w') as f: f.write(TRIBUF)
     with open(shiftx, 'w') as f: f.write(SHIFTX)
@@ -83,7 +84,7 @@ def read(files, top, params, clock_pin, slang, option='', ones=False):
         return script(files, top, None, edges, clock_pin)
     try:
         if slang: front.prep_script = other
-        d = Design(files, top, params, clock_pin)
+        d = Design(files, top, params, clock_pin, like and like.settled)
     finally:
         front.PREP, front.prep_script = prep, script
     nets = json.loads(yosys_json(d.script, files))['modules'][top]['netnames']
@@ -209,14 +210,14 @@ def main():
         starts = True
         try:
             a = read(files, top, pool[n]['parameters'], pin, False); option = ''
-            try: b = read(files, top, pool[n]['parameters'], pin, True)
+            try: b = read(files, top, pool[n]['parameters'], pin, True, like=a)
             except SourceError as e:
                 starts = 'non-blocking assignments unsupported in design initialization' not in str(e)
                 early = 'used before its declaration' in str(e)
                 if starts and not early: raise
                 option = '--ignore-initial ' * (not starts) + '--allow-use-before-declare ' * early
-                b = read(files, top, pool[n]['parameters'], pin, True, option)
-            ok, text, _ = prove(a, b, starts, pads.needed(files), lambda: read(files, top, pool[n]['parameters'], pin, True, option, True))
+                b = read(files, top, pool[n]['parameters'], pin, True, option, like=a)
+            ok, text, _ = prove(a, b, starts, pads.needed(files), lambda: read(files, top, pool[n]['parameters'], pin, True, option, True, a))
         except SourceError as e: ok, text = False if n in settings and UNREADABLE.get(n, 'no reason') not in str(e) else None, 'not compared. ' + re.sub(r'\s+', ' ', str(e))[-300:]
         print(f'{"ok   " if ok else "WRONG" if ok is False else "-    "} {n}: {text}', flush=True)
         wrong += ok is False
