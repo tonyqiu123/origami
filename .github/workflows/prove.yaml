@@ -51,6 +51,8 @@ jobs:
         run: $(cat python_path) test/compiler/pads.py
       - name: Designs with clocks, latches and resets of their own do in one pass what their source does in one clock
         run: $(cat python_path) test/compiler/clocks.py
+      - name: The scheduler with few places left, and a design that needs it
+        run: $(cat python_path) test/compiler/places.py
       - name: Two circuits may differ only where the source leaves a value open
         run: $(cat python_path) test/compiler/undefined.py
 
