@@ -20,7 +20,7 @@ import math
 import random
 
 from . import isa
-from .compile import COMMITS, CompileError, Op, Program, Result, compile_flat, compile_paged, emit, layout, level, schedule
+from .compile import COMMITS, CompileError, Op, Program, Result, compile_flat, compile_paged, emit, layout, level, schedule, spread
 
 SHARE = 8 * isa.SHARE
 IN, OUT = ('link in',), ('link out',)
@@ -326,20 +326,19 @@ def divide(progs, units, page, rng, tries, steps, rounds, best, say):
         live_in = rng.choice((0, 2, 3, 4, 5))
         s, c = sp.anneal(rng, steps, live_in)
         if best and c >= best.n + 2: continue
-        for c0 in commits:
-            if c0 and c0 >= 14 and best: break
-            for _ in range(max(2, tries // 6) if page else tries):
+        for c0, count in spread([c for c in commits if not c or c < 14 or not best], max(2, tries // 6) if page else tries, seen := {}):
+            for _ in range(count):
                 try: new, pools = sp.homes(s, rng, live_in)
                 except CompileError as e: say('  ', e); break
                 done = {}
                 for v in sorted(progs, key=lambda v: -sum(progs[v].counts())):
-                    g = sp.place(s, v, new, pools); most = best.n if best else 250
+                    g = sp.place(s, v, new, pools); most = best.n + 3 * (len(commits) > 1) if best else 250
                     for _ in range(10 if page else 1):
                         t = schedule(g, rng, c0, limit=min(most, len(done[v][1].words)) if v in done else most, noise=rng.choice((0.5, 1.5, 4)))
                         if t and (v not in done or len(t.words) < len(done[v][1].words)): done[v] = g, t
                     if v not in done: break
                 if len(done) < len(progs): continue
-                n, size = max(len(t.words) for _, t in done.values()), sum(len(t.words) for _, t in done.values())
+                n, size = max(len(t.words) for _, t in done.values()), sum(len(t.words) for _, t in done.values()); seen[c0] = min(seen.get(c0, (n, size)), (n, size))
                 if size > 256 or (best and (n, size) >= (best.n, best.size)): continue
                 best = Result(); best.n, best.size, best.done, best.commit = n, size, {v: done[v] for v in progs}, isa.AFTER if gs[0].p.after else c0
                 best.counts = tuple(max(sum(o.kind == k for o in g.ops) for g, _ in done.values()) for k in ('lut', 'byte'))
