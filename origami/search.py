@@ -25,9 +25,10 @@ def attempt(files, top, config):
 
 
 def common(errors):
-    """The error that came most often, if the numbers in it do not count, and of those the one with the smallest numbers."""
-    kinds = collections.defaultdict(list)
-    for e in errors: kinds[re.sub(r'\d+', '#', e)].append(([int(x) for x in re.findall(r'\d+', e)], e))
+    """The error that came most often, if the numbers in it do not count, and of those the one with the smallest numbers. That a register cannot be the page, or
+    that the CRC operation is of no use, is no reason why the core does not fit."""
+    kinds = collections.defaultdict(list); errors = list(errors)
+    for e in [e for e in errors if 'cannot be the page' not in e and 'CRC operation cannot' not in e] or errors: kinds[re.sub(r'\d+', '#', e)].append(([int(x) for x in re.findall(r'\d+', e)], e))
     return min(max(kinds.values(), key=len))[1]
 
 
