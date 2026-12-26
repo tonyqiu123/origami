@@ -117,25 +117,32 @@ shells were wrong in three ways, and that two of them make a core smaller than i
 
 So we give no number for them. The script now turns the reset round if more registers move then (`test/compiler/alive.py`), every bit of a bus has its own bit of the last bytes from the host, and a core that stands still is not counted.
 
-**One draw with the corrected shells** ([run](https://github.com/tonyqiu123/origami/actions/runs/51940806056)). The programs of the 17 that fit have 13 to 59 slots.
+**Two draws with the corrected shells** ([first](https://github.com/tonyqiu123/origami/actions/runs/51940806056), [second](https://github.com/tonyqiu123/origami/actions/runs/51955758379)). Before the second one started we wrote down that it counts whatever it gives, and the compiler did not change in between. The programs that fit have 13 to 60 slots.
 
-| | All | New to us | Had been in one of the first sets |
-|---|---|---|---|
-| Cores | 32 | 15 | 17 |
-| Fit, and the program is proved | 17 | 9 | 8 |
-| No program of 60 slots found in the time | 10 | 4 | 6 |
-| The source is refused | 5 | 2 | 3 |
+| | First draw | Second draw |
+|---|---|---|
+| Cores | 32 | 32 |
+| Fit, and the program is proved | 17 | 18 |
+| Of these, among the cores that were new to us | 9 of 15 | 10 of 16 |
+| Among the cores that had been in an earlier set | 8 of 17 | 8 of 16 |
+| No program of 60 slots found in the time | 10 | 10 |
+| More state than two sheets have | 0 | 3 |
+| The source is refused | 5 | 1 |
 
-This is one draw, so it says "about half" and nothing more exact. The column in the middle is the fairest, because we had improved the compiler on the other cores.
+So 31 cores were new to us, and 19 of them fit. This row is the fairest, because we had improved the compiler on the others. It says "a bit more than half" and nothing more exact.
 
-- **Refused.** In three a register is written in two `always` blocks. In one a register starts with the value of another signal, and one has a test bench in the file of the core.
-- **No program.** One came to 150 slots. For seven the compiler counted 159 to 1,798 table operations in a pass and found no order for them, and for two the time ran out before that.
-- **On the chip's RTL.** 16 of the 17 programs ran there next to their source, with random inputs, 360,000 values each, and none differed ([run](https://github.com/tonyqiu123/origami/actions/runs/51950645995), see "Every kept program next to its source"). The other one has a clock
-  that is a pin, and this comparison does not work for it: that run says WRONG for it, and it is skipped now. No bench of a protocol ran for any of them.
-- **Slang** sees the same circuit in all 26 cores that it reads, apart from an enable in two of them where it keeps no `z`.
-- **Source and netlist** gave the same output in 22 of the 25 that were simulated. We looked at the other three. In one an `always @(*)` that reads only registers had not run yet in the simulator, and the two are equal once it has
+- **Refused.** In three a register is written in two `always` blocks. In one a register starts with the value of another signal, one has a test bench in the file of the core, and one turns a register over with its own asynchronous reset, which no flip-flop can do.
+- **No program.** Three came to 64, 114 and 150 slots. For most of the others the compiler counted 159 to 1,798 table operations in a pass, where 120 fit in 60 slots of two sheets. Two of the second draw multiply numbers of several bits.
+- **On the chip's RTL.** 33 of the 35 programs ran there next to their source, with random inputs, 360,000 values each, and none differed ([first draw](https://github.com/tonyqiu123/origami/actions/runs/51950645995), [second draw](https://github.com/tonyqiu123/origami/actions/runs/51970942934), [one of the second again](https://github.com/tonyqiu123/origami/actions/runs/51974686792) after a fault in our bench).
+  The other two have a clock that is a pin, and this comparison does not work for them: the run of the first draw says WRONG for one, and they are skipped now. No bench of a protocol ran for any of them. How the comparison works: "Every kept program next to its source".
+- **Slang** sees the same circuit in all 55 cores that it reads, apart from an enable in four of them where it keeps no `z`.
+- **Source and netlist** gave the same output in 49 of the 52 that were simulated. We looked at the other three, all from the first draw. In one an `always @(*)` that reads only registers had not run yet in the simulator, and the two are equal once it has
   ([run](https://github.com/tonyqiu123/origami/actions/runs/51945891922)). In the other two a clock and a value that it samples change in the same instant, and Verilog leaves open which comes first. If the reset of the one never moves together with its clock ([same run](https://github.com/tonyqiu123/origami/actions/runs/51945891922)),
   or the clock of the other comes 0.1 ns later ([run](https://github.com/tonyqiu123/origami/actions/runs/51949042692)), nothing differs.
+
+**What the second draw taught us.** One small SPI core, with 84 bits of state, got no program at all, not even a slow one. The reason was not its size: the scheduler works on many results at once, and the values on the way filled every free bit of the sheet. It now has a
+second order that finishes one result after the other, and if all places are taken it gives a value up and computes it again later. This core then fits on one sheet, with 176 slots of 256 for a slow protocol ([run](https://github.com/tonyqiu123/origami/actions/runs/51974593296)). It still does not fit into 60, so the table above stays as it is.
+`python test/compiler/places.py` tests the new order with invented programs and with a design that has 11 free places.
 
 Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
 
@@ -212,7 +219,7 @@ a pin, and accepted in 0, 1, 4 and 7. The test now tries every page and wants at
 
 ### Compiler bugs found so far
 
-The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Eight faults of the compiler have been found, all are
+The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Nine faults of the compiler have been found, all are
 fixed, and `python test/compiler/counterexamples.py` keeps a case for each of the first three.
 
 | Fault | Found by | Would 200 random states have shown it? |
@@ -225,6 +232,7 @@ fixed, and `python test/compiler/counterexamples.py` keeps a case for each of th
 | A design whose clock is a pin: that pin and the input at the same place were taken for two inputs | the compiler's own check of `jtaglet_chrispville` | yes |
 | The same kind of design: a byte on a link moved in every virtual clock while `out_valid` was 1, so four times in one period of the pin, and not once | the bench of `jtaglet_chrispville` on the chip | no. The proof compared with the same wrong rule |
 | A bit of a register that is always 1, in a byte that is loaded as a whole, was 0 in the starting state | the compiler's own check, in an open UART controller that was drawn by lot ([run](https://github.com/tonyqiu123/origami/actions/runs/51930578145)) | yes. No program came out for that core. Now it has 17 words and is proved ([run](https://github.com/tonyqiu123/origami/actions/runs/51935316161)) |
+| Sources in a folder whose name has a space or another sign that Yosys does not take are read through links. Several processes made these links at the same time, and some failed, so the search lost a few of its tries without a word | a comparison of two versions of the compiler ([run](https://github.com/tonyqiu123/origami/actions/runs/51969660224), red because we stopped it) | no, but no wrong program came of it. Eight processes at once failed in 86 of 800 calls before, and in 0 of 800 after |
 
 The names of the registers in a program file are for people. For a core with an asynchronous reset they were made up by Yosys, also in the kept `spi_master_nandland`. Now they are those of the source. The programs did not change.
 
@@ -319,7 +327,7 @@ compiler faults. Corrected, it is proved with 29 words of 30 on two sheets ([run
 |---|---|---|
 | `src/exec.v` against the Python model written from SPEC.md | 500,000 random words, 0 differences | `python test/lockstep/run.py 500000 1` |
 | `src/sheet.v` runs the words of a pass in order, once per tick, whatever the program and the inputs are | proved by induction | `sby -f sheet_fetch.sby` in formal/ |
-| The same check on 20 planted faults in `src/sheet.v` | 20 of 20 rejected, the sheet itself passes ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) | `python formal/planted_rtl.py` |
+| The same check on 20 planted faults in `src/sheet.v` | 20 of 20 rejected, the sheet itself passes ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `fetch`) | `python formal/planted_rtl.py` |
 | Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
 | Whole chip: the pass after an edge comes exactly the lock delay later, for delays of 100, 255, 256 and 1,500 clocks | passes | the same command |
 | Whole chip: full links in both directions lose nothing | passes | the same command |
@@ -471,11 +479,11 @@ Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A
 | spi_target, modes 0 to 3 | passes | 12 of 12 | 6 of 6 | passes in all four modes, 138 selects at 1.01 MHz |
 | jtag_target | passes | 9 of 9 | 2 of 2 | passes, 402 scans |
 | swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
-| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 29 of 29 | 6 of 6 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) |
+| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 29 of 29 | 6 of 6 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `on_chip (can_node)`) |
 | usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
 
 **What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.6 us for the host, and a host that takes a byte every 5.9 us loses nothing. Both are
-measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/51768554245), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
+measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
 The host also checks PID and check sums, `cores/bench/usb_packets.py` shows how. An independent reference receiver, written by the second agent from
 the comment at the top of the core alone, passes the same bench.
 
@@ -504,7 +512,7 @@ A bench that accepts everything proves nothing. So each of the 40 cores with a b
 
 For 22 open cores the second agent wrote the lists from the protocols and ran them before any bench was repaired ([first run](https://github.com/tonyqiu123/origami/actions/runs/51794512088)). 28 of 284 faults got through. The benches were then repaired
 ([all lists](https://github.com/tonyqiu123/origami/actions/runs/51796452497), [four of them again](https://github.com/tonyqiu123/origami/actions/runs/51801751882), [SPI controllers with single bytes](https://github.com/tonyqiu123/origami/actions/runs/51812342827),
-[the four cores that fail](https://github.com/tonyqiu123/origami/actions/runs/51813358689), [all UART lists again](https://github.com/tonyqiu123/origami/actions/runs/51839814276) after the bench had got a longer message):
+[the four cores that fail](https://github.com/tonyqiu123/origami/actions/runs/51813358689), [all UART lists again](https://github.com/tonyqiu123/origami/actions/runs/51839814276) after the bench had got a longer message). GitHub shows most of these runs in red, because some of the cores fail their bench also without a planted fault, see the survey above:
 
 | Benches for | Cores | First run: got through | Repaired: got through |
 |---|---|---|---|
