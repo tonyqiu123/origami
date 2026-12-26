@@ -45,6 +45,8 @@ jobs:
         run: $(cat python_path) test/compiler/source.py --planted
       - name: A second reader of Verilog, slang, sees the same circuit in every core
         run: $(cat python_path) test/compiler/reader.py --planted 10
+      - name: Cores with inout ports, written in six ways
+        run: $(cat python_path) test/compiler/pads.py
 
   program:
     runs-on: ubuntu-26.04

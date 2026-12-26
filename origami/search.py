@@ -1,7 +1,7 @@
 """Looks for a program that is short enough, with fixed steps that are the same for every design. `python -m origami build --search` and programs/sweep.py use it.
 
   1. one sheet, 4 seeds, both table mappers
-  2. one sheet, split into pages by each register of 2 to 5 bits, then the two best of these registers with 4 seeds and both table mappers
+  2. one sheet, split into pages by each register of 2 to 5 bits, or by a clock that the design makes itself, then the two best of these registers with 4 seeds and both table mappers
   3. the best page register of step 2, and the CRC operation for each register of 5 to 16 bits
   4. two sheets, 4 seeds, both table mappers
   5. two sheets, split into pages as in step 2
@@ -29,7 +29,7 @@ class Search:
     def __init__(self, files, top, known, allowed, log=lambda *_: None):
         self.files, self.top, self.known, self.allowed, self.log = files, top, known, allowed, log
         self.tries, self.why, self.step, self.best, self.not_proved, self.made, self.regs = [], '', 0, None, [], None, None
-        try: self.regs = Design(files, top, known.get('params'), bool(known.get('clock_pin'))).regs
+        try: d = Design(files, top, known.get('params'), bool(known.get('clock_pin'))); self.regs, self.ticks = d.regs, d.ticks
         except Exception as e: self.why = f'{type(e).__name__}: {str(e).strip()[-300:]}'
 
     def run(self, configs, minutes):
@@ -46,7 +46,7 @@ class Search:
     def short(self, n): return self.allowed is None or n <= self.allowed
     def good(self): return sorted((t for t in self.tries if t[1]), key=lambda t: (0 if self.short(t[1]) else t[1], t[4], t[1], t[2]))
     def fits(self): return any(self.short(t[1]) for t in self.good()[:1])
-    def pages(self): return [n for n, b in self.regs.items() if 2 <= len(b) <= 5]
+    def pages(self): return [n for n, b in self.regs.items() if 2 <= len(b) <= 5 or n in self.ticks]
 
     def ladder(self, minutes=40):
         """The steps above, each with so many minutes."""
