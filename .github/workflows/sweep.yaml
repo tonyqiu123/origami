@@ -1,13 +1,7 @@
 name: sweep
 # Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
 on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
+  workflow_dispatch: {}
 env:
   OSS_CAD: '2026-12-24'
 jobs:
@@ -17,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: list
-        env: { CORES: '${{ inputs.cores }}' }
+        env: { CORES: '[]' }
         run: |
           python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
   sweep:
@@ -27,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+        core: [i2c_master_chance189]
+        start: [1]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -37,12 +31,12 @@ jobs:
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
+      - env: { START: '${{ matrix.start }}', NAME: '${{ matrix.core }}' }
+        run: $(cat python_path) programs/sweep.py $NAME --ladder --minutes 40
       - name: The netlist that was compiled and proved does what the source does
         env: { NAME: '${{ matrix.core }}' }
         run: |
-          sh .github/iverilog.sh
+          sh .github/iverilog.sh > /dev/null 2>&1
           mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
           $(cat python_path) test/compiler/reader.py $NAME 2>&1 | tee programs/build/slang_$NAME.txt || true
       - name: The best program on the chip's RTL, with the bench of the core
