@@ -559,15 +559,14 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 
 All of them are proved. Of 36 open cores that went through the same fixed steps, 30 fit and are proved, and 27 of these pass on the chip. VERIFIED.md has a row for each of the 36.
 
-**What a second sheet buys.** The same Verilog, spread over two sheets that run in step:
+**What a second sheet buys.** The same Verilog, spread over two sheets that run in step. Four of the 36 open cores fit only that way. The shortest programs of [the search](https://github.com/tonyqiu123/origami/actions/runs/51837353033):
 
 | Core | One sheet | Two sheets | Allowed |
 |---|---|---|---|
-| 1-Wire controller (sockit_owm) | 89 | 47 | 60 |
-| JTAG target (ours) | 46 | 25 | 50 |
-| UART (alexforencich) | 26 | 14 | 65 |
-| SPI target (ours) | 24 | 12 | 25 |
-| SWD target (ours), pages | 37 | 23 | 60 |
+| 1-Wire controller (sockit_owm) | 74, pages | 44 | 60 |
+| CAN bit timing (wangxuan), pages | 51 | 38 | 48 |
+| SPI target with registers (opensatellite), pages | 37 | 27 | 30 |
+| WS2812 driver (splinedrive), pages | 12 | 10 | 10 |
 
 - **Wiring cost.** 9 wires each way, and 3 flip-flops and an 8 bit multiplexer in each sheet. In synthesis and in the layout it is too small to see.
 - **Latency.** What one sheet writes in word k, the other reads from word k + 1. That is the rule inside one sheet too.

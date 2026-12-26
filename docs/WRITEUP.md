@@ -40,8 +40,11 @@ on GitHub.
 The second is trust. A program for a protocol processor can only be tested. The meaning of ours is given by Verilog, so a SAT solver can compare the two completely. That matters when an AI
 wrote the compiler.
 
-The price is speed. The longest list decides how fast a design may run, and at 60 MHz a 1 MHz design has 60 slots. Ethernet at 10 Mbit/s and full-speed USB are out of reach. A design also has to fit into 24
+The first price is speed. The longest list decides how fast a design may run, and at 60 MHz a 1 MHz design has 60 slots. Ethernet at 10 Mbit/s and full-speed USB are out of reach. A design also has to fit into 24
 bytes of state and 256 words, or twice that on both sheets.
+
+The second price is the search for a short program. On GitHub's machines 18 of the 30 open cores that fit took under 5 minutes each, with the proof and the bench on the chip, 11 took 8 to 44 minutes, and one took over two hours.
+A finished program is at most about 2 KB for a sheet, so loading it takes about 2 ms at an SPI clock of 8 MHz. That is a calculation, not a measurement.
 
 ## The hardware
 
@@ -49,7 +52,7 @@ A *sheet* runs one design. In each clock it does two things: a small truth table
 24 bytes of state, 256 words of program in a memory block, and its own virtual clock. That clock can run freely, follow edges on a pin, or run freely and be pulled into step by the edges of a
 signal, which is how CAN and USB find their bits. There are no branches, so the time from a tick to a pin is the same in every pass.
 
-The chip has two sheets. Each can run its own design, or both can run one design that is too slow for one: a second sheet brought an open 1-Wire controller from 89 slots to 47, with 60 allowed.
+The chip has two sheets. Each can run its own design, or both can run one design that is too slow for one: a second sheet brought an open 1-Wire controller from 74 slots to 44, with 60 allowed.
 The two exchange one byte in every clock over 9 wires each way.
 
 ## How it was checked

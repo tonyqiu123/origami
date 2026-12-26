@@ -38,6 +38,8 @@ def cut_source(script, files, top, d):
         if c['type'] in ('$dff', '$ff'):
             q += c['connections']['Q']; dd += c['connections']['D']; del mod['cells'][n]
         elif 'dff' in c['type'] or 'latch' in c['type'] or 'mem' in c['type']: raise RuntimeError(f'unexpected {c["type"]}')
+    if not q:                                   # a design without a register gets one bit of state that nobody reads, a port needs a width
+        q = [1 + max(b for x in (*mod['ports'].values(), *mod['netnames'].values()) for b in (*x['bits'], 1) if isinstance(b, int))]; dd = ['0']
     mod['ports']['S__'] = {'direction': 'input', 'bits': q}
     mod['ports']['D__'] = {'direction': 'output', 'bits': dd}
     mod['attributes'] = {}
