@@ -1,63 +1,40 @@
 name: sweep
-# Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
-on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
-env:
-  OSS_CAD: '2026-12-24'
+on: { workflow_dispatch: {} }
+permissions: { contents: read, actions: read }
+env: { OSS_CAD: '2026-12-24' }
 jobs:
-  list:
+  slangdiff:
     runs-on: ubuntu-26.04
-    outputs: { cores: '${{ steps.list.outputs.cores }}' }
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env: { CORES: '${{ inputs.cores }}' }
-        run: |
-          python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
-  sweep:
-    needs: list
-    runs-on: ubuntu-26.04
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v8
+        with: { name: drawn, path: cores, run-id: 51880084269, github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
-      - name: The netlist that was compiled and proved does what the source does
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          sudo apt-get update && sudo apt-get install -y iverilog
-          mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
-      - name: The best program on the chip's RTL, with the bench of the core
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          if [ -f programs/build/$NAME.json ]; then
-            $(cat python_path) -m pip install -q -r test/requirements.txt
-            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
-          path: |
-            programs/build/*.json
-            programs/build/chip_*.txt
-            programs/build/source_*.txt
-            build/proof
-      - name: Red if the netlist is not the source
-        run: "! grep '^WRONG' programs/build/source_*.txt"
+      - run: |
+          cat > diff.py <<'E2'
+          import re, sys
+          sys.path[:0] = ['.', 'test/compiler', 'programs']
+          import reader
+          from build import cores, sources
+          name = sys.argv[1]; c = cores()[name]
+          top, files = sources(c); pin = 'clock_pin' in c
+          a = reader.read(files, top, c['parameters'], pin, False); b = reader.read(files, top, c['parameters'], pin, True)
+          g, pairs, oa, ob, faults = reader.compare(a, b)
+          s = g.solver()
+          names = lambda d, q: sorted(f'{n}[{i}]' for (n, i), x in d.called.items() if x == q)
+          lab = lambda d, q: '{}[{}]'.format(*d.pretty.get(q, ('net%s' % q, 0)))
+          print('faults', faults[:5]); print('only in the first', [(lab(a, q), names(a, q), a.init.get(q)) for q in oa][:40]); print('only in the second', [(lab(b, q), names(b, q), b.init.get(q)) for q in ob][:40])
+          for what, x, y in pairs:
+              if x != y and s.sat([g.xor(x, y)]):
+                  print('DIFFERS', what, 'needs', sorted(str(v) for v in g.support([x]))[:12] if hasattr(g, 'support') else '')
+          if len(a.q) < 80:
+              for d, w in ((a, 'first'), (b, 'second')):
+                  for q in d.q: print(w, q, 'name', d.name.get(q), 'pretty', d.pretty.get(q), 'called', names(d, q), 'init', d.init.get(q))
+          print('called keys only in second', sorted(set(b.called) - set(a.called))[:40])
+          E2
+          for n in re11_tt_um_spi_slave_materloon usb_keyboard_wangxuan; do echo "=== $n"; $(cat python_path) cores/fetch.py $n; $(cat python_path) diff.py $n || true; done
