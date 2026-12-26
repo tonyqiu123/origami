@@ -94,7 +94,7 @@ def simulate(out, bench_file, folder, files):
     """What the bench prints. Icarus 13 refuses a few old sources that version 12 takes, so the system's own is asked if the first one in PATH says no."""
     dirs = sorted({os.path.dirname(f) for f in files})
     for where in ('', '/usr/bin/'):
-        r = subprocess.run([where + 'iverilog', '-g2012', '-o', out, '-s', 'bench', *[f'-I{x}' for x in dirs], bench_file, f'{folder}/gate.v', *files], capture_output=True, text=True)
+        r = subprocess.run([where + 'iverilog', '-g2012', '-DPAD_STEP=1', '-o', out, '-s', 'bench', *[f'-I{x}' for x in dirs], bench_file, f'{folder}/gate.v', *files], capture_output=True, text=True)
         if not r.returncode: return subprocess.run([where + 'vvp', '-n', out], cwd=tables(files)[1], check=True, capture_output=True, text=True).stdout
         if not os.path.exists('/usr/bin/iverilog'): break
     raise subprocess.CalledProcessError(r.returncode, 'iverilog', r.stdout, r.stderr)
@@ -104,7 +104,11 @@ def check(name, core, clocks):
     """(right, one line about it)"""
     top, files = sources(core)
     if 'clock_pin' in core: return None, 'skipped, its clock is a pin'
-    d = Design(files, top, core['parameters'])
+    return same(name, top, files, core['parameters'], clocks)
+
+
+def same(name, top, files, params, clocks):
+    d = Design(files, top, params)
     folder = os.path.join(BUILD, name); os.makedirs(folder, exist_ok=True)
     clock = {b for p, (way, bits) in d.ports.items() if way == 'input' and p not in ('clk', 'rst') for b in bits}
     past = [dict(d.ffs)[q] for n, bits in d.regs.items() if n.endswith('.was') for q in bits]
@@ -113,7 +117,7 @@ def check(name, core, clocks):
     total = [0, 0, 0]; first = ''
     for seed in (1, 2, 3):
         tb = f'{folder}/bench{seed}.v'
-        with open(tb, 'w') as f: f.write(bench(top, core['parameters'], clocks, seed))
+        with open(tb, 'w') as f: f.write(bench(top, params, clocks, seed))
         out = simulate(f'{folder}/sim', tb, folder, files)
         m = re.search(r'result bad (\d+) compared (\d+) unknown (\d+)', out)
         total = [a + int(b) for a, b in zip(total, m.groups())]

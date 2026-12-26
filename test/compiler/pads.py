@@ -1,0 +1,50 @@
+"""Is an inout port taken apart in the right way?
+
+    python test/compiler/pads.py                needs Icarus Verilog, and a Yosys with read_slang for the second check
+
+pads.v has cores with inout ports, written in the ways that open cores use. For each of them
+  1. source.py simulates the source next to the netlist that the compiler starts from. In the source, origami/pad.v tells by the strength of the
+     level if the core drives the wire. The compiler works the enable out from the places where the source says z. Those are two independent ways.
+  2. reader.py proves that the netlist is the same if slang reads the source.
+  3. the program is compiled and proved.
+Then the step that keeps a register and its pin apart is switched off, and the simulation has to reject three of them.
+"""
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
+import reader                                                                         # noqa: E402
+import source                                                                         # noqa: E402
+from origami import front, pads                                                       # noqa: E402
+from origami.build import build                                                       # noqa: E402
+
+FILES = pads.with_pad([os.path.join(HERE, 'pads.v')])
+GOOD = ['open_drain', 'z_register', 'byte_bus', 'two_drivers', 'inner_register', 'same_clock']
+
+
+def main():
+    wrong = 0
+
+    def say(ok, what, text):
+        nonlocal wrong
+        wrong += not ok; print(f'{"ok   " if ok else "WRONG"} {what}: {text}', flush=True)
+    for top in GOOD:
+        ok, text = source.same('pads_' + top, top, FILES, {}, 20000)
+        say(ok and int(re.match(r'\d+', text)[0]) > 1_000_000, f'{top}, simulation', text)
+        ok, text, _ = reader.prove(reader.read(FILES, top, {}, False, False), reader.read(FILES, top, {}, False, True))
+        say(ok, f'{top}, slang', text)
+        try: r, _, proof = build(FILES, top); say(proof['proved'], f'{top}, program', f'{r.n} words, proved')
+        except Exception as e: say(False, f'{top}, program', f'{type(e).__name__}: {e}')
+    try: front.Design(FILES, 'no_pin'); say(False, 'no_pin', 'accepted')
+    except front.SourceError as e: say('is no pin' in str(e), 'no_pin, refused', str(e))
+    pads.arrows = lambda text: text
+    for top in ('z_register', 'byte_bus', 'inner_register'):
+        try: ok, text = source.same('pads_blind_' + top, top, FILES, {}, 20000)
+        except (front.SourceError, KeyError) as e: ok, text = False, f'{type(e).__name__}: {e}'
+        say(not ok, f'{top}, register and pin taken for one', f'{"accepted" if ok else "rejected"}, {text}')
+    sys.exit(bool(wrong))
+
+
+if __name__ == '__main__': main()
