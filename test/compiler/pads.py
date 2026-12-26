@@ -38,8 +38,8 @@ OTHER = {'plain': ("assign line = on ? v : 1'bz;", True), 'strength': ('assign (
          'pull_strength': ("assign (pull1, pull0) line = 1'b1; assign line = on ? 1'b0 : 1'bz;", 'refused'), 'named_pull': ("pullup p (line); assign line = on ? 1'b0 : 1'bz;", 'refused'), 'on_high': ('bufif1 (line, v, on);', True), 'on_low': ('bufif0 b (line, v, on);', True),
          'inverting': ('notif1 (line, v, on);', True),
          'inverting_low': ('notif0 (line, v, on);', 'refused'), 'wire_through': ('wire w; tran (line, w); assign w = on ? v : 1\'bz;', 'refused'), 'switch': ('tranif1 (line, v, on);', 'refused')}
-LOST = ('z_register', 'inner_register', 'same_clock', 'two_edges')         # slang writes x for these z, see reader.py
-GOOD = ['open_drain', 'z_register', 'byte_bus', 'two_drivers', 'inner_register', 'same_clock', 'two_edges']
+LOST = ('z_register', 'inner_register', 'same_clock', 'two_edges', 'never_set')         # slang writes x for these z, see reader.py
+GOOD = ['open_drain', 'z_register', 'byte_bus', 'two_drivers', 'inner_register', 'same_clock', 'two_edges', 'never_set']
 
 
 def main():
