@@ -1,66 +1,47 @@
 name: sweep
-# Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
-on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
-env:
-  OSS_CAD: '2026-12-24'
+on: { workflow_dispatch: {} }
+permissions: { contents: read, actions: read }
+env: { OSS_CAD: '2026-12-24' }
 jobs:
-  list:
-    runs-on: ubuntu-26.04
-    outputs: { cores: '${{ steps.list.outputs.cores }}' }
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env: { CORES: '${{ inputs.cores }}' }
-        run: |
-          python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
-  sweep:
-    needs: list
-    runs-on: ubuntu-26.04
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+  fixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v8
+        with: { name: drawn, path: cores, run-id: 51930578145, github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
-      - name: The netlist that was compiled and proved does what the source does
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          sh .github/iverilog.sh
-          mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
-          $(cat python_path) test/compiler/reader.py $NAME 2>&1 | tee programs/build/slang_$NAME.txt || true
-      - name: The best program on the chip's RTL, with the bench of the core
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          if [ -f programs/build/$NAME.json ]; then
-            $(cat python_path) -m pip install -q -r test/requirements.txt
-            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
-          fi
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
-          path: |
-            programs/build/*.json
-            programs/build/chip_*.txt
-            programs/build/source_*.txt
-            programs/build/slang_*.txt
-            build/proof
-      - name: Red if the netlist is not the source
-        run: "! grep '^WRONG' programs/build/source_*.txt programs/build/slang_*.txt"
+      - run: $(cat python_path) cores/fetch.py re00_uart_data_controller_zzzzeroic > /dev/null
+      - run: |
+          cat > fixed.py <<'E2'
+          import sys, traceback
+          sys.path[:0] = ['.', 'programs']
+          from build import cores, sources, options
+          from origami import compile as C
+          from origami.front import Design
+          n = 're00_uart_data_controller_zzzzeroic'; c = cores()[n]; top, files = sources(c); o = {k: v for k, v in options(c, {}).items() if k != 'virtual_clock_hz'}
+          d = Design(files, top, c['parameters']); p = C.Problem(d, None, **o)
+          print(len(d.q), 'registers', len(p.live), 'live', len(p.facts.const), 'constant', {k: len(v) for k, v in p.facts.sets.items()})
+          real = C.check
+          def check(r, *a, **k):
+              try: return real(r, *a, **k)
+              except AssertionError as e:
+                  print('ASSERT', e, r.n, r.counts)
+                  what, a = e.args[0][:2]
+                  for u in r.units:
+                      if u.home == a >> 3:
+                          print('unit', u.name, type(u).__name__, 'live', u.live, 'free', u.free, 'const', {i: p.src[b] for i, b in enumerate(u.q) if p.src[b] < 2}, 'low', len(u.low), 'after', u.after)
+                          for g, op, par, pt in u.choices or (): print('   ', g, op, par, pt)
+                  print('selected', [u.name for u in r.sel] if hasattr(r, 'sel') else '')
+                  for k, w in enumerate(r.words): print(k, getattr(w, 'text', lambda: w)() if callable(getattr(w, 'text', None)) else w)
+                  raise
+          C.check = check
+          for abc in (False, True):
+              try: r = C.compile_design(p, seed=1, tries=60, abc=abc, shrinks=2); print('words', r.n)
+              except Exception as e: traceback.print_exc()
+          E2
+          timeout 1200 $(cat python_path) -u fixed.py 2>&1 | cut -c1-1200
