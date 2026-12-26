@@ -19,7 +19,8 @@ What this decides where Verilog leaves it open:
 A clock that comes from a pin, also through logic or through an asynchronous reset, is looked at once in every pass. An edge that rst makes on a divided
 clock does not count, because rst only sets the starting state.
 
-front.py calls this only for designs that its two simpler ways refuse (edges.v, and own_clocks for a clock that comes straight out of a register).
+front.py calls this for designs with latches and the like, and for those that its two simpler ways refuse (edges.v, and own_clocks for a clock that comes
+straight out of a register).
 The result is what the compiler and the proof start from. test/compiler/clocks.py and source.py compare it with the source in a simulator.
 """
 import sys
