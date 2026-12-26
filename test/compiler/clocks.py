@@ -3,8 +3,9 @@
     python test/compiler/clocks.py                needs Icarus Verilog
 
 clocks.v has dividers, ripple counters, gated clocks, latches and resets that a design makes itself. For each of them source.py simulates the source next
-to the netlist that the compiler starts from (origami/clocks.py makes it), and the program is compiled and proved. Five designs must be refused, one of them for its memory. One more has
-nothing to do with clocks: always_one has a register with a bit that is always 1, which once started as 0.
+to the netlist that the compiler starts from (origami/clocks.py makes it), and the program is compiled and proved. Five designs must be refused, one of them for its memory. Two more have
+nothing to do with clocks: always_one has a register with a bit that is always 1, which once started as 0. shift_or_sample has a register that either shifts
+or changes in one bit only, and the compiler once shifted it in both cases.
 Then the two older and simpler ways are switched off for three open cores that they can treat. For two the result must be the same, proved for every state and
 input. The third has a divider, and there the older way keeps the clock twice, so that one is simulated.
 At last clocks.py is changed in three places, one at a time. The simulation must reject each change.
@@ -24,7 +25,7 @@ from origami import clocks, front                                               
 from origami.build import build                                                       # noqa: E402
 
 FILES = [os.path.join(HERE, 'clocks.v')]
-GOOD = ['divided', 'ripple', 'gated', 'latches', 'resets', 'loads', 'selected', 'falling', 'slow_reset', 'latch_only', 'short_reset', 'self_reset', 'divides', 'divides_slowly', 'always_one']
+GOOD = ['divided', 'ripple', 'gated', 'latches', 'resets', 'loads', 'selected', 'falling', 'slow_reset', 'latch_only', 'short_reset', 'self_reset', 'divides', 'divides_slowly', 'always_one', 'shift_or_sample']
 SLOW = {'divides', 'divides_slowly'}      # Verilog divides with 32 bits, so their netlists are large
 REFUSED = {'both_edges': 'both edges', 'clk_as_signal': 'as a signal', 'gated_clk': 'out of clk', 'circle': 'circle', 'large_memory': '65536 bits'}
 SIMPLE = ['ir_remote_matthewpoh', 'i2c_slave_alexforencich']

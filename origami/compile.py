@@ -262,13 +262,13 @@ class Unit:
             if ways is None: return None
             for k, c in ways: res[k] = g.or_(res.get(k, 0), c)
         full = [p.d_lit.get(b, None) for b in self.q]
-        conds, self.after = settle(p, [(c, {0: self.right(self.result(op, par, bytes_), patches, full)}, self.covers(op, patches)) for (op, par, patches), c in res.items()])
+        conds, self.after = settle(p, [(c, {0: self.right(self.result(op, par, bytes_), patches, full)}, self.covers(op, par, patches)) for (op, par, patches), c in res.items()])
         return [(c, op, par, list(patches)) for (op, par, patches), c in zip(res, conds)]
 
-    def covers(self, op, patches):
-        """Does this operation write the whole byte, whatever is in it? Then it can come after another one and undo it."""
+    def covers(self, op, par, patches):
+        """Does this operation write the whole byte, whatever is in it? Then it can come after another one and undo it. A copy of the byte onto itself, with a new bit, does not."""
         g = self.p.g
-        return op in ('ldi', 'mov') and not g.support([l for _, l in patches if l > 1]) & {l >> 1 for l in self.cur if l > 1}
+        return (op == 'ldi' or op == 'mov' and par != self.name) and not g.support([l for _, l in patches if l > 1]) & {l >> 1 for l in self.cur if l > 1}
 
     def right(self, res, patches, full):
         """Is this result, with the patches, what the byte becomes?"""
@@ -468,7 +468,7 @@ def link(p, parts, bytes_):
     own = [[[(i - 8 * k, l) for i, l in patches if i >> 3 == k] for k in range(m)] for _, _, patches in chains]
     ops = [(cond, {k: u.right(r[8 * k:8 * k + 8], mine[k], full[k]) for k, u in enumerate(parts)}, False) for (cond, r), mine in zip(chains.values(), own)]
     alone = [(k, *key) for k, res in enumerate(single) for key in res]
-    ops += [(single[k][op, par, patches], {k: parts[k].right(parts[k].result(op, par, bytes_), patches, full[k])}, parts[k].covers(op, patches)) for k, op, par, patches in alone]
+    ops += [(single[k][op, par, patches], {k: parts[k].right(parts[k].result(op, par, bytes_), patches, full[k])}, parts[k].covers(op, par, patches)) for k, op, par, patches in alone]
     conds, before = settle(p, ops)
     out, here = [[] for _ in parts], [[] for _ in parts]        # here: the numbers in ops of the choices of each byte
     for c, ((op, x, patches), mine) in enumerate(zip(chains, own)):
