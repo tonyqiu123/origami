@@ -167,11 +167,27 @@ def pin_links(script, files, top):
     return changed(j)
 
 
+def logic(cells):
+    """What Design.blast needs, for the cells that hold nothing."""
+    mod = {'cells': {n: c for n, c in cells.items() if c['type'] not in clocks.STATE}}; lower_pmux(mod)
+    return SimpleNamespace(cells=mod['cells'], drv={b: (n, i) for n, c in mod['cells'].items() for i, b in enumerate(c['connections'].get('Y', []))})
+
+
+def short_reset(cells, clk):
+    """The first asynchronous reset that can be on after the registers have changed, and off again when the pins have changed too, or None. An example is a
+    register AND a pin. async2sync looks at a reset once in every clock, and would miss that."""
+    d = logic(cells); clock = {b: c['connections'].get('CLK', [None])[0] for c in cells.values() if c['type'] in clocks.STATE for b in c['connections']['Q']}
+    leaves = {b for c in cells.values() for v in c['connections'].values() for b in v if isinstance(b, int)} - set(d.drv)
+    step = {b: 3 if b not in clock else 1 if clock[b] == clk else 2 for b in leaves}         # when each of them changes: registers on clk, those behind them, pins
+    for b, high in sorted({(c['connections']['ARST'][0], c['parameters']['ARST_POLARITY'][-1]) for c in cells.values() if c['type'] == '$adff'}, key=str):
+        g = Aig(); old, new = ({x: g.pi((x, k)) for x in sorted(leaves)} for k in (0, 1))
+        on = [Design.blast(d, g, {x: (new if step[x] <= k else old)[x] for x in leaves})([b])[0] ^ (high == '0') for k in range(4)]
+        if g.solver().sat([on[0] ^ 1, g.or_(on[1], on[2]), on[3] ^ 1]): return f'a reset that a pin can end (net {b})'
+
+
 def equal(cells, pairs):
     """Are the two bits of each pair the same for every value of the registers and the inputs?"""
-    mod = {'cells': {n: c for n, c in cells.items() if c['type'] not in clocks.STATE}}; lower_pmux(mod)
-    d = SimpleNamespace(cells=mod['cells'], drv={b: (n, i) for n, c in mod['cells'].items() for i, b in enumerate(c['connections'].get('Y', []))})
-    g = Aig()
+    d = logic(cells); g = Aig()
     f = Design.blast(d, g, {b: g.pi(b) for b in sorted({b for c in cells.values() for v in c['connections'].values() for b in v if isinstance(b, int)} | {b for p in pairs for b in p if isinstance(b, int)}) if b not in d.drv})
     return not g.solver().sat([g.any_([g.xor(*f(list(p))) for p in pairs])])
 
@@ -199,12 +215,34 @@ def changed(j):
     return keep(json.dumps(j, sort_keys=True), 'clocks_', '.json')
 
 
+def part(out):
+    """The name of a file that is not complete yet. Another process may write the same one at this moment."""
+    return f'{out}.{os.getpid()}'
+
+
 def keep(text, name, kind):
     out = os.path.join(CACHE, name + hashlib.sha256(text.encode()).hexdigest()[:24] + kind)
     if not os.path.exists(out):
-        with open(out + '.tmp', 'w') as f: f.write(text)
-        os.replace(out + '.tmp', out)
+        with open(part(out), 'w') as f: f.write(text)
+        os.replace(part(out), out)
     return out
+
+
+def loops(mod):
+    """Is there a loop of logic without a register?"""
+    into, left = {}, {}
+    out = lambda c: [b for b in c['connections'].get('Y', []) if isinstance(b, int)]
+    drv = {b: n for n, c in mod['cells'].items() for b in out(c)}
+    for n, c in mod['cells'].items():
+        if 'Y' not in c['connections']: continue
+        makers = {drv[b] for p, v in c['connections'].items() if p != 'Y' for b in v if b in drv}; left[n] = len(makers)
+        for m in makers: into.setdefault(m, []).append(n)
+    ready = [n for n, k in left.items() if not k]
+    while ready:
+        for m in into.get(ready.pop(), []):
+            left[m] -= 1
+            if not left[m]: ready.append(m)
+    return any(left.values())
 
 
 def lower_pmux(mod):
@@ -274,13 +312,13 @@ def yosys_json(script, files, form='json'):
     os.makedirs(CACHE, exist_ok=True)
     out = os.path.join(CACHE, h.hexdigest()[:24] + '.' + form)
     if not os.path.exists(out):
-        run = lambda s: subprocess.run([tool(YOSYS), '-q', '-p', f'{s}; write_{form} {out}.tmp'], cwd=folder, capture_output=True, text=True)
+        run = lambda s: subprocess.run([tool(YOSYS), '-q', '-p', f'{s}; write_{form} {part(out)}'], cwd=folder, capture_output=True, text=True)
         r = run(script)
         if r.returncode and 'ERROR: System task' in r.stdout + r.stderr: r = run(silent(script, files))
         if r.returncode: raise SourceError((r.stdout + r.stderr)[-1500:])
         lost = re.search(r'Replacing floating point parameter (\S+) = (\S+) with string', r.stdout + r.stderr)
         if lost: raise SourceError(f'the parameter {lost[1]} is given as a real number, and Yosys keeps only six decimals of it: {lost[2]}. Give an integer parameter instead')
-        os.replace(out + '.tmp', out)
+        os.replace(part(out), out)
     return open(out).read()
 
 
@@ -298,12 +336,16 @@ class Design:
         if empty: raise SourceError(f'the module {empty} has no content')
         clk = (mod['ports'].get('clk') or {'bits': [None]})['bits'][0]
         ways = [(c['connections']['CLK'][0], int(c['parameters']['CLK_POLARITY'], 2)) for c in mod['cells'].values() if 'CLK' in c['connections']]
-        if clock_pin or set(ways) - {(clk, 1)}:
+        # async2sync lets a latch keep what it showed before the clock, although it still follows what the clock changes. And it cannot do a register that resets itself
+        early = json.loads(yosys_json(self.first.split('async2sync; ')[0] + 'opt_clean; dffunmap', files))['modules'][top]['cells']
+        early = next((c['type'] for c in early.values() if c['type'] in ('$dlatch', '$adlatch', '$dlatchsr', '$sr', '$dffsr', '$aldff')), None) or short_reset(early, clk)
+        if early or clock_pin or set(ways) - {(clk, 1)} or loops(mod):
             try:
+                if early: raise SourceError(f'{early} needs more')
                 self.script = prep_script(files, top, params, True, clock_pin)
                 mod = json.loads(yosys_json(self.script, files))['modules'][top]
                 left = next((c['type'] for c in mod['cells'].values() if re.search('ff|latch|sr$', c['type']) and c['type'] not in ('$ff', '$dff')), None)
-                if left or clk is not None and not clock_pin and signal(mod, clk): raise SourceError(f'{left or "clk as a signal"} needs more')
+                if left or loops(mod) or clk is not None and not clock_pin and signal(mod, clk): raise SourceError(f'{left or "clk as a signal, or a loop,"} needs more')
             except SourceError:
                 self.settled = True
                 self.script = prep_script(files, top, params, 'settle', clock_pin)
