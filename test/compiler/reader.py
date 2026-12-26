@@ -8,7 +8,11 @@ that both circuits are the same: each register has the same starting value and t
 every input at once.
 
 What comes after the reader is the same Yosys script on both sides (origami/front.py), so a mistake in there is not found here. test/compiler/source.py
-looks at that part with a simulator. An undefined value counts as 0 on both sides.
+looks at that part with a simulator.
+
+An undefined value counts as 0 on both sides. But the readers may choose another value for the same thing, such as an array with 5 entries at index 6. So if
+a value differs, the second circuit is read once more with every undefined value as 1. Where that changes the value, the source leaves it open, and only
+there it may differ. The line says so. test/compiler/undefined.py tests this rule.
 
 Registers are paired by name. Some have no name in the source. Those are paired if they have the same value in 256 random runs of 200 clocks. That
 is only a guess, and the proof shows if it is right. If there are still some left, their value is free, and the proof fails if anything depends
@@ -46,24 +50,36 @@ module _tribuf (A, EN, Y);
     assign Y = EN ? A : {WIDTH{1'b0}};
 endmodule
 """
+# Every undefined value as 1, and not as 0 like in front.PREP. An index past the end of a vector gives 1 if the vector and the result are turned over
+ZEROS = 'chtype -map $shiftx $shift; setundef -undriven -zero; '
+ONES = 'techmap -map {} t:$shiftx; setundef -undriven -one; '
+SHIFTX = """(* techmap_celltype = "$shiftx" *)
+module _shiftx (A, B, Y);
+    parameter A_SIGNED = 0, B_SIGNED = 0, A_WIDTH = 1, B_WIDTH = 1, Y_WIDTH = 1;
+    input [A_WIDTH-1:0] A; input [B_WIDTH-1:0] B; output [Y_WIDTH-1:0] Y; wire [Y_WIDTH-1:0] turned;
+    \\$shift #(.A_SIGNED(0), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH), .Y_WIDTH(Y_WIDTH)) s (.A(~A), .B(B), .Y(turned));
+    assign Y = ~turned;
+endmodule
+"""
 SWAP = {'$and': '$or', '$or': '$and', '$xor': '$xnor', '$add': '$sub', '$sub': '$add', '$eq': '$ne', '$ne': '$eq', '$lt': '$le', '$le': '$lt', '$ge': '$gt',
         '$gt': '$ge', '$logic_and': '$logic_or', '$logic_or': '$logic_and', '$reduce_and': '$reduce_or', '$reduce_or': '$reduce_and', '$reduce_bool': '$logic_not',
         '$logic_not': '$reduce_bool', '$not': '$pos', '$shl': '$shr', '$shr': '$shl'}
 
 
-def read(files, top, params, clock_pin, slang, option=''):
-    """The core as the compiler sees it. With slang only the reader is another one."""
-    os.makedirs(front.CACHE, exist_ok=True); tribuf = os.path.join(front.CACHE, 'tribuf.v')
+def read(files, top, params, clock_pin, slang, option='', ones=False):
+    """The core as the compiler sees it. With slang only the reader is another one. ones: see ONES"""
+    os.makedirs(front.CACHE, exist_ok=True); tribuf, shiftx = (os.path.join(front.CACHE, n) for n in ('tribuf.v', 'shiftx.v'))
     with open(tribuf, 'w') as f: f.write(TRIBUF)
+    with open(shiftx, 'w') as f: f.write(SHIFTX)
     prep, script = front.PREP, front.prep_script
-    assert prep.startswith(FIRST)
+    assert prep.startswith(FIRST) and prep.count(ZEROS) == 1
 
     def other(files, top, params=None, edges=False, clock_pin=False):
         given = ''.join(f'-G {k}={v} ' for k, v in (params or {}).items())
         dirs = ''.join(f'-I {front.plain(d)} ' for d in sorted({*map(os.path.dirname, files), *front.includes(files)[0]}))
         lower = LOWER.format(tribuf)
         if pads.needed(files): given += '-D YOSYS '; lower = lower[:lower.index('techmap')]        # pads.py needs to see where the source says z
-        front.PREP = f'read_slang --single-unit {option}{given}{dirs}--top {{top}} {" ".join(map(front.plain, files))}; ' + lower + prep[len(FIRST):]
+        front.PREP = f'read_slang --single-unit {option}{given}{dirs}--top {{top}} {" ".join(map(front.plain, files))}; ' + lower + (prep.replace(ZEROS, ONES.format(shiftx)) if ones else prep)[len(FIRST):]
         return script(files, top, None, edges, clock_pin)
     try:
         if slang: front.prep_script = other
@@ -74,7 +90,7 @@ def read(files, top, params, clock_pin, slang, option=''):
     d.called = {}                       # (name, number of the bit) -> net bit, for the names that are in the source
     for n, v in nets.items():
         if not v.get('hide_name'): d.called.update({(n, i): b for i, b in enumerate(v['bits'])})
-    d.called.update({name: q for q, name in d.pretty.items() if not name[0].startswith('$')})       # with an asynchronous reset
+    d.behind = {(n, i): d.after[b] for n, v in nets.items() if not v.get('hide_name') for i, b in enumerate(v['bits']) if b in d.after}      # with an asynchronous reset
     return d
 
 
@@ -91,21 +107,26 @@ def runs(g, ins, state, init, after, clocks=200, width=256):
     return {q: tuple(v) for q, v in seen.items()}
 
 
-def compare(a, b, starts=True):
-    """Pairs the registers and returns (graph, [(what, value in a, value in b)], registers of a and of b without a partner, faults)."""
+def compare(a, b, starts=True, on=None):
+    """Pairs the registers and returns (graph, [(what, value in a, value in b)], registers of a and of b without a partner, faults, on). on: the graph, inputs
+    and registers. Given to a second comparison of a, that one goes on with them"""
     g, faults = Aig(), []
     ins = {(n, i): None for n, (way, bits) in a.ports.items() if way == 'input' for i in range(len(bits))}
     ports = lambda d: sorted((n, way, len(bits)) for n, (way, bits) in d.ports.items())
-    if ports(a) != ports(b): return None, [], set(), set(), [f'the ports differ: {ports(a)} and {ports(b)}']
-    for k in ins: ins[k] = g.pi(k)
+    if ports(a) != ports(b): return None, [], set(), set(), [f'the ports differ: {ports(a)} and {ports(b)}'], None
+    if on: g = on[0]
+    for k in ins: ins[k] = on[1][k] if on else g.pi(k)
     given = lambda d: {d.ports[n][1][i]: l for (n, i), l in ins.items()}
-    left = {q: g.pi(('a', q)) for q in a.q}
+    left = on[2] if on else {q: g.pi(('a', q)) for q in a.q}
     own = {q: g.pi(('b', q)) for q in b.q}
     partner = {}
     for name, q in b.called.items():
         p = a.called.get(name)
         if q in b.qset and p in a.qset:
             if partner.setdefault(q, p) != p: faults.append(f'{name[0]}[{name[1]}] is one register in the second circuit and more in the first')
+    for name, q in {**b.called, **b.behind}.items():
+        p = a.called.get(name); p = p if p in a.qset else a.behind.get(name)
+        if q in b.qset and p in a.qset: partner.setdefault(q, p)
     da, db = a.d_of(), b.d_of()
     fa = a.blast(g, {**given(a), **left})
     next_a = dict(zip(a.q, fa([da[q] for q in a.q])))
@@ -113,8 +134,9 @@ def compare(a, b, starts=True):
         fb = b.blast(g, {**given(b), **own}); free = {}
         seen_a = runs(g, ins, left, a.init, next_a); seen_b = runs(g, ins, own, b.init, dict(zip(b.q, fb([db[q] for q in b.q]))))
         for q in a.q:
-            if q not in partner.values(): free.setdefault(seen_a[q], q)
-        partner.update({q: free[seen_b[q]] for q in b.q if q not in partner and seen_b[q] in free})
+            if q not in partner.values(): free.setdefault(seen_a[q], []).append(q)
+        for q in b.q:           # one by one, and only the last one more than once: a circuit can have two registers that are always the same
+            if q not in partner and seen_b[q] in free: f = free[seen_b[q]]; partner[q] = f.pop(0) if len(f) > 1 else f[0]
     fb = b.blast(g, {**given(b), **{q: left[partner[q]] if q in partner else own[q] for q in b.q}})
     next_b = dict(zip(b.q, fb([db[q] for q in b.q])))
     label = lambda q: '{}[{}]'.format(*a.pretty.get(q, (f'net{q}', 0)))
@@ -122,12 +144,13 @@ def compare(a, b, starts=True):
     pairs = [(f'the next value of {label(p)}', next_a[p], next_b[q]) for q, p in partner.items()]
     for n, (way, bits) in a.ports.items():
         if way == 'output': pairs += [(f'{n}[{i}]', x, y) for i, (x, y) in enumerate(zip(fa(bits), fb(b.ports[n][1])))]
-    return g, pairs, set(a.q) - set(partner.values()), set(b.q) - set(partner), faults
+    return g, pairs, set(a.q) - set(partner.values()), set(b.q) - set(partner), faults, (g, ins, left)
 
 
-def prove(a, b, starts=True, blind=False):
-    """(equal, one line about it, the graph and the values of the comparison). blind: the core has inout ports, see the top"""
-    g, pairs, only_a, only_b, faults = compare(a, b, starts)
+def prove(a, b, starts=True, blind=False, ones=None):
+    """(equal, one line about it, the graph and the values of the comparison). blind: the core has inout ports, see the top. ones: gives b with every
+    undefined value as 1"""
+    g, pairs, only_a, only_b, faults, on = compare(a, b, starts)
     if faults: return False, '; '.join(faults[:3]), None
     s = g.solver(); wrong = []; solved = 0
     for what, x, y in pairs:
@@ -136,6 +159,13 @@ def prove(a, b, starts=True, blind=False):
         if s.sat([g.xor(x, y)]): wrong.append(what)
     text = f'{len(b.q) - len(only_b)} of {len(b.q)} registers paired with {len(a.q)}, {len(pairs)} values equal, {solved} of them by the solver' + ('' if starts else '. Starting values not compared')
     if wrong and blind and all(w.startswith('uio_oe[') for w in wrong): return True, f'{text}. Not compared: {", ".join(wrong)}, slang has no z there', None
+    if wrong and ones:
+        _, again, _, rest, faults, _ = compare(a, ones(), starts, on); s = g.solver(); other = {}
+        for what, _, y in again: other.setdefault(what, []).append(y)
+        if not faults and len(rest) == len(only_b) and sorted(w for w, _, _ in again) == sorted(w for w, _, _ in pairs):
+            here = {w for w, x, y in pairs if w in wrong and s.sat([g.xor(x, y), *[g.xor(y, z) ^ 1 for z in other[w]]])}
+            if not here: return True, f'{text}. Open in the source for some states: {", ".join(sorted(set(wrong))[:4])}' + ' and more' * (len(set(wrong)) > 4), None
+            wrong = [w for w in wrong if w in here]
     if wrong: text = f'{len(wrong)} of {len(pairs)} values differ, such as {", ".join(wrong[:3])}'
     return not wrong, text, (g, pairs)
 
@@ -178,18 +208,19 @@ def main():
         top, files = sources(pool[n]); pin = 'clock_pin' in pool[n]
         starts = True
         try:
-            a = read(files, top, pool[n]['parameters'], pin, False)
+            a = read(files, top, pool[n]['parameters'], pin, False); option = ''
             try: b = read(files, top, pool[n]['parameters'], pin, True)
             except SourceError as e:
                 starts = 'non-blocking assignments unsupported in design initialization' not in str(e)
                 early = 'used before its declaration' in str(e)
                 if starts and not early: raise
-                b = read(files, top, pool[n]['parameters'], pin, True, '--ignore-initial ' * (not starts) + '--allow-use-before-declare ' * early)
-            ok, text, _ = prove(a, b, starts, pads.needed(files))
+                option = '--ignore-initial ' * (not starts) + '--allow-use-before-declare ' * early
+                b = read(files, top, pool[n]['parameters'], pin, True, option)
+            ok, text, _ = prove(a, b, starts, pads.needed(files), lambda: read(files, top, pool[n]['parameters'], pin, True, option, True))
         except SourceError as e: ok, text = False if n in settings and UNREADABLE.get(n, 'no reason') not in str(e) else None, 'not compared. ' + re.sub(r'\s+', ' ', str(e))[-300:]
         print(f'{"ok   " if ok else "WRONG" if ok is False else "-    "} {n}: {text}', flush=True)
         wrong += ok is False
-        if ok and count and 'Not compared' not in text: wrong += bool(planted(n, a, b, count, starts))      # else the unchanged circuit would be rejected too
+        if ok and count and 'Not compared' not in text and 'Open in' not in text: wrong += bool(planted(n, a, b, count, starts))      # else the unchanged circuit would be rejected too
     sys.exit(bool(wrong))
 
 

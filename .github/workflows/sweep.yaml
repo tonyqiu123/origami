@@ -44,6 +44,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y iverilog
           mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
+          $(cat python_path) test/compiler/reader.py $NAME 2>&1 | tee programs/build/slang_$NAME.txt || true
       - name: The best program on the chip's RTL, with the bench of the core
         env: { NAME: '${{ matrix.core }}' }
         run: |
@@ -58,6 +59,7 @@ jobs:
             programs/build/*.json
             programs/build/chip_*.txt
             programs/build/source_*.txt
+            programs/build/slang_*.txt
             build/proof
       - name: Red if the netlist is not the source
-        run: "! grep '^WRONG' programs/build/source_*.txt"
+        run: "! grep '^WRONG' programs/build/source_*.txt programs/build/slang_*.txt"

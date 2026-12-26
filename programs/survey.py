@@ -27,8 +27,9 @@ def on_chip(path):
 
 
 def like_source(path):
-    """What test/compiler/source.py printed: '' if the netlist that was proved does what the source does."""
-    text = open(path).read() if os.path.exists(path) else 'not run'
+    """What test/compiler/source.py printed: '' if the netlist that was proved does what the source does. And reader.py, if slang sees another circuit."""
+    text = open(path).read() if os.path.exists(path) else 'not run'; slang = path.replace('source_', 'slang_')
+    if os.path.exists(slang) and (m := re.search(r'^WRONG (.*)', open(slang).read(), re.M)): return 'NOT THE SOURCE for slang: ' + m[1][:120]
     return '' if text.startswith('ok ') else 'the clock is a pin, not compared' if 'a pin' in text else 'NOT THE SOURCE: ' + text.strip()[:120]
 
 

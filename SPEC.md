@@ -258,7 +258,8 @@ Details that a design may depend on:
   [origami/clocks.py](origami/clocks.py). Refused are clocks and resets that drive each other in a circle, and loops of logic. A clock made by logic from several registers has no glitches here.
 - **Both edges of `clk`, `clk` with a gate, or `clk` as a signal.** The virtual clock is one moment and not a signal with two levels, so this is refused. Give such a core a clock that a register
   makes, `reg half = 0; always @(posedge clk) half <= ~half;`, and make the virtual clock twice as fast. Then both edges are there, exactly.
-- **Unknown values.** Where the source says `x`, the program uses 0. The same holds for an index past the end of a vector. A simulator treats an unknown value in its own way, for example in an `if`, so a design whose
+- **Unknown values.** Where the source says `x`, the program uses 0. The same holds for an index past the end of a vector. Past the end of an array it gets some value,
+  and we do not say which. A simulator treats an unknown value in its own way, for example in an `if`, so a design whose
   registers are never set may do something else there. After a division by zero the result has no meaning.
 - **`inout` ports.** The shell has a value, an enable and a level for each pin, and a core with an `inout` port has one wire for all three. An `origami_pad` in the shell joins the two, and the core stays as it is
   ([origami/pad.v](origami/pad.v)). The compiler finds the enable in the places where the source says `z`, also behind registers. While the core drives the wire it reads the pin, like everybody else on it.

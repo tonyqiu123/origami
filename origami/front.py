@@ -84,7 +84,9 @@ def prep_script(files, top, params=None, edges=False, clock_pin=False):
     before, after = s.split('async2sync; ')
     if edges == 'settle':
         if clock_pin: before = f'read_json {pin_links(before, files, top)}; '
-        try: return f'read_json {changed(named(clocks.settle(json.loads(yosys_json(before + "opt_clean; dffunmap", files)), top, equal, clock_pin), top))}; ' + after
+        before += 'opt_clean; dffunmap'; j = json.loads(yosys_json(before, files))
+        if any(c['type'] in DIVIDE for c in j['modules'][top]['cells'].values()): j = json.loads(yosys_json(before + DIVIDE_MAP, files))
+        try: return f'read_json {changed(named(clocks.settle(j, top, equal, clock_pin), top))}; ' + after
         except clocks.ClockError as e: raise SourceError(str(e)) from None
     before = f'read_json {(pin_links if clock_pin else own_clocks)(before, files, top)}; '
     return before + rename + EDGES.format(map=EDGE_MAP) + 'async2sync; ' + after
@@ -360,12 +362,13 @@ class Design:
         # an asynchronous reset hides the register's own name behind a multiplexer: use that name for people
         self.pretty = dict(self.name)
         pub = {b: (nm, i) for nm, n in mod['netnames'].items() if not n.get('hide_name') for i, b in enumerate(n['bits'])}
-        behind = {}
+        behind = {}; self.after = {}        # after: net bit -> register, for each multiplexer between a register and a constant
         for c in self.cells.values():
             if c['type'] in ('$mux', '$_MUX_'):
                 con = c['connections']
                 for a, b, y in zip(con['A'], con['B'], con['Y']):
                     for q, k in ((a, b), (b, a)):
+                        if q in self.qset and k in ('0', '1'): self.after.setdefault(y, q)
                         if q in self.qset and k in ('0', '1') and self.pretty.get(q, ('$',))[0].startswith('$') and y in pub: self.pretty[q] = pub[y]; behind[q] = y
         # and in the program file, if one name holds the whole register. The best one is as wide as the register
         at = {}

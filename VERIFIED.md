@@ -222,7 +222,7 @@ does not use it. Both run in the job `source` of the `prove` workflow ([run](htt
 
 | Check | `test/compiler/pads.py` | `test/compiler/clocks.py` |
 |---|---|---|
-| Small designs, each written in another way | 8, and 4 of one line | 10 |
+| Small designs, each written in another way | 8, and 4 of one line | 11 |
 | Source against netlist in a simulator, 1.9 million output bits for each design | 0 differ, for 7 and the 4. The clocks of the eighth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
 | The same netlist if slang reads the source, proved | the 8, but for 5 an enable cannot be compared: slang does not keep a `z` that goes through a register or a `case` | not run |
 | Compiled, and the program proved | the 8 | all |
@@ -234,6 +234,10 @@ For the clocks there is also a comparison with the two simpler steps that we had
 
 The first of these tests found a fault in Yosys: version 0.72 reads the gate `notif0`, which drives its output while the enable is 0, as `notif1`, which does so while it is 1. In the simulator 92,092 of 1.9 million bits differed
 ([run](https://github.com/tonyqiu123/origami/actions/runs/51874629119)). The line is in `frontends/ast/simplify.cc`, where only `bufif0` is asked for. Yosys also reads past drive strengths without a word. The compiler refuses both now.
+
+**Where the source leaves a value open.** An index past the end of an array is `x` in Verilog, and the two readers may choose different values for it. An open USB core that we do not keep reads one byte in such a way.
+So if a value differs, `reader.py` reads the core again with every undefined value as 1. A difference is allowed only in states where that changes the value. `test/compiler/undefined.py` tests the rule with four designs:
+as they are and with a change where the value is open, all are accepted, and with one more change where it is not, all are rejected ([run](https://github.com/tonyqiu123/origami/actions/runs/51882163719)). None of the kept programs needs it.
 
 The second reader found one thing. In `opendap_sw_dp_wren6991` an `always` block and the output of a submodule drive the same register, which Verilog does not allow. The two readers made two different circuits of it,
 and neither said a word. Our compiler took the first one. Now it refuses a register with two drivers.
