@@ -29,6 +29,7 @@ from origami.aig import tool                                                    
 from origami.front import YOSYS, Design, SourceError, includes, tables, yosys_json                 # noqa: E402
 
 BUILD = os.path.join(ROOT, 'build', 'source')
+LONGEST = 1500                                  # seconds for one simulation. One that never ends is a fault to look at, and no reason to lose the results of a whole run
 INPUTS = {'uio_in': 8, 'ui_in': 5, 'in_data': 8, 'in_valid': 1, 'out_ready': 1}
 OUTPUTS = {'uio_out': 8, 'uio_oe': 8, 'uo_out': 6, 'in_ready': 1, 'out_data': 8, 'out_valid': 1}
 
@@ -132,7 +133,7 @@ def simulate(out, bench_file, folder, files):
     dirs = sorted({*map(os.path.dirname, files), *includes(files)[0]})
     for where in ('', '/usr/bin/'):
         r = subprocess.run([where + 'iverilog', '-g2012', '-DPAD_STEP=1', '-o', out, '-s', 'bench', *[f'-I{x}' for x in dirs], bench_file, f'{folder}/gate.v', *files], capture_output=True, text=True)
-        if not r.returncode: return subprocess.run([where + 'vvp', '-n', out], cwd=tables(files)[1], check=True, capture_output=True, text=True).stdout
+        if not r.returncode: return subprocess.run([where + 'vvp', '-n', out], cwd=tables(files)[1], check=True, capture_output=True, text=True, timeout=LONGEST).stdout
         if not os.path.exists('/usr/bin/iverilog'): break
     raise subprocess.CalledProcessError(r.returncode, 'iverilog', r.stdout, r.stderr)
 
@@ -194,6 +195,7 @@ def main():
     for n in args or json.load(open(os.path.join(ROOT, 'programs', 'settings.json'))):
         try: ok, text = check(n, pool[n], clocks)
         except subprocess.CalledProcessError as e: ok, text = False, (e.stderr or str(e))[:300]
+        except subprocess.TimeoutExpired: ok, text = False, f'no result, the simulation did not end in {LONGEST} seconds'
         except SourceError as e: ok, text = None, f'the compiler refuses it: {str(e)[-300:]}'
         wrong += ok is False
         print(f'{"WRONG" if ok is False else "ok   " if ok else "-    "} {n}: {text}', flush=True)
