@@ -403,6 +403,46 @@ async def test_i2c_controller(dut, speed, read):
         assert [m.data for m in report.messages] == [[3], [1], [2], [0]], report.messages
 
 
+async def test_i2c_registers(dut):
+    """The bytes of a message are those of the comment in shells/i2c_master_chance189.v, two of data each way. The bus is judged by UM10204: what a
+    controller does with a target that acknowledges, and then, UM10204 3.1.6, with one that does not."""
+    clocks = 500                    # of the shell in one of SCL
+    rom = AwkwardEeprom(write_ns=0)
+    rom.memory[0x22] = 0x4F
+    bench = Bench(dut, [rom])
+    await bench.reset()
+    await bench.clock(20)
+
+    async def play(*messages):
+        """Each is (address, place, two bytes to write or none, the bytes that have to come back). Gives what was on the bus."""
+        begin, since = len(bench.got), len(i2c.check(bench.trace).messages)
+        bench.to_send = [value for address, place, data, _ in messages for value in (address << 1 | (not data), place, *data)]
+        need = [value for *_, replies in messages for value in replies]
+        await bench.until(lambda: len(bench.got) >= begin + len(need), 60 * clocks * len(messages))
+        await bench.clock(clocks)
+        assert bench.got[begin:] == need, f"came back: {bench.got[begin:]}, need {need}"
+        assert not any(value == 1 for _, _, value in bench.outputs), "a line of the bus is driven to 1"
+        report = i2c.check(bench.trace)
+        explain(bench, report, 1e6, 1e6)
+        report_ok(report)
+        return [(m.address, m.read, m.ack, m.data, m.stop) for m in report.messages[since:]]
+
+    seen = await play((0x50, 0x20, [0x35, 0xC8], [0]), (0x50, 0x21, [], [0xC8, 0x4F, 0]), (0x50, 0x22, [0x00, 0xFF], [0]), (0x50, 0x22, [], [0x00, 0xFF, 0]))
+    need = [(0x50, False, True, [0x20, 0x35, 0xC8], True),
+            (0x50, False, True, [0x21], False), (0x50, True, True, [0xC8, 0x4F], True),        # the place, a repeated START, the data
+            (0x50, False, True, [0x22, 0x00, 0xFF], True),
+            (0x50, False, True, [0x22], False), (0x50, True, True, [0x00, 0xFF], True)]
+    assert seen == need, f"on the bus were {seen}, need {need}"
+    rises = [t for t, _ in bench.trace.wave("scl").edges(value=1)]
+    dut._log.info(f"measured SCL at {1e9 / min(b - a for a, b in zip(rises, rises[1:])):.0f} Hz")
+
+    # Nobody at that address, and a target that refuses the first byte of data. The bytes that are left over must not turn up in the message after.
+    seen = await play((NOBODY, 0x20, [0x01, 0x02], [1]), (0x50, 0x24, [REFUSED, 0x03], [1]), (0x50, 0x20, [], [0x35, 0xC8, 0]))
+    need = [(NOBODY, False, False, []), (0x50, False, True, [0x24, REFUSED]), (0x50, False, True, [0x20]), (0x50, True, True, [0x35, 0xC8])]
+    assert [m[:4] for m in seen] == need, f"on the bus were {seen}, need {need}"        # after a refusal a STOP or a repeated START, as the controller likes
+    dut._log.info(f"measured {len(bench.got)} replies")
+
+
 # Commands of own/i2c_controller.v, from the comment at its top
 START, READ, STOP, LAST = 1, 2, 4, 8
 NOBODY, REFUSED = 0x42, 0xEE
@@ -1496,6 +1536,7 @@ TESTS = {
     "servo_pwm_ch_ghlhub": lambda dut: line_sim.test_servo(dut, CORE, LINK),
     "quad_decoder_swaathir": lambda dut: line_sim.test_quadrature(dut, CORE, LINK),
     "i2c_slave_alexforencich": lambda dut: test_i2c_target(dut, "standard"),
+    "i2c_master_chance189": lambda dut: test_i2c_registers(dut),
     "i2c_master_alexforencich": lambda dut: test_i2c_controller(dut, "standard", int(os.environ.get("READ", "0"))),
 }
 

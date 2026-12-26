@@ -5,7 +5,10 @@ import os
 import re
 import subprocess
 
-from .aig import tool
+from types import SimpleNamespace
+
+from . import clocks, pads
+from .aig import Aig, tool
 
 YOSYS = os.environ.get('YOSYS', 'yosys')
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'yosys')
@@ -22,6 +25,9 @@ PREP = ('read_verilog -sv {files}; {params} hierarchy -check -top {top}; setattr
 # For a design with more clocks than clk, or on the falling edge: the flip-flops of the others become flip-flops of the virtual clock.
 EDGES = ('opt_clean; dffunmap; select -set mine w:clk %co1:+[CLK] r:CLK_POLARITY=1\'1 %i; '
          'select -set others t:$dff t:$adff t:$aldff %u %u @mine %d; techmap -map {map} @others; opt_expr; opt_merge -share_all; opt_clean; ')
+# A division becomes a chain of subtractions, only in designs that have one. By zero it gives what this chain gives, in Verilog that is unknown.
+DIVIDE = ('$div', '$mod', '$divfloor', '$modfloor')
+DIVIDE_MAP = '; techmap ' + ' '.join(f't:{t}' for t in DIVIDE) + '; opt_expr; opt_clean'
 EDGE_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'edges.v')
 
 
@@ -29,15 +35,69 @@ class SourceError(Exception):
     pass
 
 
+def includes(files):
+    """(folders, files) for what the sources take in with `include. Yosys looks next to the source by itself. What is not there is looked for in the
+    whole repository, that is below the nearest folder above with a .git, and else in the folder above and the ones next to it."""
+    def around(here):
+        top = here
+        while not os.path.exists(os.path.join(top, '.git')) and top != os.path.dirname(top): top = os.path.dirname(top)
+        if top != os.path.dirname(top): return [d for d, _, _ in sorted(os.walk(top)) if '.git' not in d.split(os.sep)]
+        return [os.path.dirname(here), *sorted(d.path for d in os.scandir(os.path.dirname(here)) if d.is_dir())]
+    folders, found, todo = [], [], [os.path.abspath(f) for f in files]
+    for f in todo:
+        with open(f, errors='replace') as s: names = re.findall(r'^\s*`include\s+"([^"\n]+)"', s.read(), re.M)
+        here = os.path.dirname(f)
+        for n in names:
+            there = lambda places: next((d for d in places if os.path.isfile(os.path.join(d, n))), None)
+            at = there([here, *folders]) or there(around(here))
+            if at is None: continue                 # Yosys says so
+            path = os.path.abspath(os.path.join(at, n))
+            if at not in (here, *folders): folders.append(at)
+            if path not in found: found.append(path); todo.append(path)
+    return folders, found
+
+
+def plain(path):
+    """The path itself, or if a script of Yosys cannot have it, with a space for example, one through a link that has none."""
+    safe = lambda p: re.fullmatch(r'[\w./+@%=,-]+', p)
+    if safe(path): return path
+    folder, name = (path, '') if os.path.isdir(path) else os.path.split(path)
+    link = os.path.join(CACHE, 'links', hashlib.sha256(folder.encode()).hexdigest()[:16])
+    if not os.path.isdir(link):                 # a folder of links and not one link: a file can have such a name too
+        os.makedirs(link, exist_ok=True)
+        for x in os.scandir(folder):
+            for n in {x.name, re.sub(r'[^\w.+-]', '_', x.name)}:
+                if not os.path.lexists(os.path.join(link, n)): os.symlink(x.path, os.path.join(link, n))
+    return os.path.join(link, re.sub(r'[^\w.+-]', '_', name)) if name else link
+
+
 def prep_script(files, top, params=None, edges=False, clock_pin=False):
-    """clock_pin: the port clk is a pin like any other and not the virtual clock. It is renamed to clk_pin."""
+    """edges: False for a design with nothing but clk, True for the treatment by edges.v, 'settle' for the one by clocks.py, which takes more designs.
+    clock_pin: the port clk is a pin like any other and not the virtual clock. It is renamed to clk_pin."""
     ps = ''.join(f'chparam -set {k} {v} {top}; ' for k, v in (params or {}).items())
-    s = PREP.format(files=' '.join(files), params=ps, top=top)
+    s = PREP.format(files=' '.join([*(f'-I{plain(d)}' for d in includes(files)[0]), *map(plain, files)]), params=ps, top=top)
+    if pads.needed(files):
+        before, after = s.split('async2sync; ')
+        s = f'read_json {split_pads(before, files, top)}; async2sync; {after}'
     if not edges: return s
     rename = f'cd {top}; rename clk clk_pin; cd ..; ' if clock_pin else ''
     before, after = s.split('async2sync; ')
+    if edges == 'settle':
+        if clock_pin: before = f'read_json {pin_links(before, files, top)}; '
+        try: return f'read_json {changed(clocks.settle(json.loads(yosys_json(before + "opt_clean; dffunmap", files)), top, equal, clock_pin))}; ' + after
+        except clocks.ClockError as e: raise SourceError(str(e)) from None
     before = f'read_json {(pin_links if clock_pin else own_clocks)(before, files, top)}; '
     return before + rename + EDGES.format(map=EDGE_MAP) + 'async2sync; ' + after
+
+
+def split_pads(script, files, top):
+    """Run `script` on a design with inout pins, take these apart (pads.py), and return the name of the new netlist file."""
+    before, after = script.split('proc; ', 1); find = f'hierarchy -check -top {top}; '
+    if find in after: before += find; after = after.replace(find, '')       # it would ask what an arrow is
+    try:
+        text = keep(pads.arrows(yosys_json(before, files, 'rtlil')), 'arrows_', '.il')
+        return changed(pads.open_pads(yosys_json(f'read_rtlil {text}; proc; {after}', files), top))
+    except pads.PadError as e: raise SourceError(str(e)) from None
 
 
 def own_clocks(script, files, top):
@@ -105,10 +165,27 @@ def pin_links(script, files, top):
     return changed(j)
 
 
+def equal(cells, pairs):
+    """Are the two bits of each pair the same for every value of the registers and the inputs?"""
+    mod = {'cells': {n: c for n, c in cells.items() if c['type'] not in clocks.STATE}}; lower_pmux(mod)
+    d = SimpleNamespace(cells=mod['cells'], drv={b: (n, i) for n, c in mod['cells'].items() for i, b in enumerate(c['connections'].get('Y', []))})
+    g = Aig()
+    f = Design.blast(d, g, {b: g.pi(b) for b in sorted({b for c in cells.values() for v in c['connections'].values() for b in v if isinstance(b, int)} | {b for p in pairs for b in p if isinstance(b, int)}) if b not in d.drv})
+    return not g.solver().sat([g.any_([g.xor(*f(list(p))) for p in pairs])])
+
+
+def signal(mod, clk):
+    """Does anything but a register's clock input read clk?"""
+    return any(clk in v for c in mod['cells'].values() for p, v in c['connections'].items() if p not in ('CLK', 'C')) or any(clk in p['bits'] for p in mod['ports'].values() if p['direction'] == 'output')
+
+
 def changed(j):
     """Keep a changed netlist under a hash of its content."""
-    text = json.dumps(j, sort_keys=True)
-    out = os.path.join(CACHE, 'clocks_' + hashlib.sha256(text.encode()).hexdigest()[:24] + '.json')
+    return keep(json.dumps(j, sort_keys=True), 'clocks_', '.json')
+
+
+def keep(text, name, kind):
+    out = os.path.join(CACHE, name + hashlib.sha256(text.encode()).hexdigest()[:24] + kind)
     if not os.path.exists(out):
         with open(out + '.tmp', 'w') as f: f.write(text)
         os.replace(out + '.tmp', out)
@@ -141,6 +218,16 @@ def tables(files):
     return [], None
 
 
+def misread(files):
+    """Refuse what Yosys reads without a word and takes for something else: the strength of a driver, as in `assign (strong0, highz1) scl = x;`, which says when
+    a wire is let go, the gate notif0, which it makes a notif1 (0.72), and tran, which it makes an assignment in one direction."""
+    for f in files:
+        with open(f, errors='replace') as s: text = re.sub(r'/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"', ' ', s.read(), flags=re.S)
+        found = re.search(r'\(\s*((?:supply|strong|pull|weak|highz)[01])\s*(,\s*(?:supply|strong|pull|weak|highz)[01]\s*)?\)', text)
+        if found and os.path.abspath(f) != pads.PAD: raise SourceError(f'{os.path.basename(f)} gives a driver a strength, {found[1]}. That is not supported: write the case in which the wire is let go as z')
+        if gate := re.search(r'^\s*(notif0|tran)\b(?=[^;]*\()', text, re.M): raise SourceError(f'{os.path.basename(f)} has the gate {gate[1]}, which is not supported')
+
+
 def silent(script, files):
     """The same script on copies of the sources without their messages ($display and the like). Yosys stops at a format that it does not know, such
     as %.1f, although messages are no hardware. Only the calls are blanked, all else stays in its place, and test/compiler/reader.py compares the
@@ -158,21 +245,21 @@ def silent(script, files):
                 depth += {'(': 1, ')': -1}.get(text[end], 0); end += 1
             out.append(re.sub(r'[^\n]', ' ', text[m.start():end])); at = end
         folder = os.path.join(CACHE, 'silent', hashlib.sha256((f + text).encode()).hexdigest()[:16]); os.makedirs(folder, exist_ok=True)
-        copy = os.path.join(folder, os.path.basename(f))
+        copy = os.path.join(folder, os.path.basename(plain(f)))
         with open(copy, 'w') as g: g.write(''.join(out) + text[at:])
-        script = script.replace(f, copy).replace('read_verilog -sv ', f'read_verilog -sv -I{os.path.dirname(f)} ')
+        script = script.replace(plain(f), copy).replace('read_verilog -sv ', f'read_verilog -sv -I{os.path.dirname(plain(f))} ')
     return script
 
 
-def yosys_json(script, files):
-    """Run Yosys and return its JSON. Kept in build/yosys under a hash of the script, the sources and the tables that they load."""
+def yosys_json(script, files, form='json'):
+    """Run Yosys and return its JSON, or its own text format. Kept in build/yosys under a hash of the script, the sources and the tables that they load."""
     h = hashlib.sha256(script.encode())
     loaded, folder = tables(files)
-    for f in [*files, *loaded]: h.update(open(f, 'rb').read())
+    for f in [*files, *includes(files)[1], *loaded]: h.update(open(f, 'rb').read())
     os.makedirs(CACHE, exist_ok=True)
-    out = os.path.join(CACHE, h.hexdigest()[:24] + '.json')
+    out = os.path.join(CACHE, h.hexdigest()[:24] + '.' + form)
     if not os.path.exists(out):
-        run = lambda s: subprocess.run([tool(YOSYS), '-q', '-p', f'{s}; write_json {out}.tmp'], cwd=folder, capture_output=True, text=True)
+        run = lambda s: subprocess.run([tool(YOSYS), '-q', '-p', f'{s}; write_{form} {out}.tmp'], cwd=folder, capture_output=True, text=True)
         r = run(script)
         if r.returncode and 'ERROR: System task' in r.stdout + r.stderr: r = run(silent(script, files))
         if r.returncode: raise SourceError((r.stdout + r.stderr)[-1500:])
@@ -187,13 +274,25 @@ class Design:
 
     def __init__(self, files, top, params=None, clock_pin=False):
         # The proof cuts the same netlist, so the compiler and the proof start from one circuit.
-        files = [os.path.abspath(f) for f in files]     # Yosys may run in another folder, see tables()
-        self.script = prep_script(files, top, params)
+        files = [os.path.abspath(f) for f in pads.with_pad(files)]     # Yosys may run in another folder, see tables()
+        misread(files)
+        self.settled = False
+        self.script = self.first = prep_script(files, top, params)
         mod = json.loads(yosys_json(self.script, files))['modules'][top]
         clk = (mod['ports'].get('clk') or {'bits': [None]})['bits'][0]
         ways = [(c['connections']['CLK'][0], int(c['parameters']['CLK_POLARITY'], 2)) for c in mod['cells'].values() if 'CLK' in c['connections']]
         if clock_pin or set(ways) - {(clk, 1)}:
-            self.script = prep_script(files, top, params, True, clock_pin)
+            try:
+                self.script = prep_script(files, top, params, True, clock_pin)
+                mod = json.loads(yosys_json(self.script, files))['modules'][top]
+                left = next((c['type'] for c in mod['cells'].values() if re.search('ff|latch|sr$', c['type']) and c['type'] not in ('$ff', '$dff')), None)
+                if left or clk is not None and not clock_pin and signal(mod, clk): raise SourceError(f'{left or "clk as a signal"} needs more')
+            except SourceError:
+                self.settled = True
+                self.script = prep_script(files, top, params, 'settle', clock_pin)
+                mod = json.loads(yosys_json(self.script, files))['modules'][top]
+        if any(c['type'] in DIVIDE for c in mod['cells'].values()):
+            self.script += DIVIDE_MAP
             mod = json.loads(yosys_json(self.script, files))['modules'][top]
         lower_pmux(mod)
         driven = {b: n for n, p in mod['ports'].items() if p['direction'] == 'input' for b in p['bits']}
@@ -224,8 +323,7 @@ class Design:
         clk = self.ports.get('clk', (0, [None]))[1][0]
         if self.clocks - {(clk, True)}:
             raise SourceError(f'one clock named clk is supported, this has {len(self.clocks)}')
-        if clk is not None and any(clk in v for c in self.cells.values() for p, v in c['connections'].items() if p not in ('CLK', 'C')):
-            raise SourceError('clk is the virtual clock, so it cannot be used as a signal or on its falling edge')
+        if clk is not None and signal(mod, clk): raise SourceError(f'clk is the virtual clock, so it cannot be used as a signal. {clocks.TWICE}')
         self.q = [q for q, _ in self.ffs]
         self.qset = set(self.q)
         # names and grouping: the shortest net name that holds a flip-flop bit names it
@@ -265,6 +363,12 @@ class Design:
             good = [m for m in (set.intersection(*map(set, places)) if places else ()) if all(a[m] < b[m] for a, b in zip(places, places[1:])) and m not in self.regs and m not in named]
             named[min(good, key=lambda m: (len(mod['netnames'][m]['bits']) != len(bits), m.count('.'), len(m), m)) if good else n] = bits
         self.regs = named
+        # the registers of one bit that are a clock for others. Each of their two values can be a page: most of the design rests in one of them
+        self.ticks = []
+        if self.settled:
+            old = json.loads(yosys_json(self.first.split('async2sync; ')[0] + 'opt_clean; dffunmap', files))['modules'][top]
+            made = {c['connections']['CLK'][0] for c in old['cells'].values() if 'CLK' in c['connections']}
+            self.ticks = [n for n, b in self.regs.items() if len(b) == 1 and n in old['netnames'] and old['netnames'][n]['bits'][0] in made]
 
     def d_of(self):
         return dict(self.ffs)
@@ -361,8 +465,10 @@ class Design:
     # ---- reset
     def reset_state(self):
         """The state after reset, by three-valued simulation. Bits that reset does not set use the Verilog
-        initial value, or 0. Returns {bit: value} and the set of bits that reset leaves alone."""
-        from .aig import Aig
+        initial value, or 0. Returns {bit: value} and the set of bits that reset leaves alone.
+        Two clocks of reset, from any state at all. A register on a clock that the design makes may not have seen an edge of it by then. So for a
+        design that clocks.py has taken care of, reset starts from the initial values and goes on for up to 64 clocks, and a register that has
+        settled by the middle of that time counts as set. self.reset_clocks says how many clocks that takes."""
         g = Aig()
         lit = {q: g.pi(('q', q)) for q in self.q}
         for n, (dr, bits) in self.ports.items():
@@ -370,8 +476,8 @@ class Design:
                 for b in bits: lit[b] = g.pi(('i', n, b)) if n != 'rst' else 1
         f = self.blast(g, lit)
         nxt = f([d for _, d in self.ffs])
-        val = {}
-        for _ in range(2):                  # two clocks of reset, the same as in the proof. A longer reset could set more bits
+
+        def clock(val):
             v = {0: (0, 1)}                 # node -> (can be 1, can be 0)
             for n in g.cone(nxt):
                 fa = g.fan[n]
@@ -386,7 +492,15 @@ class Design:
             for (q, _), l in zip(self.ffs, nxt):
                 one, zero = v[l >> 1] if not l & 1 else v[l >> 1][::-1]
                 if one + zero == 1: new[q] = one
-            val = new
+            return new
+        val = clock(clock({})); self.reset_clocks = 2       # the same as in the proof. A longer reset could set more bits
+        if self.settled:
+            seen = [{q: self.init.get(q, 0) for q in self.q}]
+            for _ in range(64): seen.append(clock(seen[-1]))
+            for q in self.q:
+                late = {s.get(q) for s in seen[32:]}
+                if q in val or len(late) > 1 or None in late: continue
+                val[q], = late; self.reset_clocks = max(self.reset_clocks, 1 + max((k for k, s in enumerate(seen) if s.get(q) != val[q]), default=0))
         free = {q for q in self.q if q not in val}
         return {q: val.get(q, self.init.get(q, 0)) for q in self.q}, free
 
