@@ -55,9 +55,24 @@ def netlist(d, files, top, folder):
     subprocess.run([tool(YOSYS), '-q', '-p', f'read_json {folder}/gate.json; write_verilog {folder}/gate.v'], check=True)
 
 
+def pin_clock(d):
+    """Is one of the clocks a pin? It is looked at once in every virtual clock, so what it sets off comes up to one virtual clock later than in the source (SPEC.md section 5)."""
+    clock = {b for p, (way, bits) in d.ports.items() if way == 'input' and p not in ('clk', 'rst') for b in bits}; next_ = dict(d.ffs)
+    return any(next_[q] in clock for n, bits in d.regs.items() if n.endswith('.was') for q in bits)
+
+
+INTEGERS = set()                                # names of variables declared as integer, which Icarus does not let $deposit set
+
+
+def deposit(n, value): return f'a.{n} = {value};' if n.split('.')[-1] in INTEGERS else f'$deposit(a.{n}, {value});'
+
+
 def registers(d, files):
     """[(name in the source, width, starting value, which bits can hold z)] of the registers. One that has more names gets the innermost, that is where it was declared."""
     before = d.first.split('async2sync; ')[0] + 'opt_clean; dffunmap'
+    INTEGERS.clear()
+    for f in files:
+        with open(f, errors='replace') as s: INTEGERS.update(n for names in re.findall(r'\binteger\b([^;()]*);', s.read()) for n in re.findall(r'(?:^|,)\s*(\w+)', names))
     mod = json.loads(yosys_json(before, files))['modules'][d.top]
     q = {b for c in mod['cells'].values() if 'Q' in c['connections'] for b in c['connections']['Q']}
     start = {b: v for n in mod['netnames'].values() if 'init' in n['attributes'] for b, v in zip(n['bits'], reversed(n['attributes']['init'])) if v in '01'}
@@ -92,10 +107,10 @@ def bench(top, params, clocks, seed, wired=False, reset=4, known=()):
                 if (a_{n}[i] !== b_{n}[i]) begin bad = bad + 1; if (bad < 4) $display("clock %0d {n}[%0d]: source %b, netlist %b", k, i, a_{n}[i], b_{n}[i]); end
             end""" for n, w in OUTPUTS.items())
     begin = '\n'.join(f"        now = a.{n}; first = {w}'b{v}; z = {w}'b{z}; for (i = 0; i < {w}; i = i + 1) if (now[i] === 1'bx || now[i] === 1'bz && !z[i]) now[i] = first[i]; if (a.{n} !== now[{w - 1}:0]) " +
-                      (f"a.{n} = now[{w - 1}:0];" if '1' in z else f"$deposit(a.{n}, now[{w - 1}:0]);")       # Icarus deposits a z as 0
+                      (f"a.{n} = now[{w - 1}:0];" if '1' in z else deposit(n, f'now[{w - 1}:0]'))       # Icarus deposits a z as 0
                       for n, w, v, z in known)
     # an always @(*) in the source that reads only registers has not run either, so each register goes to another value and back. More than once, for a register that is the clock of another one
-    away, back = (' '.join(f"$deposit(a.{n}, {t}{w}'b{v});" for n, w, v, z in known if '1' not in z) for t in ('~', ''))
+    away, back = (' '.join(deposit(n, f"{t}{w}'b{v}") for n, w, v, z in known if '1' not in z) for t in ('~', ''))
     return f"""`timescale 1ns/1ps
 module bench;
     reg [{max([w for _, w, _, _ in known], default=1) - 1}:0] now, first, z;
@@ -153,10 +168,8 @@ def check(name, core, clocks):
 def same(name, top, files, params, clocks):
     d = Design(files, top, params)
     folder = os.path.join(BUILD, name); os.makedirs(folder, exist_ok=True)
-    clock = {b for p, (way, bits) in d.ports.items() if way == 'input' and p not in ('clk', 'rst') for b in bits}
-    past = [dict(d.ffs)[q] for n, bits in d.regs.items() if n.endswith('.was') for q in bits]
     d.reset_state()
-    if any(b in clock for b in past): return None, 'skipped, one of its clocks is a pin'
+    if pin_clock(d): return None, 'skipped, one of its clocks is a pin'
     netlist(d, files, top, folder)
 
     def runs(known):
