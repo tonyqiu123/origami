@@ -3,10 +3,10 @@ name: sweep
 on:
   workflow_dispatch:
     inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
+      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '["spdif_rx_benpayne"]' }
       starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
       count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
+      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: true }
       sheets: { description: '2 spreads each core over two sheets', default: '1' }
 env:
   OSS_CAD: '2026-12-24'

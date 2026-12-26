@@ -304,9 +304,9 @@ class Sat:
         return self.s.solve(assumptions=[self.v(l) for l in lits])
 
     def values(self, lits):
-        """The literals in the example that the last call of sat found."""
+        """The literals in the example that the last call of sat found, worked out from its inputs: a node that was in no question yet has no value in there."""
         m = self.s.get_model()
-        return [int(l >> 1 < len(m) and m[l >> 1] > 0) ^ l & 1 for l in lits]
+        return self.g.sim({n: int(n < len(m) and m[n] > 0) for n in self.g.pis}, lits, 1)
 
     def add(self, lits):
         self.s.add_clause([self.v(l) for l in lits])
