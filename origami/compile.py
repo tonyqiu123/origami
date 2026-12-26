@@ -972,6 +972,14 @@ def prepare(prog):
             h = max([height[i] + w for i, w in s.succ[o.id]] + [height[x.id] for a in o.reads for x in writers.get(a, []) if x is not o] + [0])
             if h > height[o.id] and h < 60: height[o.id] = h; ch = True
         if not ch: break
+    s.depth = {}                                # the longest way down to an operation that needs no other
+    for o in ops: s.depth[o.id] = 0
+    for _ in range(60):
+        ch = False
+        for i, ds in s.deps.items():
+            h = max([s.depth[d] + 1 for d in ds] + [0])
+            if h > s.depth[i]: s.depth[i] = h; ch = True
+        if not ch: break
     s.users = {}                                # temp -> operations that read it
     for o in ops:
         for v in o.values():
@@ -979,15 +987,56 @@ def prepare(prog):
     return s
 
 
-def schedule(prog, rng, commit, limit=250, noise=1.5):
-    """Greedy list scheduling. Returns a Schedule, or None if this attempt got stuck."""
+def cones(plan):
+    """[(a result, the operations that it needs, the results that change a bit whose old content it reads)]. A result is an operation whose value no other one reads."""
+    patches, out, writers = {o.tied.id for o in plan.ops if o.tied}, [], {}
+    for o in plan.ops:
+        if o.id in plan.users or o.id in patches: continue
+        need, st = {o.id}, [o.id] + ([o.tied.id] if o.tied else [])
+        while st:
+            for d in plan.deps[st.pop()]:
+                if d not in need: need.add(d); st.append(d)
+        out.append((o.id, need, set().union(*(plan.by_id[i].reads for i in need), o.tied.reads if o.tied else ())))
+        for a in o.writes | (o.tied.writes if o.tied else set()): writers.setdefault(a, set()).add(o.id)
+    return [(i, need, set().union(*(writers.get(a, ()) for a in reads)) - {i}) for i, need, reads in out]
+
+
+def one_by_one(plan, rng):
+    """{operation: priority} so that one result is finished before the next is begun. Few values wait at any time, and a large design needs this: a sheet has few places for them.
+    The results that change bits which many others still have to read come late."""
+    if not hasattr(plan, 'cones'): plan.cones = cones(plan)
+    need, stops, inside, new, readers = {}, {}, {}, {}, {}
+    for i, ops, others in plan.cones:
+        need[i], stops[i], new[i] = ops, others, len(ops); readers.setdefault(i, 0)
+        for x in ops: inside.setdefault(x, []).append(i)
+        for k in others: readers[k] = readers.get(k, 0) + 1
+    hold, size, luck = rng.choice((1, 3, 10)), rng.choice((0.3, 1, 3)), rng.choice((0.5, 2, 6))
+    done, place = set(), {}
+    while need:
+        i = min(need, key=lambda i: hold * readers[i] + size * new[i] + luck * rng.random())
+        del need[i]
+        for k in stops[i]: readers[k] -= 1
+        st = [(i, False)]
+        while st:                               # what an operation needs, the longest way first, and then the operation
+            x, last = st.pop()
+            if last: place[x] = len(place); continue
+            if x in done: continue
+            done.add(x); st.append((x, True))
+            for k in inside[x]: new[k] -= 1
+            st += [(d, False) for d in sorted((d for d in plan.deps[x] if d not in done), key=lambda d: (plan.depth[d], rng.random()))]
+    return {o.id: float(len(plan.ops) - place.get(o.id, len(plan.ops))) for o in plan.ops}
+
+
+def schedule(prog, rng, commit, limit=250, noise=1.5, deep=False):
+    """Greedy list scheduling. Returns a Schedule, or None if this attempt got stuck. deep: one result after the other, see one_by_one."""
     if getattr(prog, 'plan', None) is None or prog.plan.ops is not prog.ops: prog.plan = prepare(prog)      # split.py makes copies of a program with other operations
     plan, ops = prog.plan, prog.ops
     extra = {}
     height, deps, succ, by_id = plan.height, plan.deps, plan.succ, plan.by_id
     readers = {a: set(x) for a, x in plan.readers.items()}      # bit address -> operations that still need the old content
     left_users = {i: set(x) for i, x in plan.users.items()}     # temp -> set of ids still to read it
-    prio = {o.id: height[o.id] + noise * rng.random() + (0.6 if o.kind == 'lut' and o.dest[0] == 'temp' else 0) for o in ops}
+    prio = one_by_one(plan, rng) if deep else {o.id: height[o.id] + noise * rng.random() + (0.6 if o.kind == 'lut' and o.dest[0] == 'temp' else 0) for o in ops}
+    first_of_all = 2 * len(ops) if deep else 100
     pins = {256 * getattr(prog, 'owner', {}).get(a, 0) + a for a in prog.p.out if is_pin(a)} if prog.p.after else set()
     if commit is not None or pins:
         # everything that a pin output needs goes first
@@ -996,10 +1045,10 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
         while st:
             o = st.pop()
             if o.id in seen: continue
-            seen.add(o.id); prio[o.id] += 100
+            seen.add(o.id); prio[o.id] += first_of_all
             st += [d for d, _ in o.deps]
     for o in ops:                               # once a chain has begun, nothing else may touch the carry, so it goes on as soon as it can
-        if o.then: prio[o.then.id] += 50
+        if o.then: prio[o.then.id] += 2 * first_of_all if deep else 50
     waits = {}                                  # sheet -> the operation that the carry waits for
     late = {o.id for o in prog.after_commit}
     follower = {o.tied.id for o in ops if o.tied}
@@ -1104,6 +1153,8 @@ def schedule(prog, rng, commit, limit=250, noise=1.5):
                         # nor one of the last bits that the neighbour sees
                         if careful and o.export and len(shown) <= 2 and not any(wait[i] == (o.id in deps.get(i, ())) for i in left_users.get(o.id, ()) if i in todo): continue
                         if not pool: continue
+                        # nor one of the last ordinary bits, unless it gives one back
+                        if deep and careful and pool is free and len(free) <= 3 and not any(v[0] == 'o' and left_users.get(v[1].id) == {o.id} for v in o.values()): continue
                         loc[o.id] = pool.pop(0); pool_of[o.id] = pool
                     free_now[sheet, kind].remove(x); put(o, w); did = True
                     break
@@ -1361,6 +1412,9 @@ def spread(commits, tries, seen):
         for c in sorted(seen, key=seen.get)[:2]: yield c, tries - few
 
 
+def deep(j, r): return j % 2 == 1
+
+
 def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, small=None, tests=False, first=False):
     """small: a seed for resub.shrink, or None to use the mapper's tables as they are. tests, first: see Program."""
     prog = Program(p, L, units, effort, homes_of, small, tests, first)
@@ -1369,8 +1423,8 @@ def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, sma
     # with `level`, every page has to be as long as the word in which the slowest one shows its pins, so an early commit saves words in all of them
     cost = lambda s: (len(s.words) + 2 * s.commit, s.commit) if p.level else (len(s.words), s.commit) if p.after else (len(s.words),)
     for c, k in spread(commits, tries, seen := {}):
-        for _ in range(k):
-            s = schedule(prog, rng, c, limit=(r.n + 3 * (len(commits) > 1) + 6 * p.level if r else 500 if L.far else 250), noise=rng.choice((0.5, 1.5, 4)))
+        for j in range(k):
+            s = schedule(prog, rng, c, deep=deep(j, r), limit=(r.n + 3 * (len(commits) > 1) + 6 * p.level if r else 500 if L.far else 250), noise=rng.choice((0.5, 1.5, 4)))
             if s: seen[c] = min(seen.get(c, cost(s)), cost(s))
             if s and (r is None or cost(s) < cost(r.s)):
                 r = Result(); r.n, r.s, r.prog, r.L, r.units = len(s.words), s, prog, L, homes_of or units
