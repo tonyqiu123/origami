@@ -701,6 +701,7 @@ class Program:
             if not always or a in (isa.POP, isa.PUSH): want.append((l, ('port', a)))
         for u in homes_of or units:
             if isinstance(u, Crc): self.image.update({8 * Crc.POLY + i: u.poly >> i & 1 for i in range(32)} | {8 * u.home + i: 0 for i in range(u.pad)})
+            else: self.image.update({8 * u.home + i: 1 for i, b in enumerate(u.q) if i not in u.live and i not in u.free and (p.whole or p).src[b] == 1})     # a bit that is always 1
         self.targets = [l for l, _ in want]
         nbytes = sum(len(u.choices) for u in units)
         extras = compares(p, homes_of or units) + bit_reads(p, homes_of or units) if tests or small is not None else []
