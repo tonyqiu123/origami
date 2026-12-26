@@ -1,4 +1,4 @@
-// Nine ways to write an inout port that are found in open cores, each in a shell. Made for test/compiler/pads.py.
+// Ten ways to write an inout port that are found in open cores, each in a shell. Made for test/compiler/pads.py.
 `default_nettype none
 
 // open drain from two enables, and it reads the wire
@@ -82,6 +82,13 @@ module edge_core (input wire clk, input wire rst, input wire [1:0] cmd, inout wi
     always @(posedge clk) got <= {got[2:0], sda};
 endmodule
 
+// nothing sets its registers at the start. In a simulator they stay unknown, on the chip they are 0 and the pin is let go
+module late_core (input wire clk, input wire go, inout wire dq, output reg seen);
+    reg [3:0] n; reg b;
+    always @(posedge clk) begin n <= n + 1; seen <= dq; if (n == 12) b <= 1'bz; else if (n == 2 && go) b <= 1'b0; end
+    assign dq = b;
+endmodule
+
 `define PORTS input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out, \
     input wire [7:0] in_data, input wire in_valid, output wire in_ready, output wire [7:0] out_data, output wire out_valid, input wire out_ready
 `define PAD(N, W) origami_pad pad``N (.clk(clk), .pad(W), .in(uio_in[N]), .out(uio_out[N]), .oe(uio_oe[N]));
@@ -119,6 +126,11 @@ module same_clock (`PORTS);
     assign uo_out[5:1] = 0, in_ready = 1, out_valid = 0, out_data = 0;
 endmodule
 
+module never_set (`PORTS);
+    wire dq; `PAD(2, dq) `NONE(7, 3) `NONE(1, 0)
+    late_core c (clk, ui_in[0], dq, uo_out[0]);
+    assign uo_out[5:1] = 0, in_ready = 1, out_valid = 0, out_data = 0;
+endmodule
 module two_edges (`PORTS);
     reg half = 0; always @(posedge clk) half <= ~half;
     wire sda; `PAD(1, sda) `NONE(7, 2) `NONE(0, 0)
