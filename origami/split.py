@@ -19,7 +19,7 @@ import copy
 import math
 import random
 
-from . import isa
+from . import compile as compile_, isa
 from .compile import COMMITS, CompileError, Op, Program, Result, compile_flat, compile_paged, emit, layout, level, schedule, spread
 
 SHARE = 8 * isa.SHARE
@@ -334,7 +334,7 @@ def divide(progs, units, page, rng, tries, steps, rounds, best, say):
                 for v in sorted(progs, key=lambda v: -sum(progs[v].counts())):
                     g = sp.place(s, v, new, pools); most = best.n + 3 * (len(commits) > 1) if best else 250
                     for _ in range(10 if page else 1):
-                        t = schedule(g, rng, c0, limit=min(most, len(done[v][1].words)) if v in done else most, noise=rng.choice((0.5, 1.5, 4)))
+                        t = schedule(g, rng, c0, deep=compile_.deep(rng.randrange(2), best), limit=min(most, len(done[v][1].words)) if v in done else most, noise=rng.choice((0.5, 1.5, 4)))
                         if t and (v not in done or len(t.words) < len(done[v][1].words)): done[v] = g, t
                     if v not in done: break
                 if len(done) < len(progs): continue
