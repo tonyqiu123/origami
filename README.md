@@ -11,7 +11,8 @@ turns one clock of the design into a list of up to 256 small operations, and the
 
 ![A Verilog design becomes a list of 16 words, and the chip runs the list once for each clock of the design](docs/fold.svg)
 
-- **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip.
+- **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip. They may have `inout` pins, dividers and gated clocks of
+  their own, latches and asynchronous resets. [SPEC.md, section 5](SPEC.md), says what the compiler refuses.
 - **Timing is exact.** A program has no branches, so a pin always changes the same number of clocks after a tick.
 - **Every program is proved.** A SAT solver shows that one pass of the program does what one clock of the Verilog does, for every state and every input. The proof uses the chip's own datapath.
   Two independent readers of Verilog, Yosys and slang, must see the same circuit in the source, and that is proved too, for every program but one: slang cannot read the WS2812 driver.
@@ -37,6 +38,10 @@ All of these are proved, and pass on the chip's RTL against checkers and device 
 
 **How many open cores fit?** We took 36 from GitHub and gave each the same fixed steps, with nothing set by hand for a single core. The compiler was improved on these cores, so this says how far it has come, and not how it does on cores that it has never seen. 30 are fast enough and proved, and 27 of these pass on the chip. 3 fail
 on the chip exactly as they fail in an ordinary simulator. Of the other six, two keep more state than the chip has, three need a clock of 12 MHz or more, and one is not valid Verilog. [VERIFIED.md](VERIFIED.md) has all 36.
+
+**And cores that nobody chose?** A script draws 32 other open cores of these protocols from GitHub and connects each one by the same rules. [17 of the 32](https://github.com/tonyqiu123/origami/actions/runs/51940806056) got a proved program that is short enough for a virtual clock of 1 MHz, with less time for the
+search than the 36 above had. 15 of the 32 were new to us, and 9 of those fit. For 10 the search found no program, mostly because they are too large, and 5 sources are refused, four of them because no flip-flop does what they say. 16 of the 17 programs also ran on the chip's RTL next to their source with random
+inputs, without a difference. No bench of a protocol ran for them, and the script connects their pins without knowing what they are for, so these are not useful devices. [VERIFIED.md](VERIFIED.md) says why the first draws do not count.
 
 Two designs run at the same time, one on each sheet. The slots each one needs, what is tight and what does not work are in [SPEC.md, section 12](SPEC.md).
 

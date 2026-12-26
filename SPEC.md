@@ -81,6 +81,8 @@ Each 64 bit word does up to two things in one clock:
 
 One bit of the word commits the staged pin outputs, so several pins change on the same clock.
 
+![A virtual clock starts a pass. Each word of the program does one bit operation and one byte operation on 32 bytes](docs/sheet.svg)
+
 ### Virtual clock
 Each sheet picks its clock source:
 
@@ -240,7 +242,8 @@ Details that a design may depend on:
   On the chip each link holds 16 bytes, so `out_ready` is 0 only while 16 bytes wait for the host or for the other sheet.
 - **An empty link.** While `in_valid` is 0, `in_data` has no meaning, as in Verilog. It can be any byte, and each bit of it can be another one in the next clock. A design may load it, if it
   does not use it. If it loads the same bit twice in one clock, for example into two registers, the two are equal in Verilog. So the compiler reads the link once and copies.
-  That needs a free byte of state in some cases. If there is none, the proof fails.
+  That needs a free byte of state in some cases. If there is none, the program reads the link in two words, and the proof fails. It compares with the first word that reads a bit, so it is stricter than Verilog: it also fails if
+  the source loads two registers in different states and never both in one clock.
 - **`uio_in` shows the level of the pin**, also while the design drives it, late by two chip clocks.
 - **A clock that comes from a pin.** The host can make a pin edge the virtual clock. The shell then uses `clk` as that pin, and the pin
   needs no other name.
@@ -469,7 +472,8 @@ The RTL does not change afterwards.
 
 ### What it cannot do
 - A path from pin to pin faster than one pass. A second clock from a pin is looked at once in every virtual clock, so it has to be slow (section 5).
-- More than 191 bits of state or 256 words in one sheet, or twice that in a pair. Larger designs must be split by hand over links.
+- More than 191 bits of state or 256 words in one sheet, or twice that in a pair. Larger designs must be split by hand over links. Of the 191, 8 are the address of the next pass,
+  so a sheet has room for 183 bits of a design and a pair for 366. A register that drives a pin can live in the bit of that pin (bytes 28 to 30), and does not count.
 - Full-speed USB (12 Mbit/s): five chip clocks a bit is too few.
 - A target on a bus answers a clock edge after the synchroniser and the first slots of its pass, and its pass must end before the next edge. That limits
   the speed of the bus.
@@ -489,6 +493,8 @@ The claim to prove is: **what the pins do is what the Verilog says.** It is spli
 "Every input" in step 1 has one exception. While `in_valid` is 0 a link promises no byte, and the program may see another one in every word. The source then gets the byte that the program saw, bit
 by bit, in the first word that reads it. A program for which that is not enough is rejected.
 
+One test goes over all the steps at once: a program runs on the chip's RTL next to its own Verilog source in a simulator, with random pins and bytes (`test/pool/twin.py`). A core whose clock is a pin is left out.
+
 Then checks that share nothing with the design:
 - The test benches that come with the open cores, run against the chip instead of the core.
 - Device models by others (cocotbext-uart, cocotbext-i2c, cocotbext-axi) in those benches, and protocol checkers and device models by a second Claude Code agent, from the protocol
@@ -502,7 +508,8 @@ failed build, not a wrong chip.
 design one virtual clock too late, so the proof of an open I2S receiver was right about the wrong circuit. Its bench on the chip showed it: every byte was two bits off. One bit
 came from this, the other from pins shown one virtual clock late (section 5). The step is corrected, and the simulation of step 0 must reject the old version on every push. The proof with a second reader came later. It would not have
 seen this fault, because both readers go through that step. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the cores we
-compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins.
+compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins. Later the simulation found the same kind of fault in the other way: for a latch that follows `clk`,
+and we found one more by reading, for a reset that a pin can end between two clocks. [VERIFIED.md](VERIFIED.md) has both. No program that we keep was wrong.
 
 **How AI is used.** Claude Code designed and wrote this project, at tonyqiu123's request. The write-up says so in its first section.
 

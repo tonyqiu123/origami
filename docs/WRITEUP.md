@@ -21,6 +21,7 @@ protocol you load a different design. That design can be one that somebody else 
 |---|---|---|
 | 17 protocols run: UART, I2C, SPI, JTAG, SWD, CAN 2.0, low-speed USB, I2S, differential Manchester, 1-Wire, PS/2, MDIO, TM1637, WS2812, NEC infrared, servo PWM and quadrature | table in [SPEC.md, section 12](../SPEC.md), with the slots of each | USB only receives: it hands every packet to the host and is not a device. PS/2 only receives. CAN stops at 500 kbit/s, and the host counts its errors. The open I2C controller uses 140 slots of 150 and the WS2812 driver 10 of 10, so they have no room to grow |
 | Of 36 open cores, unchanged, 30 are fast enough and proved, and 27 of these pass on the chip | [the run](https://github.com/tonyqiu123/origami/actions/runs/51837353033), the table in [VERIFIED.md](../VERIFIED.md), and [cores/pool.json](../cores/pool.json) with the commit of each | We chose the 36 ourselves and tuned the compiler on them. The other 3 fail on the chip as they fail in an ordinary simulator. The remaining 6 are mostly too large or too fast: a CAN controller has more state than two sheets, and USB and S/PDIF receivers need clocks of 12 to 48 MHz. For CAN, SWD, a USB receiver, and faster I2C, SPI and JTAG we wrote small cores of our own |
+| Of 32 open cores that a script drew from GitHub, 17 got a proved program that is short enough for a clock of 1 MHz. 15 of the 32 were new to us, and 9 of those fit | [the run](https://github.com/tonyqiu123/origami/actions/runs/51940806056), and the section "Cores drawn by lot" in [VERIFIED.md](../VERIFIED.md) | One draw, so "about half" and nothing more exact. They are cores of protocols that we knew. The script sets the clock and connects the pins, so these are no useful devices, and no bench of a protocol ran for them |
 | It can do protocols that it was not designed for | a hold-out test after the RTL is frozen: five protocols that we have not looked at, drawn by a public random number, one attempt each | **Not run yet.** We knew every core above while we designed the chip, so the table above does not answer this question |
 | Every program is proved equal to its Verilog, for all states and inputs | `python programs/build.py --published`, on every push | The proof starts from a netlist. Two independent readers of Verilog make the same one, which is proved for every program but the WS2812 driver: it uses real numbers, which the second reader does not take. The steps after them, for clocks, resets and memories, are the same for both, and only a simulation tests those. And a program is only as good as its source: one open SPI target is proved, and it sends its first bit twice, here and in every other simulator |
 | Every program passes its protocol bench on the chip's RTL | `on_chip` jobs of the `prove` workflow | A simulation, with models of the other devices. Nothing has run on silicon or on a board |
@@ -54,11 +55,15 @@ A *sheet* runs one design. In each clock it does two things: a small truth table
 signal, which is how CAN and USB find their bits. There are no branches, so the time from a tick to a pin is the same in every pass.
 
 The chip has two sheets. Each can run its own design, or both can run one design that is too slow for one: a second sheet brought an open 1-Wire controller from 74 slots to 44, with 60 allowed.
-The two exchange one byte in every clock over 9 wires each way.
+The two exchange one byte in every clock over 9 wires each way. [SPEC.md, section 3](../SPEC.md), has a drawing of a sheet.
 
 ## How it was checked
 
-A claim goes from the Verilog to the pins in several steps, and each step has its own check. [SPEC.md, section 9](../SPEC.md) lists them. In short:
+A claim goes from the Verilog to the pins in several steps, and each step has its own check. [SPEC.md, section 9](../SPEC.md) lists them.
+
+![Between the Verilog and the drawn wires there are five steps, and each has a proof or a test](checks.svg)
+
+In short:
 
 1. **The program does what the netlist does.** SAT, complete, for every program.
 2. **The netlist does what the Verilog does.** Two different front ends, Yosys and slang, read each core, and a proof shows that they see the same circuit. One kept core, the WS2812 driver, cannot be read by slang.
@@ -90,6 +95,14 @@ gave one bit back. The other one was the next fault. We then added the compariso
 It happened again, with an open driver for WS2812 LEDs. It gets its pulse times as real numbers, and Yosys passes such a parameter on with six decimals: 0.0000005 seconds became 0. The program was proved, and on the chip the
 line stopped after the first 1. Our comparison with the source sees it within 50 clocks, but it ran only for programs that we keep, and this one was new. Now it runs for every program that the search finds, and the compiler
 refuses such a parameter. Both times it was a bench on the chip that told us, written by the second agent from the specification or the data sheet.
+
+The third time it was a latch, in an open core that a script had drawn by lot. The latch was open at the clock edge and showed what was there before it. The comparison with the source found this one, before any program ran. Our own test had a latch too,
+but with a second clock next to it, and such designs took another way through the compiler. Then we asked what else the first way could miss, and found a reset that is on only between the clock and the next change of a pin. No program that we keep comes from a design with either.
+
+**Every check passed, and the core did nothing.** To try the compiler on cores that nobody chose, a script draws them from GitHub and connects each one by fixed rules. One I2C transmitter got a program of two words. It was proved, it did what
+its source did in a simulation, and two readers of Verilog saw the same circuit. All of that was true, and worthless: its reset is active when low, our script had taken the other polarity from its name, and so source, netlist and program stood still together.
+We had noted it as an unfinished core without reading it. When we did read it, we found a second rule that was wrong: one byte from the host fed all buses of a core, so in one driver for a memory chip the address was always equal to the data, and it could store nothing but 0.
+Both made cores smaller than they are. We do not use the counts of these first draws. A simulation now counts the registers that move, with the reset both ways round (`test/compiler/alive.py`), and each bus has bytes of its own.
 
 **Three rules of the chip that were not true.** By then we had a proof of the sheet's control, a proof of every program and all protocol benches passing. The black-box test still found three faults in the RTL. The late
 flag "is never hidden", said our text, and it was lost if the host cleared it in the very clock in which a pass was late. A sheet that had stopped following its neighbour made one pass that nobody had asked for.
