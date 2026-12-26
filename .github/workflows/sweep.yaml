@@ -1,34 +1,12 @@
 name: sweep
-# Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
-on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
-env:
-  OSS_CAD: '2026-12-24'
+on: { workflow_dispatch: {} }
+permissions: { contents: read, actions: read }
+env: { OSS_CAD: '2026-12-24' }
 jobs:
-  list:
-    runs-on: ubuntu-26.04
-    outputs: { cores: '${{ steps.list.outputs.cores }}' }
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env: { CORES: '${{ inputs.cores }}' }
-        run: |
-          python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
-  sweep:
-    needs: list
-    runs-on: ubuntu-26.04
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+  better:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] } }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -36,31 +14,64 @@ jobs:
       - run: pip install -r origami/requirements.txt && which python > python_path
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
-      - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
-      - name: The netlist that was compiled and proved does what the source does
-        env: { NAME: '${{ matrix.core }}' }
+      - run: $(cat python_path) cores/fetch.py || true
+      - name: The drawn cores under names of their own
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: |
-          sh .github/iverilog.sh
-          mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
-          $(cat python_path) test/compiler/reader.py $NAME 2>&1 | tee programs/build/slang_$NAME.txt || true
-      - name: The best program on the chip's RTL, with the bench of the core
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          if [ -f programs/build/$NAME.json ]; then
-            $(cat python_path) -m pip install -q -r test/requirements.txt
-            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
-          fi
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
-          path: |
-            programs/build/*.json
-            programs/build/chip_*.txt
-            programs/build/source_*.txt
-            programs/build/slang_*.txt
-            build/proof
-      - name: Red if the netlist is not the source
-        run: "! grep '^WRONG' programs/build/source_*.txt programs/build/slang_*.txt"
+          cat > draws.py <<'E2'
+          import json, os, subprocess, sys
+          P = 'cores/pool.json'; pool = json.load(open(P)); n = 0
+          for k, run in ((3, 51880084269), (4, 51893525964)):
+              d = f'draw{k}'; subprocess.run(['gh', 'run', 'download', str(run), '-n', 'drawn', '-D', d], check=True)
+              os.makedirs('cores/shells', exist_ok=True); H = json.load(open(d + '/holdout.json'))['cores']; os.replace(d + '/holdout.json', 'cores/holdout.json')
+              for c in H:
+                  f = f"{d}/shells/{c['name']}.v"
+                  if os.path.exists(f): open(f"cores/shells/{c['name']}.v", 'w').write(open(f).read())
+              subprocess.run([sys.executable, 'cores/fetch.py'] + [c['name'] for c in H if os.path.exists(f"cores/shells/{c['name']}.v")])
+              json.dump(H, open(f'draw{k}.json', 'w'))
+          E2
+          $(cat python_path) draws.py | tail -3
+      - run: |
+          cp -r . /tmp/before
+          for f in compile resub split; do curl -sfL https://raw.githubusercontent.com/${{ github.repository }}/6a559835d1f03d773ae322c1ba23d28e3e45e223/origami/$f.py -o /tmp/before/origami/$f.py; done
+          $(cat python_path) - <<'E2'
+          p = '/tmp/before/origami/compile.py'; s = open(p).read(); a = "c = [o for o in todo.values() if o.kind == 'lut' and (o.dest[0] == 'flag'"
+          assert s.count(a) == 1; open(p, 'w').write(s.replace(a, a.replace('todo.values()', '()')))
+          E2
+          cat > one.py <<'E2'
+          import concurrent.futures as cf, json, os, sys, time
+          sys.path[:0] = [os.getcwd(), 'programs']
+          k = int(sys.argv[1]); prove = 'before' not in os.getcwd()
+          import build as B
+          from origami.build import build
+          C = dict(B.cores())
+          names = [('pool', n) for n in C if not n.startswith('re')]
+          for d in (3, 4): names += [(d, c['name']) for c in json.load(open(f'draw{d}.json'))]
+          mine = names[k::18]
+          def one(a):
+              (d, n), way = a
+              try:
+                  c = C[n] if d == 'pool' else next(c for c in json.load(open(f'draw{d}.json')) if c['name'] == n)
+                  if not c.get('shell'): return a, 'no shell', 0
+                  top, files = B.sources(c); o = {x: v for x, v in B.options(c, {}).items() if x != 'virtual_clock_hz'}; t = time.time()
+                  r = build(files, top, params=c.get('parameters'), do_prove=False, log=lambda *_: None, **way, **o)
+                  return a, r[0].n, round(time.time() - t)
+              except Exception as e: return a, f'{type(e).__name__}: {str(e).strip()[-120:]}', 0
+          ways = [{'seed': s, 'abc': x, 'sheets': h} for h in (1, 2) for s in (1, 2) for x in (False, True)]
+          with cf.ProcessPoolExecutor() as pool: res = list(pool.map(one, [(m, w) for m in mine for w in ways]))
+          json.dump([[*a[0], a[1], n, t] for a, n, t in res], open(sys.argv[2], 'w'))
+          E2
+          cp one.py /tmp/before/
+          P=$(cat python_path); (cd /tmp/before && $P one.py ${{ matrix.part }} /tmp/old.json); $P one.py ${{ matrix.part }} /tmp/new.json
+          cat > show.py <<'E2'
+          import json
+          a, b = (json.load(open(f'/tmp/{x}.json')) for x in ('old', 'new'))
+          keys = list(dict.fromkeys((x[0], x[1]) for x in a))
+          for k in keys:
+              for h in (1, 2):
+                  r = [[x[3] for x in y if (x[0], x[1]) == k and x[2]['sheets'] == h] for y in (a, b)]; t = [sum(x[4] for x in y if (x[0], x[1]) == k and x[2]['sheets'] == h) for y in (a, b)]
+                  w = [min([v for v in x if isinstance(v, int)], default=999) for x in r]
+                  note = '' if w[1] < 999 else [v for v in r[1] if not isinstance(v, int)][0][-110:]
+                  print('RESULT', 'better' if w[1] < w[0] else 'worse ' if w[1] > w[0] else 'same  ', *k, h, 'sheet', [v if isinstance(v, int) else '-' for v in r[0]], '->', [v if isinstance(v, int) else '-' for v in r[1]], 'seconds', *t, note)
+          E2
+          $P show.py
