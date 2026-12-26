@@ -8,7 +8,8 @@ The check must then reject i2s_top_rx_matejgomboc, and the script fails if it do
 
 A register without a starting value is unknown in a simulator until something sets it, and 0 on the chip. An unknown output bit is not compared. But an `if`
 on an unknown value goes one way in Verilog, and then the outputs can differ although no one is wrong. So if the two differ, they run once more with every
-unknown register bit of the source set to its starting value, or to 0, at the start and when reset ends (SPEC.md section 5). The line then says so.
+unknown register bit of the source set to its starting value, or to 0, at the start and when reset ends (SPEC.md section 5). A register for an inout pin that
+can hold z is set to z. The line then says so.
 
 A core with a clock pin is skipped, and said so: the pin is looked at once in every virtual clock, so the two differ by design
 (SPEC.md section 6).
@@ -54,17 +55,21 @@ def netlist(d, files, top, folder):
 
 
 def registers(d, files):
-    """[(name in the source, width, starting value)] of the registers. One that has more names gets the innermost, that is where it was declared."""
+    """[(name in the source, width, starting value, which bits can hold z)] of the registers. One that has more names gets the innermost, that is where it was declared."""
     before = d.first.split('async2sync; ')[0] + 'opt_clean; dffunmap'
     mod = json.loads(yosys_json(before, files))['modules'][d.top]
     q = {b for c in mod['cells'].values() if 'Q' in c['connections'] for b in c['connections']['Q']}
     start = {b: v for n in mod['netnames'].values() if 'init' in n['attributes'] for b, v in zip(n['bits'], reversed(n['attributes']['init'])) if v in '01'}
-    best = {}
+    best = {}; can = set()
+    for n, v in mod['netnames'].items():        # pads.py has one more register for each that can hold z. It starts at 0, so the pin is let go, if the source gives no value
+        if (m := re.fullmatch(r'(.*)\.driven\$(\d+)', n)) and m[1] in mod['netnames']:
+            can.add(b := mod['netnames'][m[1]]['bits'][int(m[2])])
+            if v['attributes'].get('init') != '1': start[b] = 'z'
     for n, v in mod['netnames'].items():
-        if v.get('hide_name') or not re.fullmatch(r'[\w$.\[\]]+', n) or not set(v['bits']) <= q: continue
+        if v.get('hide_name') or '.driven$' in n or not re.fullmatch(r'[\w$.\[\]]+', n) or not set(v['bits']) <= q: continue
         for b in v['bits']:
             if b not in best or (n.count('.'), len(v['bits'])) > (best[b].count('.'), len(mod['netnames'][best[b]]['bits'])): best[b] = n
-    return [(n, len(b := mod['netnames'][n]['bits']), ''.join(start.get(x, '0') for x in reversed(b))) for n in sorted(set(best.values()))]
+    return [(n, len(b := mod['netnames'][n]['bits']), ''.join(start.get(x, '0') for x in reversed(b)), ''.join('01'[x in can] for x in reversed(b))) for n in sorted(set(best.values()))]
 
 
 def bench(top, params, clocks, seed, wired=False, reset=4, known=()):
@@ -85,11 +90,12 @@ def bench(top, params, clocks, seed, wired=False, reset=4, known=()):
                 compared = compared + 1;
                 if (a_{n}[i] !== b_{n}[i]) begin bad = bad + 1; if (bad < 4) $display("clock %0d {n}[%0d]: source %b, netlist %b", k, i, a_{n}[i], b_{n}[i]); end
             end""" for n, w in OUTPUTS.items())
-    begin = '\n'.join(f"        now = a.{n}; first = {w}'b{v}; for (i = 0; i < {w}; i = i + 1) if (now[i] === 1'bx || now[i] === 1'bz) now[i] = first[i]; if (^a.{n} === 1'bx) $deposit(a.{n}, now[{w - 1}:0]);"
-                      for n, w, v in known)
+    begin = '\n'.join(f"        now = a.{n}; first = {w}'b{v}; z = {w}'b{z}; for (i = 0; i < {w}; i = i + 1) if (now[i] === 1'bx || now[i] === 1'bz && !z[i]) now[i] = first[i]; if (a.{n} !== now[{w - 1}:0]) " +
+                      (f"a.{n} = now[{w - 1}:0];" if '1' in z else f"$deposit(a.{n}, now[{w - 1}:0]);")       # Icarus deposits a z as 0
+                      for n, w, v, z in known)
     return f"""`timescale 1ns/1ps
 module bench;
-    reg [{max([w for _, w, _ in known], default=1) - 1}:0] now, first;
+    reg [{max([w for _, w, _, _ in known], default=1) - 1}:0] now, first, z;
     task begin_known; begin
 {begin}
     end endtask

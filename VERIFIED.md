@@ -222,10 +222,10 @@ does not use it. Both run in the job `source` of the `prove` workflow ([run](htt
 
 | Check | `test/compiler/pads.py` | `test/compiler/clocks.py` |
 |---|---|---|
-| Small designs, each written in another way | 8, and 4 of one line | 11 |
-| Source against netlist in a simulator, 1.9 million output bits for each design | 0 differ, for 7 and the 4. The clocks of the eighth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
-| The same netlist if slang reads the source, proved | the 8, but for 5 an enable cannot be compared: slang does not keep a `z` that goes through a register or a `case` | not run |
-| Compiled, and the program proved | the 8 | all |
+| Small designs, each written in another way | 9, and 4 of one line | 11 |
+| Source against netlist in a simulator, 1.9 million output bits for each design | 0 differ, for 8 and the 4. The clocks of the ninth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
+| The same netlist if slang reads the source, proved | the 9, but for 6 an enable cannot be compared: slang does not keep a `z` that goes through a register or a `case` | not run |
+| Compiled, and the program proved | the 9 | all |
 | Must be refused | 8 of 8: pull-ups, drive strengths, switches, `notif0`, and an inner wire with two drivers | 4 of 4: both edges of `clk`, `clk` as a signal, `clk` with a gate, and clocks that drive each other in a circle |
 | Our step spoiled on purpose | 2 of 2 rejected | 3 of 3 rejected |
 
