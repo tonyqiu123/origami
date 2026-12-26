@@ -319,7 +319,7 @@ compiler faults. Corrected, it is proved with 29 words of 30 on two sheets ([run
 |---|---|---|
 | `src/exec.v` against the Python model written from SPEC.md | 500,000 random words, 0 differences | `python test/lockstep/run.py 500000 1` |
 | `src/sheet.v` runs the words of a pass in order, once per tick, whatever the program and the inputs are | proved by induction | `sby -f sheet_fetch.sby` in formal/ |
-| The same check on 20 planted faults in `src/sheet.v` | 20 of 20 rejected, the sheet itself passes ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) | `python formal/planted_rtl.py` |
+| The same check on 20 planted faults in `src/sheet.v` | 20 of 20 rejected, the sheet itself passes ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `fetch`) | `python formal/planted_rtl.py` |
 | Whole chip through its pins: memory, state, links and clock | 3 of 3 pass | `make -B` in test/ |
 | Whole chip: the pass after an edge comes exactly the lock delay later, for delays of 100, 255, 256 and 1,500 clocks | passes | the same command |
 | Whole chip: full links in both directions lose nothing | passes | the same command |
@@ -471,11 +471,11 @@ Command: `python cores/bench/run.py NAME` and `python cores/bench/planted.py`. A
 | spi_target, modes 0 to 3 | passes | 12 of 12 | 6 of 6 | passes in all four modes, 138 selects at 1.01 MHz |
 | jtag_target | passes | 9 of 9 | 2 of 2 | passes, 402 scans |
 | swd_target | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz | 9 of 9 | 2 of 2 | passes, 74 transfers and 5 line resets, at 500 kHz and at 1 MHz |
-| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 29 of 29 | 6 of 6 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51784690025)) |
+| can_node | passes, 3,555 frames, `txd` at most 0.12 bit from its place | 29 of 29 | 6 of 6 | passes in the short form of the bench, 599 frames at 500 kbit/s, `txd` at most 0.01 bit from its place. The rest of the scenes: 1,000 frames, `txd` at most 0.19 bit from its place ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `on_chip (can_node)`) |
 | usb_receiver | passes, 3012 packets | 32 of 32 | 4 of 4 | passes, the same 3012 packets, with bit clocks up to 1.5 % off, edges 75 ns off and the shortest end of packet |
 
 **What the host must do for USB.** A packet cannot wait. The link holds 16 bytes, so a byte may wait 73.6 us for the host, and a host that takes a byte every 5.9 us loses nothing. Both are
-measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/51768554245), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
+measured on the chip's RTL ([run](https://github.com/tonyqiu123/origami/actions/runs/51953731523), job `on_chip (usb_receiver)`), with the shortest gaps that the standard allows and a sender 1.5 % fast. With the first links, of four bytes, it was 15.0 us.
 The host also checks PID and check sums, `cores/bench/usb_packets.py` shows how. An independent reference receiver, written by the second agent from
 the comment at the top of the core alone, passes the same bench.
 
@@ -504,7 +504,7 @@ A bench that accepts everything proves nothing. So each of the 40 cores with a b
 
 For 22 open cores the second agent wrote the lists from the protocols and ran them before any bench was repaired ([first run](https://github.com/tonyqiu123/origami/actions/runs/51794512088)). 28 of 284 faults got through. The benches were then repaired
 ([all lists](https://github.com/tonyqiu123/origami/actions/runs/51796452497), [four of them again](https://github.com/tonyqiu123/origami/actions/runs/51801751882), [SPI controllers with single bytes](https://github.com/tonyqiu123/origami/actions/runs/51812342827),
-[the four cores that fail](https://github.com/tonyqiu123/origami/actions/runs/51813358689), [all UART lists again](https://github.com/tonyqiu123/origami/actions/runs/51839814276) after the bench had got a longer message):
+[the four cores that fail](https://github.com/tonyqiu123/origami/actions/runs/51813358689), [all UART lists again](https://github.com/tonyqiu123/origami/actions/runs/51839814276) after the bench had got a longer message). GitHub shows most of these runs in red, because some of the cores fail their bench also without a planted fault, see the survey above:
 
 | Benches for | Cores | First run: got through | Repaired: got through |
 |---|---|---|---|
