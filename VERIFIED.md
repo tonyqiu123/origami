@@ -218,14 +218,14 @@ Icarus Verilog 13 refuses two, the `ben_marshall` UARTs, which use a parameter b
 
 **`inout` pins, and clocks that a design makes itself.** Between the reader and the compiler stand two steps of our own. `origami/pads.py` takes the wire of an `inout` port apart into a value, an enable and a level.
 `origami/clocks.py` works out what one edge of `clk` sets off in a design with dividers, ripple counters, gated clocks, latches or asynchronous resets. A mistake there would be proved right, so each has a test that
-does not use it. Both run in the job `source` of the `prove` workflow ([run](https://github.com/tonyqiu123/origami/actions/runs/51876995331)):
+does not use it. Both run in the job `source` of the `prove` workflow. These numbers are from two runs of the tests alone ([pads](https://github.com/tonyqiu123/origami/actions/runs/51889939009), [clocks](https://github.com/tonyqiu123/origami/actions/runs/51893924657)):
 
 | Check | `test/compiler/pads.py` | `test/compiler/clocks.py` |
 |---|---|---|
-| Small designs, each written in another way | 8, and 4 of one line | 11 |
-| Source against netlist in a simulator, 1.9 million output bits for each design | 0 differ, for 7 and the 4. The clocks of the eighth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
-| The same netlist if slang reads the source, proved | the 8, but for 5 an enable cannot be compared: slang does not keep a `z` that goes through a register or a `case` | not run |
-| Compiled, and the program proved | the 8 | all |
+| Small designs, each written in another way | 9, and 4 of one line | 14 |
+| Source against netlist in a simulator, 1.9 million output bits for each design | 0 differ, for 8 and the 4, one of them only with its registers known at the start, see below. The clocks of the ninth are pins, so it is up to one virtual clock late by design | 0 differ, for all |
+| The same netlist if slang reads the source, proved | the 9, but for 6 an enable cannot be compared: slang does not keep a `z` that goes through a register or a `case` | not run |
+| Compiled, and the program proved | the 9 | all |
 | Must be refused | 8 of 8: pull-ups, drive strengths, switches, `notif0`, and an inner wire with two drivers | 4 of 4: both edges of `clk`, `clk` as a signal, `clk` with a gate, and clocks that drive each other in a circle |
 | Our step spoiled on purpose | 2 of 2 rejected | 3 of 3 rejected |
 
@@ -235,7 +235,19 @@ For the clocks there is also a comparison with the two simpler steps that we had
 The first of these tests found a fault in Yosys: version 0.72 reads the gate `notif0`, which drives its output while the enable is 0, as `notif1`, which does so while it is 1. In the simulator 92,092 of 1.9 million bits differed
 ([run](https://github.com/tonyqiu123/origami/actions/runs/51874629119)). The line is in `frontends/ast/simplify.cc`, where only `bufif0` is asked for. Yosys also reads past drive strengths without a word. The compiler refuses both now.
 
-**Where the source leaves a value open.** An index past the end of an array is `x` in Verilog, and the two readers may choose different values for it. An open USB core that we do not keep reads one byte in such a way.
+A register without a starting value is `x` in a simulator, and `if (x)` takes the `else` branch there, which no chip does. So if the source and the netlist differ, `source.py` runs both again with every register known at the start,
+and the line says so. A register that can hold `z` starts as `z`.
+
+**Two faults of ours that these tests did not find.** A design with no clock but `clk` went through an older and simpler way, which uses `async2sync` of Yosys. That looks at a latch and at an asynchronous reset once in every
+clock, and two things can happen in between. A latch that follows a register on `clk` kept the value from before the clock edge, if a pin closed it before the next one. And a reset such as a register AND a pin, which
+is on after the clock edge and off again when the pin changes, did nothing. The program was proved against that wrong netlist, so the proof was no help. The simulation of the source found the first fault, in an open I2C core
+that nobody had tried before: 21,724 of 1.9 million bits differed. The latch in our own test had a second clock next to it, so it took the other way. The second fault we found by asking what else this way can miss.
+
+Now every design with a latch, or with an asynchronous set or load from a signal, goes through `clocks.py`. So does one with a reset that a pin can end like this, which a SAT check finds. Three designs more are in the test. With the old
+front end 130,890 and 8,003 bits differ and the third, a counter that resets itself, was refused. With the new one all are equal, and so is the I2C core ([designs](https://github.com/tonyqiu123/origami/actions/runs/51893924657), [core](https://github.com/tonyqiu123/origami/actions/runs/51890752114)).
+Of the other open cores in our pool one gets another netlist, `spi_slave_nandland`, and none that we keep a program for ([list](https://github.com/tonyqiu123/origami/actions/runs/51893924657)).
+
+**Where the source leaves a value open.** An index past the end of an array is `x` in Verilog, and the two readers may choose different values for it.
 So if a value differs, `reader.py` reads the core again with every undefined value as 1. A difference is allowed only in states where that changes the value. `test/compiler/undefined.py` tests the rule with four designs:
 as they are and with a change where the value is open, all are accepted, and with one more change where it is not, all are rejected ([run](https://github.com/tonyqiu123/origami/actions/runs/51882163719)). None of the kept programs needs it.
 
