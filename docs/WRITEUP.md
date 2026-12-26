@@ -54,11 +54,15 @@ A *sheet* runs one design. In each clock it does two things: a small truth table
 signal, which is how CAN and USB find their bits. There are no branches, so the time from a tick to a pin is the same in every pass.
 
 The chip has two sheets. Each can run its own design, or both can run one design that is too slow for one: a second sheet brought an open 1-Wire controller from 74 slots to 44, with 60 allowed.
-The two exchange one byte in every clock over 9 wires each way.
+The two exchange one byte in every clock over 9 wires each way. [SPEC.md, section 3](../SPEC.md), has a drawing of a sheet.
 
 ## How it was checked
 
-A claim goes from the Verilog to the pins in several steps, and each step has its own check. [SPEC.md, section 9](../SPEC.md) lists them. In short:
+A claim goes from the Verilog to the pins in several steps, and each step has its own check. [SPEC.md, section 9](../SPEC.md) lists them.
+
+![Between the Verilog and the drawn wires there are five steps, and each has a proof or a test](checks.svg)
+
+In short:
 
 1. **The program does what the netlist does.** SAT, complete, for every program.
 2. **The netlist does what the Verilog does.** Two different front ends, Yosys and slang, read each core, and a proof shows that they see the same circuit. One kept core, the WS2812 driver, cannot be read by slang.
@@ -90,6 +94,14 @@ gave one bit back. The other one was the next fault. We then added the compariso
 It happened again, with an open driver for WS2812 LEDs. It gets its pulse times as real numbers, and Yosys passes such a parameter on with six decimals: 0.0000005 seconds became 0. The program was proved, and on the chip the
 line stopped after the first 1. Our comparison with the source sees it within 50 clocks, but it ran only for programs that we keep, and this one was new. Now it runs for every program that the search finds, and the compiler
 refuses such a parameter. Both times it was a bench on the chip that told us, written by the second agent from the specification or the data sheet.
+
+The third time it was a latch, in an open core that a script had drawn by lot. The latch was open at the clock edge and showed what was there before it. The comparison with the source found this one, before any program ran. Our own test had a latch too,
+but with a second clock next to it, and such designs took another way through the compiler. Then we asked what else the first way could miss, and found a reset that is on only between the clock and the next change of a pin. No program that we keep comes from a design with either.
+
+**Every check passed, and the core did nothing.** To try the compiler on cores that nobody chose, a script draws them from GitHub and connects each one by fixed rules. One I2C transmitter got a program of two words. It was proved, it did what
+its source did in a simulation, and two readers of Verilog saw the same circuit. All of that was true, and worthless: its reset is active when low, our script had taken the other polarity from its name, and so source, netlist and program stood still together.
+We had noted it as an unfinished core without reading it. When we did read it, we found a second rule that was wrong: one byte from the host fed all buses of a core, so in one driver for a memory chip the address was always equal to the data, and it could store nothing but 0.
+Both made cores smaller than they are. We do not use the counts of these first draws. A simulation now counts the registers that move, with the reset both ways round (`test/compiler/alive.py`), and each bus has bytes of its own.
 
 **Three rules of the chip that were not true.** By then we had a proof of the sheet's control, a proof of every program and all protocol benches passing. The black-box test still found three faults in the RTL. The late
 flag "is never hidden", said our text, and it was lost if the host cleared it in the very clock in which a pass was late. A sheet that had stopped following its neighbour made one pass that nobody had asked for.
