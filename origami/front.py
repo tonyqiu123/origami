@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 
+from . import pads
 from .aig import tool
 
 YOSYS = os.environ.get('YOSYS', 'yosys')
@@ -33,11 +34,23 @@ def prep_script(files, top, params=None, edges=False, clock_pin=False):
     """clock_pin: the port clk is a pin like any other and not the virtual clock. It is renamed to clk_pin."""
     ps = ''.join(f'chparam -set {k} {v} {top}; ' for k, v in (params or {}).items())
     s = PREP.format(files=' '.join(files), params=ps, top=top)
+    if pads.needed(files):
+        before, after = s.split('async2sync; ')
+        s = f'read_json {split_pads(before, files, top)}; async2sync; {after}'
     if not edges: return s
     rename = f'cd {top}; rename clk clk_pin; cd ..; ' if clock_pin else ''
     before, after = s.split('async2sync; ')
     before = f'read_json {(pin_links if clock_pin else own_clocks)(before, files, top)}; '
     return before + rename + EDGES.format(map=EDGE_MAP) + 'async2sync; ' + after
+
+
+def split_pads(script, files, top):
+    """Run `script` on a design with inout pins, take these apart (pads.py), and return the name of the new netlist file."""
+    before, after = script.replace('proc; ', 'proc -noopt; ').split('flatten; ')      # with opt_expr, a wire that is only assigned z would be gone
+    try:
+        text = keep(pads.arrows(yosys_json(before, files, 'rtlil')), 'arrows_', '.il')
+        return changed(pads.open_pads(yosys_json(f'read_rtlil {text}; flatten; {after}', files), top))
+    except pads.PadError as e: raise SourceError(str(e)) from None
 
 
 def own_clocks(script, files, top):
@@ -107,8 +120,11 @@ def pin_links(script, files, top):
 
 def changed(j):
     """Keep a changed netlist under a hash of its content."""
-    text = json.dumps(j, sort_keys=True)
-    out = os.path.join(CACHE, 'clocks_' + hashlib.sha256(text.encode()).hexdigest()[:24] + '.json')
+    return keep(json.dumps(j, sort_keys=True), 'clocks_', '.json')
+
+
+def keep(text, name, kind):
+    out = os.path.join(CACHE, name + hashlib.sha256(text.encode()).hexdigest()[:24] + kind)
     if not os.path.exists(out):
         with open(out + '.tmp', 'w') as f: f.write(text)
         os.replace(out + '.tmp', out)
@@ -164,15 +180,15 @@ def silent(script, files):
     return script
 
 
-def yosys_json(script, files):
-    """Run Yosys and return its JSON. Kept in build/yosys under a hash of the script, the sources and the tables that they load."""
+def yosys_json(script, files, form='json'):
+    """Run Yosys and return its JSON, or its own text format. Kept in build/yosys under a hash of the script, the sources and the tables that they load."""
     h = hashlib.sha256(script.encode())
     loaded, folder = tables(files)
     for f in [*files, *loaded]: h.update(open(f, 'rb').read())
     os.makedirs(CACHE, exist_ok=True)
-    out = os.path.join(CACHE, h.hexdigest()[:24] + '.json')
+    out = os.path.join(CACHE, h.hexdigest()[:24] + '.' + form)
     if not os.path.exists(out):
-        run = lambda s: subprocess.run([tool(YOSYS), '-q', '-p', f'{s}; write_json {out}.tmp'], cwd=folder, capture_output=True, text=True)
+        run = lambda s: subprocess.run([tool(YOSYS), '-q', '-p', f'{s}; write_{form} {out}.tmp'], cwd=folder, capture_output=True, text=True)
         r = run(script)
         if r.returncode and 'ERROR: System task' in r.stdout + r.stderr: r = run(silent(script, files))
         if r.returncode: raise SourceError((r.stdout + r.stderr)[-1500:])
@@ -187,7 +203,7 @@ class Design:
 
     def __init__(self, files, top, params=None, clock_pin=False):
         # The proof cuts the same netlist, so the compiler and the proof start from one circuit.
-        files = [os.path.abspath(f) for f in files]     # Yosys may run in another folder, see tables()
+        files = [os.path.abspath(f) for f in pads.with_pad(files)]     # Yosys may run in another folder, see tables()
         self.script = prep_script(files, top, params)
         mod = json.loads(yosys_json(self.script, files))['modules'][top]
         clk = (mod['ports'].get('clk') or {'bits': [None]})['bits'][0]
