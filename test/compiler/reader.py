@@ -18,6 +18,9 @@ Slang does not take a non-blocking assignment in an initial block. Such a core i
 compared. The line about it says so. A core that slang refuses for another reason is left out, and that is an error if we publish its program,
 unless UNREADABLE names the core and the reason. For those only the simulation in source.py stands between the first reader and the source.
 
+Slang writes x for a z that goes through a register or a case, and keeps it only in `enable ? value : 'z`. So for a core with an inout port a difference in
+nothing but an enable of its pins is no fault here, and the line says it. Then only source.py has checked that enable.
+
 --planted COUNT changes one cell of the second circuit at a time. The proof must reject it, or no difference may show up in 4,096 random states.
 """
 import json
@@ -29,7 +32,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'programs')]
 from build import cores, sources                                                      # noqa: E402  programs/build.py
-from origami import front                                                             # noqa: E402
+from origami import front, pads                                                       # noqa: E402
 from origami.aig import Aig                                                           # noqa: E402
 from origami.front import Design, SourceError, yosys_json                             # noqa: E402
 
@@ -57,8 +60,10 @@ def read(files, top, params, clock_pin, slang, option=''):
 
     def other(files, top, params=None, edges=False, clock_pin=False):
         given = ''.join(f'-G {k}={v} ' for k, v in (params or {}).items())
-        dirs = ''.join(f'-I {d} ' for d in sorted({os.path.dirname(f) for f in files}))
-        front.PREP = f'read_slang --single-unit {option}{given}{dirs}--top {{top}} {{files}}; ' + LOWER.format(tribuf) + prep[len(FIRST):]
+        dirs = ''.join(f'-I {d} ' for d in sorted({*map(os.path.dirname, files), *front.includes(files)[0]}))
+        lower = LOWER.format(tribuf)
+        if pads.needed(files): given += '-D YOSYS '; lower = lower[:lower.index('techmap')]        # pads.py needs to see where the source says z
+        front.PREP = f'read_slang --single-unit {option}{given}{dirs}--top {{top}} {" ".join(files)}; ' + lower + prep[len(FIRST):]
         return script(files, top, None, edges, clock_pin)
     try:
         if slang: front.prep_script = other
@@ -120,8 +125,8 @@ def compare(a, b, starts=True):
     return g, pairs, set(a.q) - set(partner.values()), set(b.q) - set(partner), faults
 
 
-def prove(a, b, starts=True):
-    """(equal, one line about it, the graph and the values of the comparison)"""
+def prove(a, b, starts=True, blind=False):
+    """(equal, one line about it, the graph and the values of the comparison). blind: the core has inout ports, see the top"""
     g, pairs, only_a, only_b, faults = compare(a, b, starts)
     if faults: return False, '; '.join(faults[:3]), None
     s = g.solver(); wrong = []; solved = 0
@@ -130,6 +135,7 @@ def prove(a, b, starts=True):
         solved += 1
         if s.sat([g.xor(x, y)]): wrong.append(what)
     text = f'{len(b.q) - len(only_b)} of {len(b.q)} registers paired with {len(a.q)}, {len(pairs)} values equal, {solved} of them by the solver' + ('' if starts else '. Starting values not compared')
+    if wrong and blind and all(w.startswith('uio_oe[') for w in wrong): return True, f'{text}. Not compared: {", ".join(wrong)}, slang has no z there', None
     if wrong: text = f'{len(wrong)} of {len(pairs)} values differ, such as {", ".join(wrong[:3])}'
     return not wrong, text, (g, pairs)
 
@@ -179,7 +185,7 @@ def main():
                 early = 'used before its declaration' in str(e)
                 if starts and not early: raise
                 b = read(files, top, pool[n]['parameters'], pin, True, '--ignore-initial ' * (not starts) + '--allow-use-before-declare ' * early)
-            ok, text, _ = prove(a, b, starts)
+            ok, text, _ = prove(a, b, starts, pads.needed(files))
         except SourceError as e: ok, text = False if n in settings and UNREADABLE.get(n, 'no reason') not in str(e) else None, 'not compared. ' + re.sub(r'\s+', ' ', str(e))[-300:]
         print(f'{"ok   " if ok else "WRONG" if ok is False else "-    "} {n}: {text}', flush=True)
         wrong += ok is False
