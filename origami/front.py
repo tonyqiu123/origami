@@ -28,6 +28,7 @@ EDGES = ('opt_clean; dffunmap; select -set mine w:clk %co1:+[CLK] r:CLK_POLARITY
 # A division becomes a chain of subtractions, only in designs that have one. By zero it gives what this chain gives, in Verilog that is unknown.
 DIVIDE = ('$div', '$mod', '$divfloor', '$modfloor')
 DIVIDE_MAP = '; techmap ' + ' '.join(f't:{t}' for t in DIVIDE) + '; opt_expr; opt_clean'
+MEMORY = 4096                                   # bits of memory that are looked at more closely, not all of them may be needed
 EDGE_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'edges.v')
 
 
@@ -281,6 +282,16 @@ def misread(files):
         if gate := re.search(r'(?:^|;)\s*(notif0|tran)\b(?=[^;]*\()', text, re.M): raise SourceError(f'{os.path.basename(f)} has the gate {gate[1]}, which is not supported')
 
 
+def memories(files, top, params):
+    """Refuse a memory that is far too large before Yosys makes registers of it: 8192 bytes of them take it many minutes and all the memory of a small computer."""
+    script = PREP.format(files=' '.join([*(f'-I{plain(d)}' for d in includes(files)[0]), *map(plain, files)]), params=''.join(f'chparam -set {k} {v} {top}; ' for k, v in (params or {}).items()), top=top)
+    try: mod = json.loads(yosys_json(script.split('chformal')[0] + 'opt_clean', files))['modules'][top]
+    except SourceError: return                  # the full script says what is wrong
+    used = [{c['parameters']['MEMID'].lstrip('\\') for c in mod['cells'].values() if c['type'].startswith(kind)} for kind in ('$memwr', '$memrd')]
+    size = {n: m['width'] * m['size'] for n, m in mod.get('memories', {}).items() if all(n.lstrip('\\') in u for u in used)}
+    if sum(size.values()) > MEMORY: raise SourceError(f'the memory {max(size, key=size.get)} has {max(size.values())} bits, and two sheets hold 366 bits of state')
+
+
 def silent(script, files):
     """The same script on copies of the sources without their messages ($display and the like). Yosys stops at a format that it does not know, such
     as %.1f, although messages are no hardware. Only the calls are blanked, all else stays in its place, and test/compiler/reader.py compares the
@@ -329,7 +340,7 @@ class Design:
     def __init__(self, files, top, params=None, clock_pin=False, settle=None):
         # The proof cuts the same netlist, so the compiler and the proof start from one circuit.
         files = [os.path.abspath(f) for f in pads.with_pad(files)]     # Yosys may run in another folder, see tables()
-        misread(files)
+        misread(files); memories(files, top, params)
         self.settled = False
         self.script = self.first = prep_script(files, top, params)
         mod = json.loads(yosys_json(self.script, files))['modules'][top]

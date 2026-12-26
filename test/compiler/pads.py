@@ -22,8 +22,10 @@ from origami import front, pads                                                 
 from origami.build import build                                                       # noqa: E402
 
 FILES = pads.with_pad([os.path.join(HERE, 'pads.v')])
-# Other ways to drive a wire. Each is either taken for what it means or refused, True says that it must be the same as the source
-SHELL = """module NAME (input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out,
+# Other ways to drive a wire. Each is either taken for what it means or refused, True says that it must be the same as the source.
+# With this timescale pad.v once took the simulation a million times longer
+SHELL = """`timescale 1fs/1fs
+module NAME (input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out,
     input wire [7:0] in_data, input wire in_valid, output wire in_ready, output wire [7:0] out_data, output wire out_valid, input wire out_ready);
     assign uio_out[7:1] = 0, uio_oe[7:1] = 0, uo_out[5:1] = 0, in_ready = 1, out_data = 0, out_valid = 0;
     wire line; origami_pad pad (.clk(clk), .pad(line), .in(uio_in[0]), .out(uio_out[0]), .oe(uio_oe[0]));
