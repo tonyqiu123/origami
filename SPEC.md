@@ -81,6 +81,8 @@ Each 64 bit word does up to two things in one clock:
 
 One bit of the word commits the staged pin outputs, so several pins change on the same clock.
 
+![A virtual clock starts a pass. Each word of the program does one bit operation and one byte operation on 32 bytes](docs/sheet.svg)
+
 ### Virtual clock
 Each sheet picks its clock source:
 
@@ -502,7 +504,8 @@ failed build, not a wrong chip.
 design one virtual clock too late, so the proof of an open I2S receiver was right about the wrong circuit. Its bench on the chip showed it: every byte was two bits off. One bit
 came from this, the other from pins shown one virtual clock late (section 5). The step is corrected, and the simulation of step 0 must reject the old version on every push. The proof with a second reader came later. It would not have
 seen this fault, because both readers go through that step. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the cores we
-compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins.
+compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins. Later the simulation found the same kind of fault in the other way: for a latch that follows `clk`,
+and we found one more by reading, for a reset that a pin can end between two clocks. [VERIFIED.md](VERIFIED.md) has both. No program that we keep was wrong.
 
 **How AI is used.** Claude Code designed and wrote this project, at tonyqiu123's request. The write-up says so in its first section.
 
