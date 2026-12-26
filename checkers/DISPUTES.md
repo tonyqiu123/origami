@@ -226,3 +226,18 @@ bit out when it is selected, and that same edge takes it.
 Result: the bench is right, and the core stays as it is. Its README does not say that a word may only start in some of the clocks, and its own
 test bench asks for the next word as soon as one is over, so it never meets a pause. The shell passes the byte on as the README describes, and it is
 not changed to hide this. The pool entry says when the core is safe, and its field `fails` has the message.
+
+## 18. A START in the ninth clock, after a refusal (2026-12-25, settled)
+Design says: i2c_master_chance189 looks at SDA in the middle of the ninth pulse of SCL. If the target does not acknowledge, it lets go of both lines there and is
+ready for the next message. SCL stays high from then on, so the ninth clock does not end, and no STOP comes. The next START falls into that clock.
+
+Checker says: `i2c.byte: START after 8 bits of a byte`, at 225.87 ms and at 260.00 ms, each time in the message after a refusal: once nobody had the address,
+once the target refused a byte of data. The four messages before that, which the target acknowledged, were right on the wires.
+
+Standard says: UM10204 3.1.5, a byte has eight bits, and an acknowledge bit follows each byte. 3.1.6, a not-acknowledge is an SDA that stays high during the ninth
+clock pulse, and after it the controller makes a STOP or a repeated START. Here SDA falls during that pulse. 3.1.10, note 4: a target has to start anew at each
+START, even one in a wrong place.
+
+Result: the checker is right, and the core stays as it is. The fault is a small one. A target that keeps to note 4 understands the next message, and ours
+did. The replies to the host were right too. But the bus is not free after a refusal, because there was no STOP, so on a bus with a second controller that one
+would wait until a later message ends with a STOP. The pool entry says that the STOP is missing, and its field `fails` has the message.
