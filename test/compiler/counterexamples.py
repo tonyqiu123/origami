@@ -75,8 +75,17 @@ module real_parameter (input wire clk, input wire rst, output wire [2:0] uo_out)
             print('ok  ' if ok else 'FAIL', 'a real parameter,', name + ':', why); yield ok
 
 
+def example():
+    """2026-12-26. An example of the solver gave a wrong value for a node that was in no question yet. The search for constant registers of an open S/PDIF
+    receiver then asked the same question for ever, and the core was listed as one for which the time ran out."""
+    from origami.aig import Aig
+    g = Aig(); a, b = g.pi('a'), g.pi('b'); s = g.solver()
+    ok = s.sat([a, b ^ 1]) and s.values([a, b, g.and_(a, b ^ 1), g.or_(a, b) ^ 1]) == [1, 0, 1, 0]
+    print('ok  ' if ok else 'FAIL', 'the example of the solver, for nodes that it was not asked about'); yield ok
+
+
 if __name__ == '__main__':
-    bad = sum(not ok for ok in refused())
+    bad = sum(not ok for ok in (*refused(), *example()))
     for c in CASES:
         got = run(c); ok = got == c['expect']; bad += not ok
         print('ok  ' if ok else 'FAIL', c.get('core') or c['pool'], c.get('options', ''), c['state'], '->', got, '' if ok else f"expected {c['expect']}")
