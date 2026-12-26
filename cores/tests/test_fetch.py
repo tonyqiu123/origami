@@ -17,6 +17,15 @@ def test_the_drawn_cores_come_after_the_others(tmp_path, monkeypatch):
     assert [c["name"] for c in fetch.load_all()] == ["from_pool", "from_own", "drawn"] and [c["name"] for c in fetch.load_pool()] == ["from_pool"]
 
 
+def test_a_shell_with_a_pad_gets_the_model_of_it(tmp_path, monkeypatch):
+    for name, text in (("with", "wire a; origami_pad p (.clk(clk), .pad(a));"), ("without", "// no origami_pad here\n/* origami_pad\n */ module m; endmodule")):
+        (tmp_path / f"{name}.v").write_text(text)
+    monkeypatch.setattr(fetch, "HERE", tmp_path)
+    files = {name: [Path(f).name for f in fetch.compile_args({"ours": True, "shell": f"{name}.v", "sources": []})] for name in ("with", "without")}
+    assert files == {"with": ["with.v", "pad.v"], "without": ["without.v"]} and fetch.PAD.name == "pad.v"
+    assert not fetch.uses_pad({"shell": None})
+
+
 def test_every_name_is_there_once():
     names = [c["name"] for c in fetch.load_all()]
     assert len(names) == len(set(names))

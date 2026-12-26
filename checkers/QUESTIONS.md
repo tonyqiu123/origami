@@ -2,6 +2,10 @@
 
 Each one has the assumption that the shells and checkers used until it was answered. The first eight were answered on 2026-12-24.
 
+The shells, the benches and the checkers are written from SPEC.md and the standards, not from the source of the chip or of the compiler. On 2026-12-25 their
+author read some of that source: all of `origami/pad.v` and `test/compiler/pads.v`, the head of `origami/pads.py`, and the lines of `origami/pads.py` and
+`origami/front.py` that raise errors. The bench of i2c_master_chance189 was written after that, from UM10204 and the comment in its shell.
+
 1. **Starting state (section 5, `rst`).** For how many clocks is `rst` high when the starting state is worked out, and what
    about a register that `rst` does not touch? Many open cores have registers with an `initial` value and no reset, some have
    neither. Assumed: registers start at their `initial` value, then `rst` is high for some clocks and falls. A
@@ -32,6 +36,10 @@ Each one has the assumption that the shells and checkers used until it was answe
    ports cannot be wrapped in it in plain Verilog. Will the compiler split such pins, for example with the `tribuf` pass of Yosys?
    Assumed: no. Such cores are in the pool with `"shell": null`.
    **Answer:** No. Such cores keep `"shell": null`.
+   **Answer (2026-12-25), instead of that one:** Yes. The shell joins each such port to an `origami_pad`, a cell with the input, the value and the enable of
+   the pin, and the compiler takes the drivers of the wire apart (`origami/pad.v`, `origami/pads.py`). The core stays as it is. In a simulator `pad.v` finds the
+   enable by the strength of the level, so a bench has to give the pad the level of the real wire, also while the core drives it. `cores/fetch.py` adds that
+   file for a shell that needs it. All cores of the pool have a shell now.
 9. **Two sheets that empty the same link (section 5, setting 10).** Both sheets can name the link out of the same sheet as the source of their
    link in. Who gets a byte then, one of them, both, or is it not promised? Assumed: not promised, so the test of the chip did not set it.
    **Answer (2026-12-25):** Now in SPEC.md, setting 10: the byte leaves as soon as one of them has room and goes to each one that has room in that clock.
@@ -47,3 +55,7 @@ Each one has the assumption that the shells and checkers used until it was answe
    the chip does not have ... do nothing" stands with the command byte. Does it hold for a link source and a neighbour too? Assumed: not promised, so the tests
    never set bit 1 of either.
    **Answer (2026-12-25):** Right. Now in SPEC.md, "Transfers": settings 10 and 12 may only name a sheet that the chip has.
+13. **Inputs for flip-flops on a divided clock (section 5).** In Verilog a flip-flop on a clock that the design divides from `clk` acts a moment after the
+   edge of `clk`. If `in_valid` and `in_data` change right at that edge, it can see them as they are after it. "Exactly as in the source" could mean that too. On
+   the chip, which inputs does it see? Assumed: those at the edge, I(k), like every other flip-flop, so a byte that moves at an edge is there for all of them.
+   The shell of i2c_master_chance189 needs this, and the links in `cores/bench/planted.py` hold their outputs for 1 ps to show it.

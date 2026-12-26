@@ -34,6 +34,8 @@ What the planted faults showed about the benches themselves, all corrected since
         one reads after 18 us. The other side held a 0 for 20 us before, now for the 15 us that a controller can count on.
   CAN   "Does not acknowledge" and "acknowledges one bit late" got through because they never changed a bit. Corrected, they are found.
   WS2812  For one round the bench asked the core for the pause between two refreshes, which is not its task. checkers/DISPUTES.md, 16
+  I2C   The last byte in the link got lost for i2c_master_chance189, whose flip-flops run on clk divided by two. Our model of the link was at fault. In
+        Verilog such flip-flops act a moment after the edge of clk, and the link had changed by then. checkers/QUESTIONS.md, 13
 A core that fails its bench as it is (the field `fails` in pool.json) hides a fault that is added to it. Its list expects that failure, with the
 reason from there, and its faults are in a reference core. Only those of the USB host are in the core itself.
 """
@@ -115,6 +117,8 @@ def usb_false_end(when):
 
 # The link of the chip, SPEC.md section 5: a buffer of sixteen bytes, one for each way. A change with "link" puts the core behind two of them,
 # of that many bytes, and tells the bench with LINK=16.
+# What a link gives changes 1 ps after the edge, like everything that the bench itself gives. All flip-flops of a design see the inputs as they are AT the
+# edge, section 5, also those on a clock that the design divides from clk.
 LINK = """
 module link_buffer (input clk, input rst, input [7:0] in_data, input in_valid, output in_ready, output [7:0] out_data, output out_valid, input out_ready);
 reg [7:0] held [0:15];
@@ -122,7 +126,7 @@ reg [4:0] count = 0;
 reg [3:0] first = 0;
 wire [3:0] last = first + count[3:0];
 wire put = in_valid && in_ready, take = out_valid && out_ready;
-assign in_ready = count != DEPTH, out_valid = count != 0, out_data = out_valid ? held[first] : 8'd0;
+assign #0.001 in_ready = count != DEPTH, out_valid = count != 0, out_data = count != 0 ? held[first] : 8'd0;
 always @(posedge clk) if (rst) begin count <= 0; first <= 0; end else begin
     if (put) held[last] <= in_data;
     first <= first + take;
@@ -198,7 +202,7 @@ module link_crossing (input put_clk, input take_clk, input rst, input [7:0] in_d
 reg [7:0] held [0:15];
 reg [4:0] put = 0, took = 0;
 wire [4:0] waiting = put - took;
-assign in_ready = waiting != 16, out_valid = waiting != 0, out_data = out_valid ? held[took[3:0]] : 8'd0;
+assign #0.001 in_ready = waiting != 16, out_valid = waiting != 0, out_data = waiting != 0 ? held[took[3:0]] : 8'd0;
 always @(posedge put_clk) if (rst) put <= 0; else if (in_valid && in_ready) begin
     held[put[3:0]] <= in_data;
     put <= put + 1;
@@ -941,6 +945,53 @@ end""", "uio_oe": "blocked || begins ? 8'h00 : o_uio_oe"}),
         "its eight inputs the other way round": (0, r"assert", {"c_in_data": TURNED.replace("%s", "in_data")}),
         "its six outputs the other way round": (0, r"assert", {"uo_out": "{o_uo_out[0], o_uo_out[1], o_uo_out[2], o_uo_out[3], o_uo_out[4], o_uo_out[5]}"}),
     },
+}
+
+# Follows the bus of an I2C controller. bit_ is the bit that is on the wire: 1 to 8, 9 is the acknowledge, 0 comes before the first one of a message.
+I2C_BUS = """
+reg scl = 1, sda = 1, reads = 0;        // both wires one clock ago, and the direction of this message
+reg [3:0] bit_ = 0, whole = 0;          // whole bytes before this one
+wire wire_scl = uio_in[0], wire_sda = uio_in[1];
+always @(posedge clk) begin
+    scl <= wire_scl;
+    sda <= wire_sda;
+    if (scl && wire_scl && sda && !wire_sda) begin bit_ <= 0; whole <= 0; reads <= 0; end
+    else if (scl && !wire_scl) begin
+        bit_ <= bit_ == 9 ? 1 : bit_ + 1;
+        if (bit_ == 9) whole <= whole + 1;
+        if (bit_ == 8 && whole == 0) reads <= sda;
+    end
+end"""
+
+# The core as it is fails only in the last part of its bench, after a byte that nobody acknowledges. So a fault that shows before that is seen for itself.
+_refused = fails("i2c_master_chance189")
+FAULTS["i2c_master_chance189"] = {
+    "the core as it is: after a refusal it leaves the bus in the ninth clock": (0, _refused, {}),
+    "the core as it is, behind the link": (0, _refused, {"link": 16}),
+    **{f"the core as it is, on a sheet whose pass begins {part} of a virtual clock after the edge": (0, _refused, {"sheet": LATE_SHEET.replace("PART", part)})
+       for part in ("0.1", "0.6", "0.9")},
+    "takes every byte for acknowledged": (0, r"came back: .*need \[1, 1, 53, 200, 0\]", {
+        "extra": I2C_BUS, "c_uio_in": "{uio_in[7:2], uio_in[1] && !(bit_ == 9 && !(reads && whole != 0)), uio_in[0]}"}),
+    "does not acknowledge the first byte that it reads": (0, r"came back: \[0, 200, 255", {
+        "extra": I2C_BUS, "uio_oe": "o_uio_oe & ~{6'd0, bit_ == 9 && reads && whole == 1, 1'b0}"}),
+    "acknowledges the last byte that it reads": (0, r"i2c\.read_end", {
+        "extra": I2C_BUS, "uio_oe": "o_uio_oe | {6'd0, bit_ == 9 && reads && whole == 2, 1'b0}"}),
+    # The target takes the message after for more data, one bit late, and lets go where the core looks for the acknowledge.
+    "leaves out the STOP": (0, r"not done after .* got \[0, 1, 0, 1\]", {
+        "extra": I2C_BUS, "uio_oe": "o_uio_oe | {6'd0, scl && wire_scl && !sda, 1'b0}"}),
+    "drives SDA to 1": (0, r"two drivers on sda", {"uio_oe": "o_uio_oe | 8'h02", "uio_out": "{o_uio_out[7:2], ~o_uio_oe[1], o_uio_out[0]}"}),
+    # From SDA to SCL it is 54 clocks of the core at a START, 108 of the shell. With SDA 107 later one is left, 2.5 us. Data and STOP have room for that.
+    "holds a START for 2.5 us": (0, r"i2c\.tHD_STA", {
+        "extra": "reg [106:0] way = 0; always @(posedge clk) way <= {way[105:0], o_uio_oe[1]};", "uio_oe": "{o_uio_oe[7:2], way[106], o_uio_oe[0]}"}),
+    # SDA moves 8 clocks after SCL has fallen. With SCL 10 later it moves before that, which is a START or a STOP, and no address gets an acknowledge.
+    "moves SDA before SCL falls": (0, r"not done after .* got \[1, 1, 1, 1\]", {
+        "extra": "reg [9:0] way = 0; always @(posedge clk) way <= {way[8:0], o_uio_oe[0]};", "uio_oe": "{o_uio_oe[7:1], way[9]}"}),
+    # It takes the last bit of a byte for the acknowledge, and each of the four messages has a byte that ends with a 1.
+    "sees SDA a whole bit late": (0, r"not done after .* got \[1, 1, 1, 1\]", {
+        "extra": "reg [499:0] way = -1; always @(posedge clk) way <= {way[498:0], uio_in[1]};", "c_uio_in": "{uio_in[7:2], way[499], uio_in[0]}"}),
+    "lowest bit first": (0, r"came back: \[0, 19, 242, 0", {"out_data": "{" + ", ".join(f"o_out_data[{n}]" for n in range(8)) + "}"}),
+    "loses the first byte that it reads": (0, r"not done after", loses(1)),
+    "gives each reply twice": (0, r"came back: \[0, 0, 200, 200", TWICE),
 }
 
 # The benches of line_sim.py once read the links in the last quarter of the virtual clock, after its falling edge. So they lost each byte that came in the second
