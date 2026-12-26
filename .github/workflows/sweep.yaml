@@ -42,7 +42,7 @@ jobs:
       - name: The netlist that was compiled and proved does what the source does
         env: { NAME: '${{ matrix.core }}' }
         run: |
-          sudo apt-get update && sudo apt-get install -y iverilog
+          sh .github/iverilog.sh
           mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
           $(cat python_path) test/compiler/reader.py $NAME 2>&1 | tee programs/build/slang_$NAME.txt || true
       - name: The best program on the chip's RTL, with the bench of the core
@@ -53,6 +53,7 @@ jobs:
             $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
           fi
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
           path: |
