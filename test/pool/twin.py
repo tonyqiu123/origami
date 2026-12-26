@@ -122,6 +122,7 @@ def twin(name, core, clocks, planted=0, seeds=(1, 2, 3)):
     if 'clock_pin' in core: return 'not compared, its clock is a pin'
     top, files = sources(core); j = json.load(open(os.path.join(PROGRAMS, name + '.json')))
     for k in ('ticks', 'tick_edges', 'lock_on'): j.pop(k, None)             # one clock is one pass, whatever starts it
+    j['most_hz'] = min(j['most_hz'], CLOCK_HZ // 12)                        # a byte needs some chip clocks from the bench to the link, also if the program is shorter
     d = Design(files, top, core['parameters'])
     if source.pin_clock(d): return 'not compared, one of its clocks is a pin'
     gate = pads.needed(files); regs = start(d, files, gate)

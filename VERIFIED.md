@@ -127,26 +127,28 @@ shells were wrong in three ways, and that two of them make a core smaller than i
 
 So we give no number for them. The script now turns the reset round if more registers move then (`test/compiler/alive.py`), every bit of a bus has its own bit of the last bytes from the host, and a core that stands still is not counted.
 
-**Two draws with the corrected shells** ([first](https://github.com/tonyqiu123/origami/actions/runs/51940806056), [second](https://github.com/tonyqiu123/origami/actions/runs/51955758379)). Before the second one started we wrote down that it counts whatever it gives, and the compiler did not change in between. The programs that fit have 13 to 60 slots.
+**Three draws with the corrected shells** ([first](https://github.com/tonyqiu123/origami/actions/runs/51940806056), [second](https://github.com/tonyqiu123/origami/actions/runs/51955758379), [third](https://github.com/tonyqiu123/origami/actions/runs/52016779576)). Before the second and the third one started we wrote down that they count whatever they give. The compiler did not change between the first two. The third had a second order for the scheduler and four faults less,
+all from what the second draw and the ladder had shown, and it did no better. The programs that fit have 13 to 60 slots.
 
-| | First draw | Second draw |
-|---|---|---|
-| Cores | 32 | 32 |
-| Fit, and the program is proved | 17 | 18 |
-| Of these, among the cores that were new to us | 9 of 15 | 10 of 16 |
-| Among the cores that had been in an earlier set | 8 of 17 | 8 of 16 |
-| No program of 60 slots found in the time | 10 | 10 |
-| More state than two sheets have | 0 | 3 |
-| The source is refused | 5 | 1 |
+| | First draw | Second draw | Third draw |
+|---|---|---|---|
+| Cores | 32 | 32 | 32 |
+| Fit, and the program is proved | 17 | 18 | 16 |
+| Of these, among the cores that were new to us | 9 of 15 | 10 of 16 | 9 of 18 |
+| Among the cores that had been in an earlier set | 8 of 17 | 8 of 16 | 7 of 14 |
+| No program of 60 slots found in the time | 10 | 10 | 9 |
+| More state than two sheets have | 0 | 3 | 2 |
+| The source is refused, or is no design | 5 | 1 | 5 |
 
-So 31 cores were new to us, and 19 of them fit. This row is the fairest, because we had improved the compiler on the others. It says "a bit more than half" and nothing more exact.
+So 49 cores were new to us, and 28 of them fit. This row is the fairest, because we had improved the compiler on the others. It says "a bit more than half" and nothing more exact.
 
-- **Refused.** In three a register is written in two `always` blocks. In one a register starts with the value of another signal, one has a test bench in the file of the core, and one turns a register over with its own asynchronous reset, which no flip-flop can do.
-- **No program.** Three came to 64, 114 and 150 slots. For most of the others the compiler counted 159 to 1,798 table operations in a pass, where 120 fit in 60 slots of two sheets. Two of the second draw multiply numbers of several bits.
-- **On the chip's RTL.** 33 of the 35 programs ran there next to their source, with random inputs, 360,000 values each, and none differed ([first draw](https://github.com/tonyqiu123/origami/actions/runs/51950645995), [second draw](https://github.com/tonyqiu123/origami/actions/runs/51970942934), [one of the second again](https://github.com/tonyqiu123/origami/actions/runs/51974686792) after a fault in our bench).
-  The other two have a clock that is a pin, and this comparison does not work for them: the run of the first draw says WRONG for one, and they are skipped now. No bench of a protocol ran for any of them. How the comparison works: "Every kept program next to its source".
-- **Slang** sees the same circuit in all 55 cores that it reads, apart from an enable in four of them where it keeps no `z`.
-- **Source and netlist** gave the same output in 49 of the 52 that were simulated. We looked at the other three, all from the first draw. In one an `always @(*)` that reads only registers had not run yet in the simulator, and the two are equal once it has
+- **Refused.** In six a register is written in two `always` blocks. In one a register starts with the value of another signal, one has a test bench in the file of the core, one turns a register over with its own asynchronous reset, which no flip-flop can do, and one loads a picture from a file that is not in its repository.
+  The eleventh, called `i2c_master`, is a list of delays in an `initial` block, without a clock or an input. The compiler does not see the delays and made a program of two words. Slang refuses this source, the comparison with it fails, and it has no register that could move, so it does not count as one that fits.
+- **No program.** Six came to 64, 91, 114, 150, 151 and 195 slots. For most of the others the compiler counted 159 to 1,798 table operations in a pass, where 120 fit in 60 slots of two sheets. Two of the second draw multiply numbers of several bits.
+- **On the chip's RTL.** 48 of the 51 programs ran there next to their source, with random inputs, 360,000 values each, and none differed ([first draw](https://github.com/tonyqiu123/origami/actions/runs/51950645995), [second draw](https://github.com/tonyqiu123/origami/actions/runs/51970942934), [one of the second again](https://github.com/tonyqiu123/origami/actions/runs/51974686792) after a fault in our bench, [third draw](https://github.com/tonyqiu123/origami/actions/runs/52023483848), red because of the `i2c_master` above, which is none of the 51).
+  The other three have a clock that is a pin, and this comparison does not work for them: the run of the first draw says WRONG for one, and they are skipped now. No bench of a protocol ran for any of them. How the comparison works: "Every kept program next to its source".
+- **Slang** sees the same circuit in all 79 cores that it reads, apart from an enable in four of them where it keeps no `z`.
+- **Source and netlist** gave the same output in 73 of the 77 that were simulated. One of the others is the `i2c_master` above. We looked at the other three, all from the first draw. In one an `always @(*)` that reads only registers had not run yet in the simulator, and the two are equal once it has
   ([run](https://github.com/tonyqiu123/origami/actions/runs/51945891922)). In the other two a clock and a value that it samples change in the same instant, and Verilog leaves open which comes first. If the reset of the one never moves together with its clock ([same run](https://github.com/tonyqiu123/origami/actions/runs/51945891922)),
   or the clock of the other comes 0.1 ns later ([run](https://github.com/tonyqiu123/origami/actions/runs/51949042692)), nothing differs.
 
@@ -154,9 +156,7 @@ So 31 cores were new to us, and 19 of them fit. This row is the fairest, because
 second order that finishes one result after the other, and if all places are taken it gives a value up and computes it again later. This core then fits on one sheet, with 176 slots of 256 for a slow protocol ([run](https://github.com/tonyqiu123/origami/actions/runs/51974593296)). It still does not fit into 60, so the table above stays as it is.
 `python test/compiler/places.py` tests the new order with invented programs, and with a design that leaves seven places and gets no program from the first order alone.
 
-**A third draw** starts after this sentence is committed, with the compiler of this commit, the same rules and the same 12 minutes for each step. It counts whatever it gives.
-
-**With 256 slots.** The 20 rows "no program of 60 slots" are 16 different cores. Afterwards each of them got the same search again with the whole memory of 256 slots, which is a virtual clock of 234 kHz, and 40 minutes for each step ([run](https://github.com/tonyqiu123/origami/actions/runs/52003335150); one job is red because it found
+**With 256 slots.** The 20 cores of the first two draws without a program of 60 slots are 16 different ones. Afterwards each of them got the same search again with the whole memory of 256 slots, which is a virtual clock of 234 kHz, and 40 minutes for each step ([run](https://github.com/tonyqiu123/origami/actions/runs/52003335150); one job is red because it found
 the twelfth fault of the table below). Seven then have a proved program, with 104 to 248 slots, two of them on both sheets. For eight of the other nine the compiler counts 519 to 1,798 table operations, and two sheets can do 512 in a pass. For the ninth it ran out of time.
 On the chip's RTL six of the seven do what their source does, 360,000 values each ([run](https://github.com/tonyqiu123/origami/actions/runs/52012459799)). In the seventh 553 values differ. It is the core named above whose own clock changes in the same instant as the values that it samples, and if that clock comes 0.1 ns later in the source,
 none differs ([run](https://github.com/tonyqiu123/origami/actions/runs/52013978554)). This is an extra look at slow protocols, and it changes no count above.
