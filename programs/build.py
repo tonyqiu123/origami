@@ -48,7 +48,8 @@ def options(core, settings):
 def sources(core):
     """The shell first, then the core's own files."""
     out = subprocess.run([sys.executable, os.path.join(ROOT, 'cores', 'fetch.py'), '--files', core['name']], capture_output=True, text=True, check=True).stdout
-    return os.path.basename(core['shell'])[:-2], [f for f in out.split() if f.endswith(('.v', '.sv'))]
+    from origami.pads import with_pad
+    return os.path.basename(core['shell'])[:-2], with_pad([f for f in out.splitlines() if f.endswith(('.v', '.sv'))])
 
 
 def published(names, pool):
