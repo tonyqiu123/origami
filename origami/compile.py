@@ -1464,7 +1464,7 @@ def spread(commits, tries, seen):
         for c in sorted(seen, key=seen.get)[:2]: yield c, tries - few
 
 
-START = 500                     # the most words that the first program may have. The search makes it shorter from there, mostly by a lot
+START = 500                     # the most words that the first program may have, twice as many for two sheets. The search makes it shorter from there, mostly by a lot
 
 
 def deep(j, r): return j % 2 == 1        # both orders of schedule() in turn: neither is better for all designs
@@ -1479,7 +1479,7 @@ def solve(p, L, units, rng, tries=60, effort=1, commits=None, homes_of=None, sma
     cost = lambda s: (len(s.words) + 2 * s.commit, s.commit) if p.level else (len(s.words), s.commit) if p.after else (len(s.words),)
     for c, k in spread(commits, tries, seen := {}):
         for j in range(k):
-            s = schedule(prog, rng, c, deep=deep(j, r), limit=(r.n + 3 * (len(commits) > 1) + 6 * p.level if r else START), noise=rng.choice((0.5, 1.5, 4)))
+            s = schedule(prog, rng, c, deep=deep(j, r), limit=(r.n + 3 * (len(commits) > 1) + 6 * p.level if r else START * (1 + L.far)), noise=rng.choice((0.5, 1.5, 4)))
             if s: seen[c] = min(seen.get(c, cost(s)), cost(s))
             if s and (r is None or cost(s) < cost(r.s)):
                 r = Result(); r.n, r.s, r.prog, r.L, r.units = len(s.words), s, prog, L, homes_of or units; r.homes = [(u, u.home) for u in r.units]     # the next layout moves the units

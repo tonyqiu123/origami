@@ -69,7 +69,8 @@ class Search:
         def again(sheets):
             """The two best page registers, with all that was not tried for them."""
             names = list(dict.fromkeys(t[0]['page'] for t in self.good() if 'page' in t[0] and t[0].get('sheets', 1) == sheets))[:2]
-            return [{'page': n, **c, **({'sheets': 2} if sheets == 2 else {})} for c in both[1:] for n in names]
+            todo = [(c, n) for c in both[1:] for n in names] or [(both[1], n) for n in self.pages()]      # no program at all: the other mapper for each register
+            return [{'page': n, **c, **({'sheets': 2} if sheets == 2 else {})} for c, n in todo]
         steps = [('one sheet', [lambda: both]),
                  ('one sheet, in pages', [lambda: [{'page': n, 'seed': 1, 'abc': False} for n in self.pages()], lambda: again(1)]),
                  ('one sheet, with the CRC operation', [lambda: [{**({'page': paged()} if paged() else {}), 'crc': n, 'seed': 1, 'abc': False} for n, b in self.regs.items() if 5 <= len(b) <= 16]]),
