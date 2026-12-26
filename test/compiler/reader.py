@@ -14,8 +14,9 @@ An undefined value counts as 0 on both sides. But the readers may choose another
 a value differs, the second circuit is read once more with every undefined value as 1. Where that changes the value, the source leaves it open, and only
 there it may differ. The line says so. test/compiler/undefined.py tests this rule.
 
-Registers are paired by name. Some have no name in the source. Those are paired if they have the same value in 256 random runs of 200 clocks. That
-is only a guess, and the proof shows if it is right. If there are still some left, their value is free, and the proof fails if anything depends
+Registers are paired by name. Some have no name in the source, and arrays have another name for each reader. Those are paired if they get the same next
+value from 4,096 random states. If that fits more than one, they also have to have the same value in 256 random runs of 200 clocks, and the first one is taken. That is only a
+guess, and the proof shows if it is right. If there are still some left, their value is free, and the proof fails if anything depends
 on them.
 
 Slang does not take a non-blocking assignment in an initial block. Such a core is read without its initial blocks, and its starting values are not
@@ -66,8 +67,9 @@ SWAP = {'$and': '$or', '$or': '$and', '$xor': '$xnor', '$add': '$sub', '$sub': '
         '$logic_not': '$reduce_bool', '$not': '$pos', '$shl': '$shr', '$shr': '$shl'}
 
 
-def read(files, top, params, clock_pin, slang, option='', ones=False):
-    """The core as the compiler sees it. With slang only the reader is another one. ones: see ONES"""
+def read(files, top, params, clock_pin, slang, option='', ones=False, like=None):
+    """The core as the compiler sees it. With slang only the reader is another one. ones: see ONES. like: the other circuit. Both have to go through
+    clocks.py or none, because the two ways keep a register with an asynchronous reset in different forms, and slang makes loads out of some resets"""
     os.makedirs(front.CACHE, exist_ok=True); tribuf, shiftx = (os.path.join(front.CACHE, n) for n in ('tribuf.v', 'shiftx.v'))
     with open(tribuf, 'w') as f: f.write(TRIBUF)
     with open(shiftx, 'w') as f: f.write(SHIFTX)
@@ -83,7 +85,7 @@ def read(files, top, params, clock_pin, slang, option='', ones=False):
         return script(files, top, None, edges, clock_pin)
     try:
         if slang: front.prep_script = other
-        d = Design(files, top, params, clock_pin)
+        d = Design(files, top, params, clock_pin, like and like.settled)
     finally:
         front.PREP, front.prep_script = prep, script
     nets = json.loads(yosys_json(d.script, files))['modules'][top]['netnames']
@@ -130,13 +132,21 @@ def compare(a, b, starts=True, on=None):
     da, db = a.d_of(), b.d_of()
     fa = a.blast(g, {**given(a), **left})
     next_a = dict(zip(a.q, fa([da[q] for q in a.q])))
+    if set(partner) != b.qset:              # from random states in which the registers without a partner are 0
+        r = random.Random(2); lone_a = [q for q in a.q if q not in partner.values()]; lone_b = [q for q in b.q if q not in partner]
+        fb = b.blast(g, {**given(b), **{q: left[partner[q]] if q in partner else own[q] for q in b.q}}); after_b = fb([db[q] for q in lone_b])
+        values = {n: r.getrandbits(4096) for n in g.pis} | {l >> 1: 0 for l in [left[q] for q in lone_a] + [own[q] for q in lone_b]}
+        seen, kind = {}, ({}, {})
+        for side, lone, after in ((0, lone_a, [next_a[q] for q in lone_a]), (1, lone_b, after_b)):
+            for q, v in zip(lone, g.sim(values, after, 4096)): seen.setdefault(v, ([], []))[side].append(q); kind[side][q] = v
+        partner.update({y[0]: x[0] for x, y in seen.values() if len(x) == len(y) == 1})
     if set(partner) != b.qset:
         fb = b.blast(g, {**given(b), **own}); free = {}
         seen_a = runs(g, ins, left, a.init, next_a); seen_b = runs(g, ins, own, b.init, dict(zip(b.q, fb([db[q] for q in b.q]))))
         for q in a.q:
-            if q not in partner.values(): free.setdefault(seen_a[q], []).append(q)
+            if q not in partner.values(): free.setdefault((seen_a[q], kind[0][q]), []).append(q)
         for q in b.q:           # one by one, and only the last one more than once: a circuit can have two registers that are always the same
-            if q not in partner and seen_b[q] in free: f = free[seen_b[q]]; partner[q] = f.pop(0) if len(f) > 1 else f[0]
+            if q not in partner and (seen_b[q], kind[1][q]) in free: f = free[seen_b[q], kind[1][q]]; partner[q] = f.pop(0) if len(f) > 1 else f[0]
     fb = b.blast(g, {**given(b), **{q: left[partner[q]] if q in partner else own[q] for q in b.q}})
     next_b = dict(zip(b.q, fb([db[q] for q in b.q])))
     label = lambda q: '{}[{}]'.format(*a.pretty.get(q, (f'net{q}', 0)))
@@ -209,14 +219,14 @@ def main():
         starts = True
         try:
             a = read(files, top, pool[n]['parameters'], pin, False); option = ''
-            try: b = read(files, top, pool[n]['parameters'], pin, True)
+            try: b = read(files, top, pool[n]['parameters'], pin, True, like=a)
             except SourceError as e:
                 starts = 'non-blocking assignments unsupported in design initialization' not in str(e)
                 early = 'used before its declaration' in str(e)
                 if starts and not early: raise
                 option = '--ignore-initial ' * (not starts) + '--allow-use-before-declare ' * early
-                b = read(files, top, pool[n]['parameters'], pin, True, option)
-            ok, text, _ = prove(a, b, starts, pads.needed(files), lambda: read(files, top, pool[n]['parameters'], pin, True, option, True))
+                b = read(files, top, pool[n]['parameters'], pin, True, option, like=a)
+            ok, text, _ = prove(a, b, starts, pads.needed(files), lambda: read(files, top, pool[n]['parameters'], pin, True, option, True, a))
         except SourceError as e: ok, text = False if n in settings and UNREADABLE.get(n, 'no reason') not in str(e) else None, 'not compared. ' + re.sub(r'\s+', ' ', str(e))[-300:]
         print(f'{"ok   " if ok else "WRONG" if ok is False else "-    "} {n}: {text}', flush=True)
         wrong += ok is False
