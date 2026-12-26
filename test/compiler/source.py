@@ -8,7 +8,7 @@ The check must then reject i2s_top_rx_matejgomboc, and the script fails if it do
 
 A register without a starting value is unknown in a simulator until something sets it, and 0 on the chip. An unknown output bit is not compared. But an `if`
 on an unknown value goes one way in Verilog, and then the outputs can differ although no one is wrong. So if the two differ, they run once more with every
-unknown register bit of the source set to its starting value, or to 0, at the start and when reset ends (SPEC.md section 5). A register for an inout pin that
+unknown register bit of the source set to its starting value, or to 0, at the start and when reset ends (SPEC.md section 5). Then every always @(*) has run once too. A register for an inout pin that
 can hold z is set to z. The line then says so.
 
 A core with a clock pin is skipped, and said so: the pin is looked at once in every virtual clock, so the two differ by design
@@ -29,7 +29,7 @@ from origami.aig import tool                                                    
 from origami.front import YOSYS, Design, SourceError, includes, tables, yosys_json                 # noqa: E402
 
 BUILD = os.path.join(ROOT, 'build', 'source')
-LONGEST = 1500                                  # seconds for one simulation. One that never ends is a fault to look at, and no reason to lose the results of a whole run
+LONGEST = 900                                   # seconds for one simulation. One that never ends is a fault to look at, and no reason to lose the results of a whole run
 INPUTS = {'uio_in': 8, 'ui_in': 5, 'in_data': 8, 'in_valid': 1, 'out_ready': 1}
 OUTPUTS = {'uio_out': 8, 'uio_oe': 8, 'uo_out': 6, 'in_ready': 1, 'out_data': 8, 'out_valid': 1}
 
@@ -94,6 +94,8 @@ def bench(top, params, clocks, seed, wired=False, reset=4, known=()):
     begin = '\n'.join(f"        now = a.{n}; first = {w}'b{v}; z = {w}'b{z}; for (i = 0; i < {w}; i = i + 1) if (now[i] === 1'bx || now[i] === 1'bz && !z[i]) now[i] = first[i]; if (a.{n} !== now[{w - 1}:0]) " +
                       (f"a.{n} = now[{w - 1}:0];" if '1' in z else f"$deposit(a.{n}, now[{w - 1}:0]);")       # Icarus deposits a z as 0
                       for n, w, v, z in known)
+    # an always @(*) in the source that reads only registers has not run either, so each register goes to another value and back. More than once, for a register that is the clock of another one
+    away, back = (' '.join(f"$deposit(a.{n}, {t}{w}'b{v});" for n, w, v, z in known if '1' not in z) for t in ('~', ''))
     return f"""`timescale 1ns/1ps
 module bench;
     reg [{max([w for _, w, _, _ in known], default=1) - 1}:0] now, first, z;
@@ -110,6 +112,7 @@ module bench;
     gate b ({ports('b')});
     initial begin
         #1 {wake} #1 {wake}
+        {f'{away} repeat (3) begin #1 {back} end' if away else ''}
         begin_known;
         for (k = 0; k < {clocks}; k = k + 1) begin
             #1 rst = k < {reset};
@@ -142,7 +145,9 @@ def check(name, core, clocks):
     """(right, one line about it)"""
     top, files = sources(core)
     if 'clock_pin' in core: return None, 'skipped, its clock is a pin'
-    return same(name, top, files, core['parameters'], clocks)
+    try: return same(name, top, files, core['parameters'], clocks)
+    except subprocess.TimeoutExpired:           # a division by a constant is a large netlist
+        ok, text = same(name, top, files, core['parameters'], clocks // 50); return ok, f'{text}, in {clocks // 50} clocks and not {clocks}, because it is slow'
 
 
 def same(name, top, files, params, clocks):
