@@ -61,10 +61,10 @@ def pin_clock(d):
     return any(next_[q] in clock for n, bits in d.regs.items() if n.endswith('.was') for q in bits)
 
 
-INTEGERS = set()                                # names of variables declared as integer, which Icarus does not let $deposit set
+INTEGERS = set()                                # names of variables declared as integer. Icarus does not let $deposit set those, nor a word of an array
 
 
-def deposit(n, value): return f'a.{n} = {value};' if n.split('.')[-1] in INTEGERS else f'$deposit(a.{n}, {value});'
+def deposit(n, value): return f'a.{n} = {value};' if n.split('.')[-1] in INTEGERS or n.endswith(']') else f'$deposit(a.{n}, {value});'
 
 
 def registers(d, files):
