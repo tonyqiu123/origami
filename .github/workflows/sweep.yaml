@@ -1,34 +1,12 @@
 name: sweep
-# Started by hand. Compiles many cores, or one core with many seeds, and proves the best program of each job.
-on:
-  workflow_dispatch:
-    inputs:
-      cores: { description: 'Names from cores/pool.json as a JSON list. Empty: every core that has a shell', default: '' }
-      starts: { description: 'First seed of each job, as a JSON list', default: '[1]' }
-      count: { description: 'Seeds in each job', default: '2' }
-      ladder: { description: 'The same fixed steps for every core, see programs/sweep.py. Seeds and sheets are not used', type: boolean, default: false }
-      sheets: { description: '2 spreads each core over two sheets', default: '1' }
-env:
-  OSS_CAD: '2026-12-24'
+on: { workflow_dispatch: {} }
+permissions: { contents: read, actions: read }
+env: { OSS_CAD: '2026-12-24' }
 jobs:
-  list:
+  dbg:
     runs-on: ubuntu-26.04
-    outputs: { cores: '${{ steps.list.outputs.cores }}' }
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        env: { CORES: '${{ inputs.cores }}' }
-        run: |
-          python3 -c "import json,os; print('cores=' + (os.environ['CORES'] or json.dumps([c['name'] for c in json.load(open('cores/pool.json'))['cores'] if c['shell']])))" >> $GITHUB_OUTPUT
-  sweep:
-    needs: list
-    runs-on: ubuntu-26.04
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        core: ${{ fromJSON(needs.list.outputs.cores) }}
-        start: ${{ fromJSON(inputs.starts) }}
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { include: [ { core: spdif_rx_benpayne, abc: 'false' }, { core: spdif_rx_benpayne, abc: 'true' } ] } }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -37,35 +15,4 @@ jobs:
       - uses: YosysHQ/setup-oss-cad-suite@v4
         with: { version: '${{ env.OSS_CAD }}', github-token: '${{ secrets.GITHUB_TOKEN }}' }
       - run: $(cat python_path) cores/fetch.py ${{ matrix.core }}
-      - env: { START: '${{ matrix.start }}', COUNT: '${{ inputs.count }}', SHEETS: '${{ inputs.sheets }}', NAME: '${{ matrix.core }}' }
-        run: $(cat python_path) programs/sweep.py $NAME ${{ inputs.ladder && '--ladder --minutes 40' || '--seeds $START-$((START + COUNT - 1)) --minutes 40 --sheets $SHEETS' }}
-      - name: The netlist that was compiled and proved does what the source does
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          sh .github/iverilog.sh
-          mkdir -p programs/build && $(cat python_path) test/compiler/source.py $NAME 2>&1 | tee programs/build/source_$NAME.txt || true
-          $(cat python_path) test/compiler/reader.py $NAME 2>&1 | tee programs/build/slang_$NAME.txt || true
-          $(cat python_path) test/compiler/alive.py $NAME 2>&1 | tee programs/build/alive_$NAME.txt || true
-      - name: The best program on the chip's RTL, with the bench of the core
-        env: { NAME: '${{ matrix.core }}' }
-        run: |
-          if [ -f programs/build/$NAME.json ]; then
-            $(cat python_path) -m pip install -q -r test/requirements.txt
-            $(cat python_path) test/pool/run.py $NAME 2>&1 | tee programs/build/chip_$NAME.txt || true
-          fi
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: 'sweep-${{ matrix.core }}-${{ matrix.start }}'
-          path: |
-            programs/build/*.json
-            programs/build/chip_*.txt
-            programs/build/source_*.txt
-            programs/build/slang_*.txt
-            programs/build/alive_*.txt
-            build/proof
-      - name: Red if a try ended with a fault of the compiler, which would look like a core that does not fit
-        run: |
-          python3 -c "import glob, json, sys; bad = [(d['name'], x) for d in (json.load(open(f)) for f in glob.glob('programs/build/sweep_*.json')) for x in d['faults']]; print(*bad, sep='\n'); sys.exit(bool(bad))"
-      - name: Red if the netlist is not the source
-        run: "! grep '^WRONG\\|^DEAD' programs/build/source_*.txt programs/build/slang_*.txt programs/build/alive_*.txt"
+      - run: timeout 700 $(cat python_path) hang.py ${{ matrix.core }} '{"seed": 1, "abc": ${{ matrix.abc }}}' || true
