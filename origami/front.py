@@ -3,7 +3,9 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 
 from types import SimpleNamespace
 
@@ -65,10 +67,13 @@ def plain(path):
     folder, name = (path, '') if os.path.isdir(path) else os.path.split(path)
     link = os.path.join(CACHE, 'links', hashlib.sha256(folder.encode()).hexdigest()[:16])
     if not os.path.isdir(link):                 # a folder of links and not one link: a file can have such a name too
-        os.makedirs(link, exist_ok=True)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        new = tempfile.mkdtemp(dir=os.path.dirname(link))
         for x in os.scandir(folder):
             for n in {x.name, re.sub(r'[^\w.+-]', '_', x.name)}:
-                if not os.path.lexists(os.path.join(link, n)): os.symlink(x.path, os.path.join(link, n))
+                if not os.path.lexists(os.path.join(new, n)): os.symlink(x.path, os.path.join(new, n))
+        try: os.rename(new, link)               # complete at once: other processes may want the same folder at this moment
+        except OSError: shutil.rmtree(new)      # and one of them was faster
     return os.path.join(link, re.sub(r'[^\w.+-]', '_', name)) if name else link
 
 
@@ -311,7 +316,8 @@ def silent(script, files):
             out.append(re.sub(r'[^\n]', ' ', text[m.start():end])); at = end
         folder = os.path.join(CACHE, 'silent', hashlib.sha256((f + text).encode()).hexdigest()[:16]); os.makedirs(folder, exist_ok=True)
         copy = os.path.join(folder, os.path.basename(plain(f)))
-        with open(copy, 'w') as g: g.write(''.join(out) + text[at:])
+        with open(part(copy), 'w') as g: g.write(''.join(out) + text[at:])
+        os.replace(part(copy), copy)
         script = script.replace(plain(f), copy).replace('read_verilog -sv ', f'read_verilog -sv -I{os.path.dirname(plain(f))} ')
     return script
 
