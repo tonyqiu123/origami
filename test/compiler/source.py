@@ -19,8 +19,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'programs')]
 from build import cores, sources                                                      # noqa: E402  programs/build.py
+from origami import pads                                                              # noqa: E402
 from origami.aig import tool                                                          # noqa: E402
-from origami.front import YOSYS, Design, SourceError, tables, yosys_json                           # noqa: E402
+from origami.front import YOSYS, Design, SourceError, includes, tables, yosys_json                 # noqa: E402
 
 BUILD = os.path.join(ROOT, 'build', 'source')
 INPUTS = {'uio_in': 8, 'ui_in': 5, 'in_data': 8, 'in_valid': 1, 'out_ready': 1}
@@ -48,12 +49,13 @@ def netlist(d, files, top, folder):
     subprocess.run([tool(YOSYS), '-q', '-p', f'read_json {folder}/gate.json; write_verilog {folder}/gate.v'], check=True)
 
 
-def bench(top, params, clocks, seed):
+def bench(top, params, clocks, seed, wired=False, reset=4):
+    """wired: a pin that the design drives has that level, as on the chip. A core with an inout port reads it there. reset: so many clocks of it"""
     r = random.Random(seed)
     hold = {n: r.choice((3, 20, 100)) for n in INPUTS}
     ins = '\n'.join(f'    reg [{w - 1}:0] {n} = 0;' for n, w in INPUTS.items())
     wires = '\n'.join(f'    wire [{w - 1}:0] a_{n}, b_{n};' for n, w in OUTPUTS.items())
-    ports = lambda x: ', '.join(['.clk(clk)', '.rst(rst)'] + [f'.{n}({n})' for n in INPUTS] + [f'.{n}({x}_{n})' for n in OUTPUTS])
+    ports = lambda x: ', '.join(['.clk(clk)', '.rst(rst)'] + [f'.{n}({"level" if wired and n == "uio_in" else n})' for n in INPUTS] + [f'.{n}({x}_{n})' for n in OUTPUTS])
     par = f' #({", ".join(f".{k}({v})" for k, v in params.items())})' if params else ''
     # a bit changes about once in `hold` clocks, away from the clock edge
     drive = '\n'.join(f'            for (i = 0; i < {w}; i = i + 1) if ($urandom(seed) % {hold[n]} == 0) {n}[i] = ~{n}[i];' for n, w in INPUTS.items())
@@ -70,15 +72,17 @@ module bench;
 {ins}
 {wires}
     integer i, k, seed = {seed}, bad = 0, compared = 0, unknown = 0;
+    wire [7:0] level; genvar w;
+    generate for (w = 0; w < 8; w = w + 1) begin : pin assign level[w] = a_uio_oe[w] === 1'b1 ? a_uio_out[w] : uio_in[w]; end endgenerate
     {top}{par} a ({ports('a')});
     gate b ({ports('b')});
     initial begin
         #1 {wake} #1 {wake}
         for (k = 0; k < {clocks}; k = k + 1) begin
-            #1 rst = k < 4;
+            #1 rst = k < {reset};
 {drive}
             #4;
-            if (k > 5) begin
+            if (k > {reset + 1}) begin
 {look}
             end
             clk = 1; #5 clk = 0;
@@ -92,9 +96,9 @@ endmodule
 
 def simulate(out, bench_file, folder, files):
     """What the bench prints. Icarus 13 refuses a few old sources that version 12 takes, so the system's own is asked if the first one in PATH says no."""
-    dirs = sorted({os.path.dirname(f) for f in files})
+    dirs = sorted({*map(os.path.dirname, files), *includes(files)[0]})
     for where in ('', '/usr/bin/'):
-        r = subprocess.run([where + 'iverilog', '-g2012', '-o', out, '-s', 'bench', *[f'-I{x}' for x in dirs], bench_file, f'{folder}/gate.v', *files], capture_output=True, text=True)
+        r = subprocess.run([where + 'iverilog', '-g2012', '-DPAD_STEP=1', '-o', out, '-s', 'bench', *[f'-I{x}' for x in dirs], bench_file, f'{folder}/gate.v', *files], capture_output=True, text=True)
         if not r.returncode: return subprocess.run([where + 'vvp', '-n', out], cwd=tables(files)[1], check=True, capture_output=True, text=True).stdout
         if not os.path.exists('/usr/bin/iverilog'): break
     raise subprocess.CalledProcessError(r.returncode, 'iverilog', r.stdout, r.stderr)
@@ -104,16 +108,21 @@ def check(name, core, clocks):
     """(right, one line about it)"""
     top, files = sources(core)
     if 'clock_pin' in core: return None, 'skipped, its clock is a pin'
-    d = Design(files, top, core['parameters'])
+    return same(name, top, files, core['parameters'], clocks)
+
+
+def same(name, top, files, params, clocks):
+    d = Design(files, top, params)
     folder = os.path.join(BUILD, name); os.makedirs(folder, exist_ok=True)
     clock = {b for p, (way, bits) in d.ports.items() if way == 'input' and p not in ('clk', 'rst') for b in bits}
     past = [dict(d.ffs)[q] for n, bits in d.regs.items() if n.endswith('.was') for q in bits]
+    d.reset_state()
     if any(b in clock for b in past): return None, 'skipped, one of its clocks is a pin'
     netlist(d, files, top, folder)
     total = [0, 0, 0]; first = ''
     for seed in (1, 2, 3):
         tb = f'{folder}/bench{seed}.v'
-        with open(tb, 'w') as f: f.write(bench(top, core['parameters'], clocks, seed))
+        with open(tb, 'w') as f: f.write(bench(top, params, clocks, seed, pads.needed(files), max(4, d.reset_clocks)))
         out = simulate(f'{folder}/sim', tb, folder, files)
         m = re.search(r'result bad (\d+) compared (\d+) unknown (\d+)', out)
         total = [a + int(b) for a, b in zip(total, m.groups())]

@@ -253,7 +253,9 @@ Details that a design may depend on:
 - **A clock that the design makes itself**, such as `clk` divided by two. Its flip-flops act in the same virtual clock as the register that makes it, exactly as in the source.
   The clock must come straight out of a register on `clk`, and flip-flops on it may read only inputs and registers on that same clock. The compiler refuses everything else.
 - **Unknown values.** Where the source says `x`, the program uses 0. The same holds for an index past the end of a vector.
-- **`inout` ports** are not supported. The shell has a value and an enable for each pin.
+- **`inout` ports.** The shell has a value, an enable and a level for each pin, and a core with an `inout` port has one wire for all three. An `origami_pad` in the shell joins the two, and the core stays as it is
+  ([origami/pad.v](origami/pad.v)). The compiler finds the enable in the places where the source says `z`, also behind registers. While the core drives the wire it reads the pin, like everybody else on it.
+  If two places of a core drive the wire at once, 0 wins. Two pads cannot share a wire, and a wire inside the core that has two drivers and is no pin is refused.
 
 What the pins do, exactly: at virtual clock edge k the design has state S(k) and sees inputs I(k). The pins then show the module's
 outputs for S(k) and I(k), a fixed number of chip clocks after the edge and never more than one virtual clock later. This is what a Verilog simulation shows, plus a constant delay.
@@ -559,15 +561,14 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 
 All of them are proved. Of 36 open cores that went through the same fixed steps, 30 fit and are proved, and 27 of these pass on the chip. VERIFIED.md has a row for each of the 36.
 
-**What a second sheet buys.** The same Verilog, spread over two sheets that run in step:
+**What a second sheet buys.** The same Verilog, spread over two sheets that run in step. Four of the 36 open cores fit only that way. The shortest programs of [the search](https://github.com/tonyqiu123/origami/actions/runs/51837353033):
 
 | Core | One sheet | Two sheets | Allowed |
 |---|---|---|---|
-| 1-Wire controller (sockit_owm) | 89 | 47 | 60 |
-| JTAG target (ours) | 46 | 25 | 50 |
-| UART (alexforencich) | 26 | 14 | 65 |
-| SPI target (ours) | 24 | 12 | 25 |
-| SWD target (ours), pages | 37 | 23 | 60 |
+| 1-Wire controller (sockit_owm) | 74, pages | 44 | 60 |
+| CAN bit timing (wangxuan), pages | 51 | 38 | 48 |
+| SPI target with registers (opensatellite), pages | 37 | 27 | 30 |
+| WS2812 driver (splinedrive), pages | 12 | 10 | 10 |
 
 - **Wiring cost.** 9 wires each way, and 3 flip-flops and an 8 bit multiplexer in each sheet. In synthesis and in the layout it is too small to see.
 - **Latency.** What one sheet writes in word k, the other reads from word k + 1. That is the rule inside one sheet too.
