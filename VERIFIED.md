@@ -39,6 +39,16 @@ level of the inputs (SPEC.md section 9, step 1). It is about the program words t
 This table is made by `python programs/table.py` from the files in `programs/`. The two halves of the open UART alone, with all their ports on pins, serve the authors' own benches below: `uart_rx` 17 words, `uart_tx` 23, both proved
 (`python test/upstream/run_uart.py --make`).
 
+Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
+
+The commands of README.md and the example of `docs/programs.md` run as they are written, taken out of the two files, in the `quick_start` job of the `prove` workflow. It is a design that the compiler had not seen:
+16 words a pass, proved, and on the chip's RTL 14 pulses for the digits 3, 0 and 1. All of it takes less than ten minutes, with the open UART and the tests of the chip
+([first run](https://github.com/tonyqiu123/origami/actions/runs/51815717248)).
+
+The kept files `programs/NAME.json` are also proved as they are, without compiling: `python programs/build.py --published`. So a later change in the compiler
+cannot change or break them. The same command moves pins as in `programs/together.json` and proves the moved programs. `python test/compiler/planted_file.py` damages
+a kept file in 8 ways, and all 8 are rejected.
+
 ### All 36 open cores
 
 We took 36 open cores from GitHub and gave each the same fixed steps, by `programs/sweep.py --ladder`: one sheet, then pages, then the CRC unit, then both sheets, then both sheets with pages, at most 40 minutes for each step. It stops at the first
@@ -144,16 +154,6 @@ So 31 cores were new to us, and 19 of them fit. This row is the fairest, because
 second order that finishes one result after the other, and if all places are taken it gives a value up and computes it again later. This core then fits on one sheet, with 176 slots of 256 for a slow protocol ([run](https://github.com/tonyqiu123/origami/actions/runs/51974593296)). It still does not fit into 60, so the table above stays as it is.
 `python test/compiler/places.py` tests the new order with invented programs, and with a design that leaves seven places and gets no program from the first order alone.
 
-Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
-
-The commands of README.md and the example of `docs/programs.md` run as they are written, taken out of the two files, in the `quick_start` job of the `prove` workflow. It is a design that the compiler had not seen:
-16 words a pass, proved, and on the chip's RTL 14 pulses for the digits 3, 0 and 1. All of it takes less than ten minutes, with the open UART and the tests of the chip
-([first run](https://github.com/tonyqiu123/origami/actions/runs/51815717248)).
-
-The kept files `programs/NAME.json` are also proved as they are, without compiling: `python programs/build.py --published`. So a later change in the compiler
-cannot change or break them. The same command moves pins as in `programs/together.json` and proves the moved programs. `python test/compiler/planted_file.py` damages
-a kept file in 8 ways, and all 8 are rejected.
-
 ### How much luck is in a program's length?
 
 `python programs/sweep.py spi_master_nandland --seeds 1-64`, in 8 parts ([run](https://github.com/tonyqiu123/origami/actions/runs/51839840887)). 30 words are allowed.
@@ -219,7 +219,7 @@ a pin, and accepted in 0, 1, 4 and 7. The test now tries every page and wants at
 
 ### Compiler bugs found so far
 
-The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Ten faults of the compiler have been found, all are
+The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Eleven faults of the compiler have been found, all are
 fixed, and `python test/compiler/counterexamples.py` keeps a case for each of the first three.
 
 | Fault | Found by | Would 200 random states have shown it? |
@@ -234,6 +234,7 @@ fixed, and `python test/compiler/counterexamples.py` keeps a case for each of th
 | A bit of a register that is always 1, in a byte that is loaded as a whole, was 0 in the starting state | the compiler's own check, in an open UART controller that was drawn by lot ([run](https://github.com/tonyqiu123/origami/actions/runs/51930578145)) | yes. No program came out for that core. Now it has 17 words and is proved ([run](https://github.com/tonyqiu123/origami/actions/runs/51935316161)) |
 | Sources in a folder whose name has a space or another sign that Yosys does not take are read through links. Several processes made these links at the same time, and some failed, so the search lost a few of its tries without a word | a comparison of two versions of the compiler ([run](https://github.com/tonyqiu123/origami/actions/runs/51969660224), red because we stopped it) | no, but no wrong program came of it. Eight processes at once failed in 86 of 800 calls before, and in 0 of 800 after |
 | The compiler tries several places for the registers of a design. A finished program did not keep a copy of its own places, so after the next try the check and the proof looked at the wrong unused bits, and rejected a program that was right | the compiler's own check, in an open I2C core that was drawn by lot ([run](https://github.com/tonyqiu123/origami/actions/runs/51985373994)) | yes, and no wrong program came of it. The same program is accepted now ([run](https://github.com/tonyqiu123/origami/actions/runs/51985479295)) |
+| A load may run after other operations on the same register and undo them. A copy of a byte onto itself, with one new bit, was taken for such a load. So a register that either shifts or takes one bit was shifted in both cases | the search over all open cores ([run](https://github.com/tonyqiu123/origami/actions/runs/51990885142)): no program for `spireg_opensatellite` any more. The kept program is older and right | yes. With the rule corrected the core has a program again, and `shift_or_sample` in `test/compiler/clocks.v` is a small design that needs it ([run](https://github.com/tonyqiu123/origami/actions/runs/51995190635)) |
 
 The names of the registers in a program file are for people. For a core with an asynchronous reset they were made up by Yosys, also in the kept `spi_master_nandland`. Now they are those of the source. The programs did not change.
 
@@ -561,6 +562,10 @@ Earlier rounds, for the other 17 cores, had found these. They got through or wer
 - The bench for eight cores with pulses on their wires looked at the link too late in a clock. In an ordinary simulator nobody could see it. On the chip a byte can come at any time in a clock of the design, and there
   the bench missed every byte. Now each of the eight also has to pass with a link that acts late.
 - Three scenes were wrong themselves: one gave the CAN host 0.05 bit less time than it needs, one had too few bytes for links of 16, and one said that it compares 196 samples of S/PDIF and compared 150.
+
+**A red run without a fault in the chip.** A new program for our USB receiver was proved, and on the chip one byte of 3,012 packets was missing ([run](https://github.com/tonyqiu123/origami/actions/runs/51987121311), job `on_chip (usb_receiver)`). The chip had sent it. The byte came in the very picosecond in which
+the clock of the bench rises. The small module that joins the bench and the chip (`shell_wrapper` in `origami/wrap.py`) already saw it and handed it over, and the bench had not seen it yet. We printed each such coincidence: there was one in the whole run, and it was this byte
+([run](https://github.com/tonyqiu123/origami/actions/runs/51995060929)). Now what a link offers stands still when that clock rises, and the same program passes. The real host port is not touched by this: a host reads over SPI how many bytes wait, and takes no more than that.
 
 **What two agents found that one would not.**
 

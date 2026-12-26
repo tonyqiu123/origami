@@ -52,7 +52,7 @@ def main():
     print(head + '\n' + row)
     if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(head + '\n' + row + '\n')
     os.makedirs(os.path.join(HERE, 'build'), exist_ok=True)
-    out = {'name': name, 'protocol': core['protocol'], 'role': core['role'], 'allowed': allowed, 'step': s.step, 'best': b, 'proved': proved, 'why': s.why, 'not_proved': s.not_proved, 'tries': s.tries}
+    out = {'name': name, 'protocol': core['protocol'], 'role': core['role'], 'allowed': allowed, 'step': s.step, 'best': b, 'proved': proved, 'why': s.why, 'not_proved': s.not_proved, 'faults': s.faults(), 'tries': s.tries}
     json.dump(out, open(os.path.join(HERE, 'build', f"sweep_{name}_{lo}.json"), 'w'), indent=1)
 
 

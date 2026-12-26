@@ -32,6 +32,9 @@ def common(errors):
     return min(max(kinds.values(), key=len))[1]
 
 
+OURS = ('CompileError', 'SourceError', 'ValueError')     # errors about the design. Any other one is a fault of the compiler
+
+
 class Search:
     """known: options of build() that hold for every try. allowed: the most words in a pass, or None."""
 
@@ -54,6 +57,7 @@ class Search:
 
     def short(self, n): return self.allowed is None or n <= self.allowed
     def good(self): return sorted((t for t in self.tries if t[1]), key=lambda t: (0 if self.short(t[1]) else t[1], t[4], t[1], t[2]))
+    def faults(self): return sorted({t[3] for t in self.tries if t[3] and t[3].split(':')[0] not in OURS})
     def fits(self): return any(self.short(t[1]) for t in self.good()[:1])
     def pages(self): return [n for n, b in self.regs.items() if 2 <= len(b) <= 5 or n in self.ticks]
 
@@ -81,6 +85,7 @@ class Search:
 
     def prove(self):
         """Compiles the best one again, with its proof, and leaves (r, d, proof) in `made`."""
+        for x in self.faults(): self.log(f'{self.top}: FAULT of the compiler, please report it. A try ended with {x}')
         if not self.good():
             late = self.why == 'time ran out'
             last = [t for t in self.tries if t[0].get('sheets') == 2] or self.tries       # the reason why two sheets are not enough says more

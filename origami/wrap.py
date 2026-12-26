@@ -146,8 +146,14 @@ module {j['name']} (
         for (b = 0; b < 6; b = b + 1) if (own[n][8 + b]) pin_q[16 + b] <= staged[n][16 + b];
     end
     assign uio_out = pin_q[7:0], uio_oe = pin_q[15:8], uo_out = pin_q[21:16];
-    assign in_ready = rst_n & slot{link_in}.in_ready;
-    assign out_valid = o_valid[{link_out}], out_data = o_data[{link_out}];
+    // What a link has to offer is shown from the falling edge of the bench's clock on, so it stands still when that clock rises. Else a byte that comes in the same
+    // instant is there for this module and not yet for the bench, and is lost between the two
+    reg may_push = 0, may_pop = 0;
+    always @(negedge clk or negedge rst_n) if (!rst_n) begin may_push <= 0; may_pop <= 0; end else begin
+        may_push <= slot{link_in}.in_ready; may_pop <= o_valid[{link_out}];
+        if (want_push | want_pop | push | pop) begin $display("still running: a transfer of the link, at the falling edge of the bench's clock"); $fatal(1); end
+    end
+    assign in_ready = may_push, out_valid = may_pop, out_data = o_data[{link_out}];
 
 {nl.join(slots)}
 

@@ -64,5 +64,8 @@ jobs:
             programs/build/slang_*.txt
             programs/build/alive_*.txt
             build/proof
+      - name: Red if a try ended with a fault of the compiler, which would look like a core that does not fit
+        run: |
+          python3 -c "import glob, json, sys; bad = [(d['name'], x) for d in (json.load(open(f)) for f in glob.glob('programs/build/sweep_*.json')) for x in d['faults']]; print(*bad, sep='\n'); sys.exit(bool(bad))"
       - name: Red if the netlist is not the source
         run: "! grep '^WRONG\\|^DEAD' programs/build/source_*.txt programs/build/slang_*.txt programs/build/alive_*.txt"

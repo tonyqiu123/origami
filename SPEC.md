@@ -353,7 +353,8 @@ later. Word k of a pass shows its pins 3 + k clocks after the tick. For the I2C 
   within one chip clock of a rising edge.
 - If select rises early, the part of a word, a setting or a byte that has arrived is thrown away. What was complete has been done.
 - Operation 6 takes a byte out of the link at the first rising edge of that byte. A transfer that ends in the middle of a byte loses it, one that ends between two bytes loses nothing.
-  An empty link gives bytes without a meaning, so the host looks at the number in the second answer byte first.
+  An empty link gives bytes without a meaning, so the host looks at the number in the second answer byte first and reads no more than that.
+  If it does read more, a byte that comes at that moment can be taken from the link without being shown.
 - A byte that is sent to a full link is lost, and taking from an empty one changes nothing.
 - **Stop a sheet before operations 1, 2 and 7.** The memory has one port, and a pass goes first. A word that is written during a pass ends up at the address that the pass reads just then,
   so the program is broken and has to be loaded again. A word that is read during a pass can be a wrong one, and the pass is not disturbed. Operation 2 is lost during a pass, and
