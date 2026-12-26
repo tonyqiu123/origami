@@ -219,7 +219,7 @@ a pin, and accepted in 0, 1, 4 and 7. The test now tries every page and wants at
 
 ### Compiler bugs found so far
 
-The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Eleven faults of the compiler have been found, all are
+The compiler is not trusted. It checks each program on 200 random states, and the proof covers all states. Twelve faults of the compiler have been found, all are
 fixed, and `python test/compiler/counterexamples.py` keeps a case for each of the first three.
 
 | Fault | Found by | Would 200 random states have shown it? |
@@ -235,6 +235,7 @@ fixed, and `python test/compiler/counterexamples.py` keeps a case for each of th
 | Sources in a folder whose name has a space or another sign that Yosys does not take are read through links. Several processes made these links at the same time, and some failed, so the search lost a few of its tries without a word | a comparison of two versions of the compiler ([run](https://github.com/tonyqiu123/origami/actions/runs/51969660224), red because we stopped it) | no, but no wrong program came of it. Eight processes at once failed in 86 of 800 calls before, and in 0 of 800 after |
 | The compiler tries several places for the registers of a design. A finished program did not keep a copy of its own places, so after the next try the check and the proof looked at the wrong unused bits, and rejected a program that was right | the compiler's own check, in an open I2C core that was drawn by lot ([run](https://github.com/tonyqiu123/origami/actions/runs/51985373994)) | yes, and no wrong program came of it. The same program is accepted now ([run](https://github.com/tonyqiu123/origami/actions/runs/51985479295)) |
 | A load may run after other operations on the same register and undo them. A copy of a byte onto itself, with one new bit, was taken for such a load. So a register that either shifts or takes one bit was shifted in both cases | the search over all open cores ([run](https://github.com/tonyqiu123/origami/actions/runs/51990885142)): no program for `spireg_opensatellite` any more. The kept program is older and right | yes. With the rule corrected the core has a program again, and `shift_or_sample` in `test/compiler/clocks.v` is a small design that needs it ([run](https://github.com/tonyqiu123/origami/actions/runs/51995190635)) |
+| A register without any effect gets no place in the chip. In a program in pages the logic of a single page could still name it, and the try stopped with an internal error, which looked like a core that does not fit | the search over large cores that were drawn by lot ([run](https://github.com/tonyqiu123/origami/actions/runs/52003335150), job `re20_ps2_joseljim`), which now names such errors and turns red | yes, and no wrong program came of it. This core is too large with and without the fault ([run](https://github.com/tonyqiu123/origami/actions/runs/52005848529)) |
 
 The names of the registers in a program file are for people. For a core with an asynchronous reset they were made up by Yosys, also in the kept `spi_master_nandland`. Now they are those of the source. The programs did not change.
 

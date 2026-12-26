@@ -675,6 +675,8 @@ class Program:
         node_addr = dict(p.addr_of_pi)
         node_inv = {}
         for q, a in L.addr.items(): node_addr[p.q_pi[q]] = a; node_inv[p.q_pi[q]] = L.inv[q]
+        # A register without any effect has no place. With the page register held, the logic can still name it, because it is not simplified in the same way. Any value will do then
+        for q in p.q_pi.keys() - set(p.live) - L.addr.keys(): node_addr[p.q_pi[q]] = isa.ONE; node_inv[p.q_pi[q]] = p.init[q] ^ 1
         unit_bits = {b for u in units for b in u.q}
         byte_home = {u.name: u.home for u in (homes_of or units)}
         units = list(units)

@@ -133,10 +133,10 @@ power grid found it. Now `power_shorts.py` compares every supply shape with ever
 before us ([1](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/1), [4](https://github.com/TinyTapeout/ttihp-cmos5l-sram-example/issues/4)). We did not switch the check off. A step before
 it proves from the memory's own GDS that the area is empty.
 
-**Eleven faults of the compiler.** Two of them gave wrong programs that a test with 200 random states had accepted, and the proof rejected them. A third one, for a design on two sheets, named the wrong sheet as the
+**Twelve faults of the compiler.** Two of them gave wrong programs that a test with 200 random states had accepted, and the proof rejected them. A third one, for a design on two sheets, named the wrong sheet as the
 one with the link, and only the proof saw it. The proof also rejected programs that were right, for two reasons: Verilog leaves a value unknown there, or the design loads a byte from an empty link and never uses it.
 Both rules are now written down and part of the proof. One fault is of the kind that a proof cannot see: for a design whose clock is a
-pin, compiler and proof both let a byte move in every virtual clock, and not once in each period of the pin. On the chip an open JTAG core gave each byte four times, and its bench noticed. The table in [VERIFIED.md](../VERIFIED.md) has all eleven.
+pin, compiler and proof both let a byte move in every virtual clock, and not once in each period of the pin. On the chip an open JTAG core gave each byte four times, and its bench noticed. The table in [VERIFIED.md](../VERIFIED.md) has all twelve.
 
 **The limits we had written down were limits of our compiler.** In the first survey 18 of 36 open cores fitted, and this text said that many do not. A closer look at the misfits showed the same thing in most of them:
 counters of 16 bits or more. The compiler used the byte unit for the lowest byte of a counter and built the others bit by bit from tables. The hardware had been able to hand the carry from one word to the next from
