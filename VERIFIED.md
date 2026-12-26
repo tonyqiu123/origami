@@ -39,6 +39,16 @@ level of the inputs (SPEC.md section 9, step 1). It is about the program words t
 This table is made by `python programs/table.py` from the files in `programs/`. The two halves of the open UART alone, with all their ports on pins, serve the authors' own benches below: `uart_rx` 17 words, `uart_tx` 23, both proved
 (`python test/upstream/run_uart.py --make`).
 
+Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
+
+The commands of README.md and the example of `docs/programs.md` run as they are written, taken out of the two files, in the `quick_start` job of the `prove` workflow. It is a design that the compiler had not seen:
+16 words a pass, proved, and on the chip's RTL 14 pulses for the digits 3, 0 and 1. All of it takes less than ten minutes, with the open UART and the tests of the chip
+([first run](https://github.com/tonyqiu123/origami/actions/runs/51815717248)).
+
+The kept files `programs/NAME.json` are also proved as they are, without compiling: `python programs/build.py --published`. So a later change in the compiler
+cannot change or break them. The same command moves pins as in `programs/together.json` and proves the moved programs. `python test/compiler/planted_file.py` damages
+a kept file in 8 ways, and all 8 are rejected.
+
 ### All 36 open cores
 
 We took 36 open cores from GitHub and gave each the same fixed steps, by `programs/sweep.py --ladder`: one sheet, then pages, then the CRC unit, then both sheets, then both sheets with pages, at most 40 minutes for each step. It stops at the first
@@ -143,16 +153,6 @@ So 31 cores were new to us, and 19 of them fit. This row is the fairest, because
 **What the second draw taught us.** One small SPI core, with 84 bits of state, got no program at all, not even a slow one. The reason was not its size: the scheduler works on many results at once, and the values on the way filled every free bit of the sheet. It now has a
 second order that finishes one result after the other, and if all places are taken it gives a value up and computes it again later. This core then fits on one sheet, with 176 slots of 256 for a slow protocol ([run](https://github.com/tonyqiu123/origami/actions/runs/51974593296)). It still does not fit into 60, so the table above stays as it is.
 `python test/compiler/places.py` tests the new order with invented programs, and with a design that leaves seven places and gets no program from the first order alone.
-
-Commands: `python cores/fetch.py NAME`, then `python programs/build.py NAME`. The build maps the tables in two ways and keeps the shorter program. The last two rows: `python test/upstream/run_uart.py --make`.
-
-The commands of README.md and the example of `docs/programs.md` run as they are written, taken out of the two files, in the `quick_start` job of the `prove` workflow. It is a design that the compiler had not seen:
-16 words a pass, proved, and on the chip's RTL 14 pulses for the digits 3, 0 and 1. All of it takes less than ten minutes, with the open UART and the tests of the chip
-([first run](https://github.com/tonyqiu123/origami/actions/runs/51815717248)).
-
-The kept files `programs/NAME.json` are also proved as they are, without compiling: `python programs/build.py --published`. So a later change in the compiler
-cannot change or break them. The same command moves pins as in `programs/together.json` and proves the moved programs. `python test/compiler/planted_file.py` damages
-a kept file in 8 ways, and all 8 are rejected.
 
 ### How much luck is in a program's length?
 
