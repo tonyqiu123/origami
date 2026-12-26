@@ -194,3 +194,15 @@ module large_memory (input wire clk, input wire rst, input wire [7:0] uio_in, ou
     end
     assign out_data = memory[at_read], out_valid = at_read != at_write, in_ready = 1, uio_out = 0, uio_oe = 0, uo_out = 0;
 endmodule
+
+// Bit 7 is always 1, so the compiler gives it no table, but it stands in a byte that loads write as a whole.
+module always_one (input wire clk, input wire rst, input wire [7:0] uio_in, output wire [7:0] uio_out, output wire [7:0] uio_oe, input wire [4:0] ui_in, output wire [5:0] uo_out,
+    input wire [7:0] in_data, input wire in_valid, output wire in_ready, output wire [7:0] out_data, output wire out_valid, input wire out_ready);
+    reg [7:0] lamps;
+    always @(posedge clk)
+        if (rst) lamps <= 8'h80;
+        else if (ui_in[0]) lamps <= 8'h93;
+        else if (ui_in[1]) lamps <= 8'he5;
+        else if (ui_in[2]) lamps <= 8'haa;
+    assign uo_out = lamps[5:0] ^ {6{lamps[6]}}, out_data = lamps, out_valid = ui_in[3], in_ready = 1, uio_out = 0, uio_oe = 0;
+endmodule

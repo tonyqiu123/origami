@@ -11,7 +11,8 @@ turns one clock of the design into a list of up to 256 small operations, and the
 
 ![A Verilog design becomes a list of 16 words, and the chip runs the list once for each clock of the design](docs/fold.svg)
 
-- **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip.
+- **New protocols need no new hardware.** Any synchronous Verilog that is small and slow enough runs, also open cores that nobody wrote for this chip. They may have `inout` pins, dividers and gated clocks of
+  their own, latches and asynchronous resets. [SPEC.md, section 5](SPEC.md), says what the compiler refuses.
 - **Timing is exact.** A program has no branches, so a pin always changes the same number of clocks after a tick.
 - **Every program is proved.** A SAT solver shows that one pass of the program does what one clock of the Verilog does, for every state and every input. The proof uses the chip's own datapath.
   Two independent readers of Verilog, Yosys and slang, must see the same circuit in the source, and that is proved too, for every program but one: slang cannot read the WS2812 driver.
@@ -37,6 +38,9 @@ All of these are proved, and pass on the chip's RTL against checkers and device 
 
 **How many open cores fit?** We took 36 from GitHub and gave each the same fixed steps, with nothing set by hand for a single core. The compiler was improved on these cores, so this says how far it has come, and not how it does on cores that it has never seen. 30 are fast enough and proved, and 27 of these pass on the chip. 3 fail
 on the chip exactly as they fail in an ordinary simulator. Of the other six, two keep more state than the chip has, three need a clock of 12 MHz or more, and one is not valid Verilog. [VERIFIED.md](VERIFIED.md) has all 36.
+
+**And cores that nobody chose?** While we worked on the compiler, a script twice drew 32 other open cores of these protocols from GitHub, and gave each one a shell by the same rules. Of these 64, 34 got a proved program that is short enough for a virtual clock
+of 1 MHz, with less time for the search than the 36 above had. They were not tried on the chip. Of the other 30, 22 are too large for the time or the memory that we gave them, and 8 are mostly not valid as hardware.
 
 Two designs run at the same time, one on each sheet. The slots each one needs, what is tight and what does not work are in [SPEC.md, section 12](SPEC.md).
 

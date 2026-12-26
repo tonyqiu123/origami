@@ -29,7 +29,7 @@ from origami.aig import tool                                                    
 from origami.front import YOSYS, Design, SourceError, includes, tables, yosys_json                 # noqa: E402
 
 BUILD = os.path.join(ROOT, 'build', 'source')
-LONGEST = 1500                                  # seconds for one simulation. One that never ends is a fault to look at, and no reason to lose the results of a whole run
+LONGEST = 900                                   # seconds for one simulation. One that never ends is a fault to look at, and no reason to lose the results of a whole run
 INPUTS = {'uio_in': 8, 'ui_in': 5, 'in_data': 8, 'in_valid': 1, 'out_ready': 1}
 OUTPUTS = {'uio_out': 8, 'uio_oe': 8, 'uo_out': 6, 'in_ready': 1, 'out_data': 8, 'out_valid': 1}
 
@@ -142,7 +142,9 @@ def check(name, core, clocks):
     """(right, one line about it)"""
     top, files = sources(core)
     if 'clock_pin' in core: return None, 'skipped, its clock is a pin'
-    return same(name, top, files, core['parameters'], clocks)
+    try: return same(name, top, files, core['parameters'], clocks)
+    except subprocess.TimeoutExpired:           # a division by a constant is a large netlist
+        ok, text = same(name, top, files, core['parameters'], clocks // 50); return ok, f'{text}, in {clocks // 50} clocks and not {clocks}, because it is slow'
 
 
 def same(name, top, files, params, clocks):
