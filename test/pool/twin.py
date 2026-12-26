@@ -14,7 +14,7 @@ section 5), so there the netlist stands for the source, and test/compiler/source
 --planted N flips one bit in N copies of each program. If the source and the chip then still agree, that bit made no difference that random inputs show. It fails if
 no flipped bit at all is noticed.
 
-The line says how many pins of the source changed. If none did and no byte was sent, the program runs once more for ten times as long. If that is still so, the line says quiet: random inputs do not
+The line says how many pins of the source changed. If none did and no byte was sent, the program runs once more for ten times as long, with one seed. If that is still so, the line says quiet: random inputs do not
 reach what the core is for, and the comparison says little. An I2C target waits for its address, for example.
 """
 import json
@@ -54,7 +54,8 @@ def bench(top, params, j, regs, clocks, seed, reset, gate, late):
     r = random.Random(seed); link_in, link_out = j.get('links', [0, 0]); hold = [r.choice((3, 20, 100)) for _ in range(13)]
     par = f' #({", ".join(f".{k}({v})" for k, v in params.items())})' if params and not gate else ''
     put = '\n'.join(f"        now = a.{n}; first = {w}'b{v}; a_z = {w}'b{z}; if (now[{w - 1}:0] !== first[{w - 1}:0]) " +
-                    (f"a.{n} = first[{w - 1}:0];" if '1' in z else f"$deposit(a.{n}, first[{w - 1}:0]);") for n, w, v, z in regs)
+                    (f"a.{n} = first[{w - 1}:0];" if '1' in z else source.deposit(n, f'first[{w - 1}:0]')) for n, w, v, z in regs)
+    away = ' '.join(source.deposit(n, f"~{w}'b{v}") for n, w, v, z in regs if '1' not in z)        # so that every always @(*) that reads only registers runs once
     flip = '\n'.join(f"        if ($urandom(seed) % {h} == 0) level[{i}] = ~level[{i}];" for i, h in enumerate(hold))
     look = '\n'.join(f"""            for (i = 0; i < {w}; i = i + 1) if (w_{n}[i] === 1'bx || w_{n}[i] === 1'bz) unknown = unknown + 1; else begin compared = compared + 1;
                 if (w_{n}[i] !== c_{n}[i]) begin bad = bad + 1; if (bad < 4) $display("clock %0d {n}[%0d]: source %b, chip %b", k, i, w_{n}[i], c_{n}[i]); end end""" for n, w in OUT.items())
@@ -108,7 +109,7 @@ module bench;
     initial begin
         #10 s_pins = ~s_pins; s_data = ~s_data; s_valid = 1; s_ready = 1; #10 s_pins = 0; s_data = 0; s_valid = 0; s_ready = 0;       // wakes every always @(*)
         #10 srst = 1; repeat ({reset}) begin #10000 sclk = 1; #10000 sclk = 0; end
-        #10 srst = 0; repeat (3) #10 begin_known;       // more than once, for a register that is the clock of another one
+        #10 srst = 0; {'#10 ' + away if away else ''} repeat (3) #10 begin_known;       // more than once, for a register that is the clock of another one
         rst = 1; #100000 rst = 0; go = 1;
         #{int(1e12 / j['most_hz']) * (clocks + 100)} $display("the chip has stopped after %0d passes", k); $finish;
     end
@@ -116,7 +117,7 @@ endmodule
 """
 
 
-def twin(name, core, clocks, planted=0):
+def twin(name, core, clocks, planted=0, seeds=(1, 2, 3)):
     """[(right, one line)], or a reason why this core is not compared."""
     if 'clock_pin' in core: return 'not compared, its clock is a pin'
     top, files = sources(core); j = json.load(open(os.path.join(PROGRAMS, name + '.json')))
@@ -133,13 +134,14 @@ def twin(name, core, clocks, planted=0):
         if fault:
             words = [(x, i) for x in spoiled.get('sheets', [spoiled]) for i in range(len(x['words']))]; x, i = r.choice(words); bit = r.randrange(64)
             x['words'][i] = f"{int(x['words'][i], 16) ^ 1 << bit:016x}"; what = f'word {i} with bit {bit} flipped'
-        for seed in (1, 2, 3) if not fault else (1,):
+        for seed in seeds if not fault else (1,):
             with open(f'{folder}/chip.v', 'w') as f: f.write(shell_wrapper(spoiled, CLOCK_HZ, j['most_hz']))
             with open(f'{folder}/bench.v', 'w') as f: f.write(bench(top, core['parameters'], j, regs, clocks, seed, max(4, d.reset_clocks), gate, core.get('same_pass')))
             dirs = sorted({*map(os.path.dirname, files), *includes(files)[0]})
             subprocess.run(['iverilog', '-g2012', '-DSIM', '-DFUNCTIONAL', '-o', f'{folder}/sim', '-s', 'bench', *[f'-I{x}' for x in dirs], f'{folder}/bench.v', f'{folder}/chip.v', *CHIP, *ref], check=True, capture_output=True, text=True)
             log = subprocess.run(['vvp', '-n', f'{folder}/sim'], cwd=tables(files)[1], capture_output=True, text=True, timeout=1500).stdout
             m = re.search(r'result bad (\d+) compared (\d+) unknown (\d+) took (\d+) sent (\d+) moved ([01]+)', log)
+            if not m and not (fault and ('the chip has stopped' in log or 'a pass was still running' in log)): raise RuntimeError('the simulation failed: ' + ' '.join(log.split())[-250:])      # so that it does not count as a planted fault that was noticed
             if not m: bad += 1; first = first or '; ' + ' '.join(log.split())[-200:]; continue
             a, b, c, e, f = map(int, m.groups()[:5]); moved |= int(m[6], 2); bad += a; compared += b; unknown += c; took += e; sent += f
             if a and not first: first = '; ' + '; '.join(re.findall(r'^clock .*', log, re.M))
@@ -158,10 +160,11 @@ def main():
         args += sorted(f[:-5] for f in os.listdir(os.path.join(ROOT, 'programs')) if f.endswith('.json') and f[:-5] in pool)[k::m]
     for n in args or json.load(open(os.path.join(ROOT, 'programs', 'settings.json'))):
         try:
-            res = twin(n, pool[n], opt['--clocks'], opt['--planted']); longer = not isinstance(res, str) and res[0][0] and not res[0][3]
-            if longer: res = twin(n, pool[n], 10 * opt['--clocks'], opt['--planted'])
+            res = twin(n, pool[n], opt['--clocks'], opt['--planted'])
+            if not isinstance(res, str) and res[0][0] and not res[0][3]: res[:1] = twin(n, pool[n], 10 * opt['--clocks'], seeds=(1,))
         except subprocess.CalledProcessError as e: res = [(False, (e.stderr or str(e))[-300:], '', True)]
         except subprocess.TimeoutExpired: res = [(False, 'the simulation did not end', '', True)]
+        except RuntimeError as e: res = [(False, str(e), '', True)]
         if isinstance(res, str): print(f'-     {n}: {res}', flush=True); continue
         ok, text, _, live = res[0]; wrong += not ok
         print(f'{"WRONG" if not ok else "ok   " if live else "quiet"} {n}: {text}', flush=True)
