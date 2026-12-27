@@ -1,47 +1,28 @@
-# Sample testbench for a Tiny Tapeout project
+# Tests of the chip
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
+They run on the RTL, and most of them on the gates of the finished layout too. They use only the chip's 24 pins, clock and reset.
 
-## Setting up
+    pip install -r requirements.txt     # and Icarus Verilog
+    make                                # the RTL
+    make GATES=yes                      # the gates: needs PDK_ROOT and the netlist of a layout as gate_level_netlist.v. The gds workflow does it after each layout
 
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
+| File | What it tests |
+|---|---|
+| `test.py` | program memory, state, links, virtual clock, lock delay, pins that change their owner, two sheets that follow each other |
+| `test_uart.py` | an open UART, compiled, loaded over the host port, both directions against a model |
+| `test_speed.py` | the same program at ten speeds from 1,200 to 300,000 baud, two at a time |
+| `test_board.py` | the script for the demo board, `tools/board/origami_board.py`, as it is |
+| `test_together.py` | two protocols at the same time, one on each sheet. The sets are in `programs/together.json` |
+| `test_asm.py`, `test_example.py` | the examples of [docs/programs.md](../docs/programs.md). `make COCOTB_TEST_MODULES=...` runs them |
 
-## How to run
+Other folders:
 
-To run the RTL simulation:
+| Folder | What it tests |
+|---|---|
+| `lockstep/` | random programs on the datapath and on a Python model of it |
+| `compiler/` | the compiler and its proofs: `source.py` and `reader.py` compare source and netlist, `planted.py` and `planted_file.py` plant faults, `counterexamples.py` keeps old faults |
+| `pool/` | `run.py`: a program on the RTL against the protocol bench of its core. `twin.py`: a program on the RTL next to its own Verilog source |
+| `power/` | the checks of the power grid must reject a layout with cut stripes and one with a via that shorts both supplies |
 
-```sh
-make -B
-```
-
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
-
-Then run:
-
-```sh
-make -B GATES=yes
-```
-
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
-
-```sh
-make -B FST=
-```
-
-This will generate `tb.vcd` instead of `tb.fst`.
-
-## How to view the waveform file
-
-Using GTKWave
-
-```sh
-gtkwave tb.fst tb.gtkw
-```
-
-Using Surfer
-
-```sh
-surfer tb.fst
-```
+A second test of the whole chip, written from [SPEC.md](../SPEC.md) without a look at the RTL, is in `checkers/chip/`. The benches of the protocols are in `cores/bench/`, their checkers in `checkers/`.
+The numbers are in [VERIFIED.md](../VERIFIED.md).

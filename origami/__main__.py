@@ -1,6 +1,6 @@
 """python -m origami build --top NAME file.v ... --clock HZ [--prove] [-o program.json]      Verilog into a program
 python -m origami build --top NAME file.v ... --clock HZ --search [-o program.json]       the same, and it looks for the options by itself
-python -m origami pack program.json[@pin=pin,...] ... -o set.ori                          programs into one file for a board
+python -m origami pack program.json[@pin=pin,clock=HZ] ... -o set.ori                      programs into one file for a board
 python -m origami list program.json                                                       print the words, in the language of the assembler
 python -m origami asm program.s -o program.json                                           a program written by hand, see origami/asm.py
 """
@@ -35,7 +35,7 @@ def main():
     l = sub.add_parser('list', help='print a program'); l.add_argument('program')
     s = sub.add_parser('asm', help='assemble a program that is written word by word'); s.add_argument('source'); s.add_argument('-o', '--out', required=True)
     k = sub.add_parser('pack', help='put programs into one file of SPI transfers for tools/board/origami_board.py')
-    k.add_argument('programs', nargs='+', metavar='PROGRAM[@PIN=PIN,...]', help='a program file, and where its pins move: can.json@ui_in[0]=ui_in[1]')
+    k.add_argument('programs', nargs='+', metavar='PROGRAM[@PIN=PIN,clock=HZ]', help='a program file, where its pins move, and the clock of the design if it is not that of the file: uart.json@ui_in[0]=ui_in[1],clock=76800')
     k.add_argument('-o', '--out', required=True); k.add_argument('--chip-clock', type=float, default=60e6, metavar='HZ')
     o = a.parse_args()
     if o.cmd == 'pack':

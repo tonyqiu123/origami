@@ -264,7 +264,7 @@
     "how": "Compile the bench with SPI_Master.v and run it, MISO is looped back from MOSI. It prints values and does not check them."
    },
    "notes": "It has no select output. The shell makes one from o_TX_Ready, which rises with the last clock edge. A flash accepts that, Motorola's SPI Block Guide does not.",
-   "details": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready, which rises together with the last clock edge. A flash accepts that (its hold time counts from the edge before), the half cycle of trail time in the Motorola SPI Block Guide is not met. spi_master_cs_nandland has a proper select. o_RX_DV is a pulse with no backpressure. The select needs a pull-up, a uio pin is not driven until the program starts.",
+   "details": "Asynchronous active-low reset. No select output in the core: the shell uses o_TX_Ready, which rises together with the last clock edge. A flash accepts that (its hold time counts from the edge before), the half cycle of trail time in the Motorola SPI Block Guide is not met. spi_master_cs_nandland has a select that rises 500 ns after the last edge. o_RX_DV is a pulse with no backpressure. The select needs a pull-up, a uio pin is not driven until the program starts.",
    "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys 0.72: 37 flip-flops"
   },
   {
@@ -281,14 +281,28 @@
    ],
    "top": "SPI_Master_With_Single_CS",
    "parameters": {
-    "SPI_MODE": 0,
+    "SPI_MODE": "MODE of the variant",
     "CLKS_PER_HALF_BIT": 2,
     "MAX_BYTES_PER_CS": 1,
     "CS_INACTIVE_CLKS": 2
    },
+   "variants": [
+    {
+     "MODE": 0
+    },
+    {
+     "MODE": 1
+    },
+    {
+     "MODE": 2
+    },
+    {
+     "MODE": 3
+    }
+   ],
    "shell": "shells/spi_master_cs_nandland.v",
    "virtual_clock_hz": 2000000,
-   "speed": "500 kHz SCK, mode 0",
+   "speed": "500 kHz SCK, modes 0 to 3",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -305,8 +319,8 @@
     "how": "Not run yet. Compile with both sources and run. MISO is looped back from MOSI. It prints values and does not check them."
    },
    "notes": "Asynchronous active-low reset. The select is on a uio pin, so it needs a pull-up until the program starts.",
-   "details": "The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop.",
-   "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys 0.72: 43 flip-flops"
+   "details": "The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop. Measured, the same in all four modes: half a period of SCK is 1000 ns, the select falls 1500 ns before the first edge, rises 500 ns after the last one, and is 1 for 1500 ns or more. The Block Guide (4.4.2, tT) asks for half a period after the last edge, so the core does not meet that in any mode. The bench goes by a flash, which asks for 3 ns. That flash knows only the modes 0 and 3. For 1 and 2 the bench uses the same times, for want of a data sheet. With MODE 2 and 3 SCK rests at 1. A uo pin is 0 until the program runs, so SCK rises once when it starts, while the select is still 1.",
+   "status": "all four modes pass their simulation against the models and checkers (bench/run.py, run 52036754574), with the select on uio[0], and the same bench on the RTL of the chip (run 52036344424). Yosys 0.72: 43 flip-flops in mode 0"
   },
   {
    "name": "spi_slave_nandland",

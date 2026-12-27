@@ -1,12 +1,12 @@
 // Shell for the SPI_Master_With_Single_CS core of github.com/nandland/spi-master (MIT), core unchanged.
-// SPI controller with its own select, mode 0, one byte for each select. SCK = clk / 4, 500 kHz at clk = 2 MHz.
+// SPI controller with its own select, one byte for each select. MODE is the SPI mode, 0 to 3. SCK = clk / 4, 500 kHz at clk = 2 MHz.
 // o_RX_DV is a one clock pulse with no backpressure: a received byte is lost if out_ready is 0 then.
 // Pins: sck = uo_out[0], mosi = uo_out[1], cs_n = uio[0], miso = ui_in[0].
 // cs_n is always driven once the program runs. It needs a pull-up: from chip reset until then a uio pin is not driven, and a uo pin
-// would be 0, which selects the other side.
+// would be 0, which selects the other side. With MODE 2 and 3 sck rests at 1, so it rises once when the program starts, while cs_n is 1.
 `default_nettype none
 
-module spi_master_cs_nandland (
+module spi_master_cs_nandland #(parameter MODE = 0) (
     input  wire       clk,
     input  wire       rst,
     input  wire [7:0] uio_in,
@@ -31,7 +31,7 @@ module spi_master_cs_nandland (
     assign in_ready = idle;
 
     SPI_Master_With_Single_CS #(
-        .SPI_MODE         (0),
+        .SPI_MODE         (MODE),
         .CLKS_PER_HALF_BIT(2),
         .MAX_BYTES_PER_CS (1),
         .CS_INACTIVE_CLKS (2)

@@ -688,6 +688,37 @@ def spi_controller(late_select=False, broken=None):
     return out
 
 
+# n is the number of edges of SCK that this select has had, without one that comes just now. was is the level of SCK one clock ago.
+SCK_EDGES = """
+reg was = 0;
+reg [4:0] n = 0;
+wire moved = o_uo_out[0] != was;
+always @(posedge clk) begin was <= o_uo_out[0]; n <= o_uio_out[0] ? 0 : n + moved; end"""
+
+
+def spi_modes():
+    """A controller with a parameter MODE, in all four modes of the Block Guide, 4.4. The faults of spi_controller() are in mode 0 only.
+    With CPHA = 1 the last edge of SCK is the one at which the last bit is taken, so a select that rises with it is worse there than with CPHA = 0."""
+    out = {}
+    for mode in range(4):
+        cpol, cpha = mode >> 1, mode & 1
+        if mode:
+            out[f"none, MODE {mode}"] = (mode, None, {})
+        for other in range(4):
+            if other != mode:       # SCK rests at the wrong level, or MOSI moves at the edge at which it is taken
+                out[f"MODE {other} on a bus of mode {mode}"] = (mode, r"spi\.setup" if other >> 1 == cpol else r"spi\.idle", {"parameters": f"MODE = {other}"})
+        out |= {
+            f"mode {mode}, the select rises with the last edge of SCK": (mode, r"spi\.trail: select ends 0\.0 ns", {
+                "extra": SCK_EDGES, "uio_out": "{o_uio_out[7:1], o_uio_out[0] || n == 15 && moved}"}),
+            f"mode {mode}, the select falls with the first edge of SCK": (mode, r"spi\.lead: first clock edge 0\.0 ns", {
+                "extra": SCK_EDGES, "uio_out": "{o_uio_out[7:1], o_uio_out[0] || n == 0 && !moved}"}),
+            # Half a period too early each bit is the one before it. With CPHA = 1 the first one comes from a wire that nobody drives yet, a 1.
+            f"mode {mode}, takes MISO half a period of SCK too early": (mode, r"received \[150, 180" if cpha else r"received \[22, 52", {
+                "extra": "reg [1:0] way = 3; always @(posedge clk) way <= {way[0], ui_in[0]};", "c_ui_in": "{ui_in[4:1], way[1]}"}),
+        }
+    return out
+
+
 # MOSI or MISO as it was in the clock of SCK before
 BIT_LATE = "reg [1:0] was = 0; always @(posedge ui_in[0]) was[0] <= %s; always @(negedge ui_in[0]) was[1] <= was[0];"
 FIRST_CLOCK = "reg seen = 0; always @(negedge ui_in[0] or posedge ui_in[2]) seen <= !ui_in[2];"
@@ -772,7 +803,7 @@ FAULTS |= {
         f"the core as it is: it fails when the line comes {n} clocks later too": (0, fails("uart8_hell03end"), {
             "extra": f"reg [{n - 1}:0] late = -1; always @(posedge clk) late <= {{late[{n - 2}:0], ui_in[0]}};", "c_ui_in": f"{{ui_in[4:1], late[{n - 1}]}}"}) for n in (20, 40)},
     "spi_master_nandland": spi_controller(late_select=True),
-    "spi_master_cs_nandland": spi_controller(),
+    "spi_master_cs_nandland": spi_controller() | spi_modes(),
     "spi_module_janschiefer": spi_controller(broken=fails("spi_module_janschiefer")),
     "spi_slave_nandland": spi_target("uio_out", True, "spi_target_reference.v", fails("spi_slave_nandland")),
     "spireg_opensatellite": spi_target("uo_out", False),
