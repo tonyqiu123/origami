@@ -39,7 +39,7 @@ Scores are 1 to 5 and are our judgement, not measurements.
 | Criterion (weight) | A. Bit engines with shared CRC, line coder, clock recovery | B. Patch bay of protocol blocks | C. Folded Verilog |
 |---|---|---|---|
 | Flexibility (3) | 4: any protocol you can write in its assembly | 3: limited by the blocks we thought of | 5: any synchronous logic that fits |
-| Protocols reached (2) | 5: USB and 10BASE-T are natural | 5: fastest of the three | 4: needs care at 10 Mbit/s |
+| Protocols reached (2) | 5: USB and 10BASE-T are natural | 5: fastest of the three | 4: needs care at 10 Mbit/s. We now know that it does not reach that |
 | Stands out (3) | 1: at least eight public entries already do this | 4 | 5: not found in about 100 public entries |
 | Verification story (2) | 3: programs are tested | 3 | 5: programs are proved against their source |
 | Fits the time we have (2) | 5 | 2: many different blocks, hard to route | 4: small regular RTL, large compiler |
@@ -459,7 +459,7 @@ slots on states they are not in. The first needs a cheap compare. The second is 
 Section 12 has the measured numbers for each of them, and says which are proved and which have run on the chip's RTL.
 
 **Left out.** 10BASE-T has 6 chip clocks a bit, too few for a useful receiver. An open CAN controller needs 490 flip-flops and memory, more than two sheets have, so we wrote a small one.
-Open cores for USB and S/PDIF look at the wire 12 to 48 million times a second, which leaves 1 to 5 slots for a pass. The open SWD target that we found has 515 flip-flops, so SWD is ours too. A USB device needs an answer within a
+Open cores for USB and S/PDIF look at the wire 12 to 60 million times a second, which leaves 1 to 5 slots for a pass. The open SWD target that we found has 515 flip-flops, so SWD is ours too. A USB device needs an answer within a
 few bit times, and that has not been built.
 
 **Whose cores.** Most of the Verilog is other people's, unchanged, and is listed in `cores/pool.json`. Where no open core fits, there are small cores of our
@@ -508,8 +508,8 @@ failed build, not a wrong chip.
 **What the proof missed.** Step 0 was added after a fault. The compiler and the proof share the step that turns Verilog into a netlist. That step treated a clock made by the
 design one virtual clock too late, so the proof of an open I2S receiver was right about the wrong circuit. Its bench on the chip showed it: every byte was two bits off. One bit
 came from this, the other from pins shown one virtual clock late (section 5). The step is corrected, and the simulation of step 0 must reject the old version on every push. The proof with a second reader came later. It would not have
-seen this fault, because both readers go through that step. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the cores we
-compiled, only three do: this one, and an open SPI target and an open JTAG target whose clocks are pins. Later the simulation found the same kind of fault in the other way: for a latch that follows `clk`,
+seen this fault, because both readers go through that step. A design whose flip-flops are all on the rising edge of `clk` does not go through that step. Of the 40 open
+cores in our table six go through it, and of the programs that we keep only the one of an open JTAG target, whose clock is a pin. Later the simulation found the same kind of fault in the other way: for a latch that follows `clk`,
 and we found one more by reading, for a reset that a pin can end between two clocks. [VERIFIED.md](VERIFIED.md) has both. No program that we keep was wrong.
 
 **How AI is used.** Claude Code designed and wrote this project, at tonyqiu123's request. The write-up says so in its first section.
@@ -565,7 +565,7 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 | Low-speed USB receiver, 1.5 Mbit/s | **ours**, 4 pages | 1 | 21 | 40 | 51 | passes, 3012 packets |
 | I2S transmit | matejgomboc, unchanged | 1 | 15 | 30 | 15 | passes |
 | I2S receive | matejgomboc, unchanged | 1 | 10 | 234 | 10 | passes |
-| 1-Wire controller | sockit_owm, unchanged | 2 | 44 | 60 | 88 | passes |
+| 1-Wire controller | sockit_owm, unchanged | 2 | 43 | 60 | 86 | passes |
 | PS/2 host, receive | jku, unchanged | 1 | 11 | 60 | 11 | passes |
 | MDIO controller, 250 kHz clock | alexforencich, unchanged | 1 | 51 | 60 | 51 | passes |
 | TM1637 display controller | alangarf, unchanged, 15 pages | 1 | 20 | 60 | 104 | passes |
@@ -576,15 +576,16 @@ needs. "On the chip" means that the compiled program passed its protocol bench o
 | Quadrature decoder | swaathir0105, unchanged | 1 | 10 | 60 | 10 | passes |
 | Servo PWM | GhlHub, unchanged | 1 | 16 | 60 | 16 | passes |
 
-All of them are proved. Of 36 open cores that went through the same fixed steps, 30 fit and are proved, and 27 of these pass on the chip. VERIFIED.md has a row for each of the 36.
+All of them are proved. Of 40 open cores that went through the same fixed steps, 30 fit and are proved, and 27 of these pass on the chip. VERIFIED.md has a row for each of the 40.
 
-**What a second sheet buys.** The same Verilog, spread over two sheets that run in step. Four of the 36 open cores fit only that way. The shortest programs of [the search](https://github.com/tonyqiu123/origami/actions/runs/51837353033):
+**What a second sheet buys.** The same Verilog, spread over two sheets that run in step. In [the search](https://github.com/tonyqiu123/origami/actions/runs/51996631788) five of the 40 open cores fitted only that way. The shortest programs:
 
 | Core | One sheet | Two sheets | Allowed |
 |---|---|---|---|
-| 1-Wire controller (sockit_owm) | 74, pages | 44 | 60 |
+| 1-Wire controller (sockit_owm) | 74, pages | 43 | 60 |
 | CAN bit timing (wangxuan), pages | 51 | 38 | 48 |
-| SPI target with registers (opensatellite), pages | 37 | 27 | 30 |
+| SPI target with registers (opensatellite) | 37, pages | 28 | 30 |
+| SPI target (nandland). It fails its bench, here and in a simulator | 32, pages | 20 | 30 |
 | WS2812 driver (splinedrive), pages | 12 | 10 | 10 |
 
 - **Wiring cost.** 9 wires each way, and 3 flip-flops and an 8 bit multiplexer in each sheet. In synthesis and in the layout it is too small to see.

@@ -3,6 +3,8 @@
 Every number here comes from a command in this repository, or from a named file of the PDK. Estimates are marked as estimates.
 Tools: Yosys 0.72, Icarus Verilog 13, cocotb 2.1.0 (1.9.2 for the upstream benches), Python 3.12. Dates are 2026.
 The `prove` workflow runs the same commands on every push.
+Some of the runs that are linked here are red or stopped. A run that shows a fault ends in red, and so does a search or an experiment if one of its many jobs fails. The number that we quote is in the job that the text names. What counts for the chip as it is now
+are the last runs of [prove](https://github.com/tonyqiu123/origami/actions/workflows/prove.yaml?query=branch%3Amain) and [gds](https://github.com/tonyqiu123/origami/actions/workflows/gds.yaml?query=branch%3Amain) on `main`, and those have to be green.
 
 ## Programs proved equal to their source
 
@@ -49,21 +51,25 @@ The kept files `programs/NAME.json` are also proved as they are, without compili
 cannot change or break them. The same command moves pins as in `programs/together.json` and proves the moved programs. `python test/compiler/planted_file.py` damages
 a kept file in 8 ways, and all 8 are rejected.
 
-### All 36 open cores
+### All 40 open cores
 
-We took 36 open cores from GitHub and gave each the same fixed steps, by `programs/sweep.py --ladder`: one sheet, then pages, then the CRC unit, then both sheets, then both sheets with pages, at most 40 minutes for each step. It stops at the first
+We took 40 open cores from GitHub and gave each the same fixed steps, by `programs/sweep.py --ladder`: one sheet, then pages, then the CRC unit, then both sheets, then both sheets with pages, at most 40 minutes for each step. It stops at the first
 program that is short enough. Nothing is set by hand for a single core. The compiler was improved on these cores, so this table says how far it has come, and not how it does on a core that it has never seen. That is what the hold-out test is for.
+Four of them were left out of our first tables, which counted 36: they have `inout` pins of their own, and the compiler could not take them then. It takes them now, and none of the four fits: `i2c_master_chance189`, `usb_keyboard_wangxuan` and the two `cometisland` cores.
 
-36 open cores: 30 fit and are proved, 27 of these pass on the chip, and 3 fail there with the fault that their source has in an ordinary simulator ([run](https://github.com/tonyqiu123/origami/actions/runs/51837353033)). The table is made by `python programs/survey.py`. The bench for `can_level_bit_wangxuan` was written after the search, and ran later on the program that the search had found ([run](https://github.com/tonyqiu123/origami/actions/runs/51863892448)).
+40 open cores: 30 fit and are proved, 27 of these pass on the chip, and 3 fail there with the fault that their source has in an ordinary simulator ([run](https://github.com/tonyqiu123/origami/actions/runs/51996631788), and [a later one](https://github.com/tonyqiu123/origami/actions/runs/52023141505) for `spdif_rx_benpayne`, which had not got a single try in the first: the thirteenth fault of the table below). The table is made by `python programs/survey.py`.
 
 | Protocol | Core | Role | Slots, longest pass | Step of the ladder | Fits and proved | Bench on the chip |
 |---|---|---|---|---|---|---|
-| 1-Wire | sockit_owm_freecores | master | 44 of 60 | 4: two sheets | yes | passes |
+| 1-Wire | one_wire_rx_cometisland | slave, receive only | 18 of 2 | 5: two sheets, pages by `core.bit_idx` | no, see below |  |
+| 1-Wire | one_wire_tx_cometisland | master, transmit only | 17 of 1 | 5: two sheets, pages by `core.state` | no, see below |  |
+| 1-Wire | sockit_owm_freecores | master | 43 of 60 | 4: two sheets | yes | passes |
 | CAN | can_level_bit_wangxuan | bit timing | 38 of 48 | 5: two sheets, pages by `core.stat` | yes | passes |
-| CAN | can_top_wangxuan | controller | none of 48 | 5 | no, see below |  |
+| CAN | can_top_wangxuan | controller | none of 48 | 0 | no, see below |  |
 | differential Manchester | diff_manchester_decoder_alxlcv | receive | 14 of 60 | 1 | yes | passes |
 | differential Manchester | diff_manchester_encoder_alxlcv | transmit | 5 of 60 | 1 | yes | passes |
-| I2C | i2c_master_alexforencich | controller | 140 of 150 | 1 | yes | passes |
+| I2C | i2c_master_alexforencich | controller | 141 of 150 | 1 | yes | passes |
+| I2C | i2c_master_chance189 | controller | 181 of 150 | 5: two sheets | no, see below |  |
 | I2C | i2c_slave_alexforencich | target | 32 of 50 | 2: pages by `core.state_reg` | yes | passes |
 | I2S | i2s_top_rx_matejgomboc | receive, makes the clock | 10 of 234 | 1 | yes | passes |
 | I2S | i2s_top_tx_matejgomboc | transmit, clock from the other side | 15 of 30 | 1 | yes | passes |
@@ -72,49 +78,54 @@ program that is short enough. Nothing is set by hand for a single core. The comp
 | MDIO | mdio_master_alexforencich | controller | 51 of 60 | 1 | yes | passes |
 | PS/2 | ps2_controller_jku | host, receive only | 11 of 60 | 1 | yes | passes |
 | quadrature | quad_decoder_swaathir | receive | 10 of 60 | 1 | yes | passes |
-| S/PDIF | spdif_rx_benpayne | receive | none of 3 | 5 | no, see below |  |
+| S/PDIF | spdif_rx_benpayne | receive | 75 of 3 | 5: two sheets | no, see below |  |
 | servo PWM | servo_pwm_ch_ghlhub | transmit | 17 of 60 | 1 | yes | passes |
 | SPI | spi_master_cs_nandland | controller | 28 of 30 | 1 | yes | passes |
 | SPI | spi_master_nandland | controller | 20 of 30 | 1 | yes | passes |
 | SPI | spi_module_janschiefer | controller | 21 of 30 | 1 | yes | as its source, which fails its bench |
-| SPI | spi_slave_nandland | target | 30 of 30 | 2: pages by `core.r_RX_Bit_Count` | yes | as its source, which fails its bench |
-| SPI | spireg_opensatellite | target with registers | 27 of 30 | 5: two sheets, pages by `core.state` | yes | passes |
+| SPI | spi_slave_nandland | target | 20 of 30 | 4: two sheets | yes | as its source, which fails its bench |
+| SPI | spireg_opensatellite | target with registers | 28 of 30 | 4: two sheets | yes | passes |
 | SWD | opendap_sw_dp_wren6991 | target | none of any | 0 | no, see below |  |
 | SWD | swdcap_disdi | target with inputs and outputs | none of 6 | 5 | no, see below |  |
-| TM1637 | tm1637_alangarf | controller | 20 of 60 | 2: pages by `core.cur_state` | yes | passes |
+| TM1637 | tm1637_alangarf | controller | 46 of 60 | 1 | yes | passes |
 | UART | rxuartlite_zipcpu | receive | 27 of 32 | 1 | yes | passes |
 | UART | simpleuart_picorv32 | transmit and receive | 38 of 65 | 1 | yes | passes |
 | UART | txuartlite_zipcpu | transmit | 21 of 65 | 1 | yes | passes |
-| UART | uart8_hell03end | transmit and receive | 53 of 54 | 1 | yes | as its source, which fails its bench |
-| UART | uart_alexforencich | transmit and receive | 25 of 65 | 1 | yes | passes |
+| UART | uart8_hell03end | transmit and receive | 52 of 54 | 1 | yes | as its source, which fails its bench |
+| UART | uart_alexforencich | transmit and receive | 24 of 65 | 1 | yes | passes |
 | UART | uart_rx_ben_marshall | receive | 13 of 60 | 1 | yes | passes |
-| UART | uart_rx_wangxuan | receive | 50 of 60 | 1 | yes | passes |
+| UART | uart_rx_wangxuan | receive | 52 of 60 | 1 | yes | passes |
 | UART | uart_tx_ben_marshall | transmit | 13 of 60 | 1 | yes | passes |
 | UART | uart_tx_wangxuan | transmit | 27 of 60 | 1 | yes | passes |
-| USB full speed | usb_avakar | device, up to transactions | none of 1 | 5 | no, see below |  |
+| USB full speed | usb_avakar | device, up to transactions | 250 of 1 | 5: two sheets | no, see below |  |
+| USB full speed | usb_keyboard_wangxuan | device, keyboard | none of 1 | 5 | no, see below |  |
 | USB low speed | usb_hid_host_min_nand2mario | host | none of 5 | 5 | no, see below |  |
 | WS2812 | ws2812_sequence_splinedrive | transmit | 10 of 10 | 5: two sheets, pages by `core.state` | yes | passes |
 
 What stopped the others:
 
-- `can_top_wangxuan`, CAN. State and memory: it has 490 flip-flops and a send queue of 32,768 bits, and two sheets hold 382 bits. What stays out of reach is a controller that keeps its queue on the chip, not CAN: our own smaller node runs at 500 kbit/s, and the host counts its errors.
-- `spdif_rx_benpayne`, S/PDIF. The clock: it has to look at the wire three times in each half bit of 163 ns, which leaves 3 slots for 101 flip-flops. The search ran out of time, so there is no program, but also no proof that there cannot be one. S/PDIF at 48,000 samples a second gives a half bit about 10 chip clocks. We have not tried a receiver of our own, and do not claim one.
+- `one_wire_rx_cometisland`, 1-Wire. The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 25 MHz, so two words a pass. The shortest program found has 18, on two sheets, and it is proved. We have no other 1-Wire target, so that role has not been shown here. A controller has, with a clock of 1 MHz.
+- `one_wire_tx_cometisland`, 1-Wire. The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 50 MHz, so one word a pass. The shortest program found has 17, on two sheets, and it is proved. 1-Wire itself fits: another open controller, sockit_owm, runs here with a clock of 1 MHz. What stays out of reach is a slow protocol in a core that insists on a fast clock.
+- `can_top_wangxuan`, CAN. State and memory: it has 490 flip-flops and a send queue of 32,768 bits, and two sheets have room for 366 bits of a design. What stays out of reach is a controller that keeps its queue on the chip, not CAN: our own smaller node runs at 500 kbit/s, and the host counts its errors.
+- `i2c_master_chance189`, I2C. Its program is too long: a clock of 400 kHz allows 150 words a pass, and the shortest program found has 165, on two sheets. On one sheet none was found. Neither this one nor the only other one, of 181 words, is proved: with a byte in the link they do what the source does, but with an empty link they read one bit of it twice (SPEC.md, section 5, "An empty link"). I2C itself fits: another open controller runs here with the same clock, and so does our own with a faster one.
+- `spdif_rx_benpayne`, S/PDIF. The clock: it has to look at the wire three times in each half bit of 163 ns, which leaves 3 slots for 101 flip-flops. The shortest program found has 75, on two sheets, and it is proved. S/PDIF at 48,000 samples a second gives a half bit about 10 chip clocks. We have not tried a receiver of our own, and do not claim one.
 - `opendap_sw_dp_wren6991`, SWD. The source: a block and a submodule both drive the registers swdo and swdo_en. Verilog does not allow that, and our compiler refuses it as Icarus Verilog does. Whether it would fit is not known: Yosys counts 99 flip-flops, but its slots were never measured. SWD itself fits: our own target runs at 1 MHz.
-- `swdcap_disdi`, SWD. State: it has 515 flip-flops, and two sheets hold 382. Its clock of 10 MHz would also leave only 6 slots. What stays out of reach is a target that keeps so many 32 bit registers of its own, not SWD: our own target runs at 1 MHz.
-- `usb_avakar`, USB full speed. The clock: a bit of full-speed USB lasts 5 chip clocks, and the core needs four of its own clocks in it, so each of them would have to be a single program word. In one clock it can move three shift registers and two check sums, and two sheets do two byte operations and two single bits in a word. The search ran out of time, so this is a reason and not a proof, but we count full-speed USB as out of reach.
+- `swdcap_disdi`, SWD. State: it has 515 flip-flops, and two sheets have room for 366. Its clock of 10 MHz would also leave only 6 slots. What stays out of reach is a target that keeps so many 32 bit registers of its own, not SWD: our own target runs at 1 MHz.
+- `usb_avakar`, USB full speed. The clock: a bit of full-speed USB lasts 5 chip clocks, and the core needs four of its own clocks in it, so each of them would have to be a single program word. In one clock it can move three shift registers and two check sums, and two sheets do two byte operations and two single bits in a word. The shortest program found has 250 words, on two sheets, and it is proved. We count full-speed USB as out of reach.
+- `usb_keyboard_wangxuan`, USB full speed. The clock: full-speed USB has 5 chip clocks a bit, and the core asks for 60 MHz, five of its own clocks a bit, so one word a pass. In one word two sheets do two byte operations and two single bits, and the core has 351 registers. The search ran out of time without a program, so this is a reason and not a proof, but we count full-speed USB as out of reach.
 - `usb_hid_host_min_nand2mario`, USB low speed. The clock and a memory: 12 MHz leaves 5 slots, and the core runs a program of its own from a ROM of 2,800 bits, which becomes logic here and costs slots. The search ran out of time, and we do not know which of the two decides. The core also fails its bench in an ordinary simulator. A low-speed USB host has not been shown here. Listening at low speed fits, with our own receiver.
 
-Every core whose clock leaves 10 slots or more fits, except `can_top_wangxuan`, which has too much state. None of the four with 6 slots or fewer fits. For `opendap_sw_dp_wren6991` there is no number. So in these 36 the border lies between 6 and 10 slots, a virtual clock of 6 to 10 MHz.
-That is what we saw, and not a law.
+Every core whose clock leaves 10 slots or more fits, except `can_top_wangxuan`, which has too much state, and `i2c_master_chance189`, which has too long a program. None of the seven with 6 slots or fewer fits. For `opendap_sw_dp_wren6991` there
+is no number. So in these 40 the border lies between 6 and 10 slots, a virtual clock of 6 to 10 MHz. That is what we saw, and not a law.
 
-How long it took, for the whole job with installation, search, proof, comparison with the source and bench, on GitHub's standard machine ([run](https://github.com/tonyqiu123/origami/actions/runs/51837353033)): 18 of the 30 that fit 0.6 to 4.5 minutes, 11 of them 7.9 to 43.6 minutes, and `can_level_bit_wangxuan` 129 minutes.
-Of the six misfits, one is refused in half a minute, and the others took 17 to 203 minutes until the search gave up.
+On GitHub's machines 23 of the 30 cores that fit took under 5 minutes each, with the proof and the bench on the chip, six took 6 to 24 minutes, and `can_level_bit_wangxuan` took 52. The three that are refused took under a minute.
+For the other seven the search went through all five steps, in 5 to 152 minutes.
 
 In plain words, two things stay out of reach: signals that must be looked at much more often than 6 million times a second, and designs that keep more than 382 bits on the chip.
 
 ### Cores drawn by lot
 
-The 36 cores above were picked by hand, and the compiler was improved on them. To see how it does on cores that nobody chose, `programs/rehearse.py` draws 32 open cores of the same protocols from GitHub, with the rules and
+The 40 cores above were picked by hand, and the compiler was improved on them. To see how it does on cores that nobody chose, `programs/rehearse.py` draws 32 open cores of the same protocols from GitHub, with the rules and
 the code of the hold-out test (`cores/draw.py`), and gives each one a shell, by the same rules for all. It asks for a virtual clock of 1 MHz, so 60 slots, and the search gets 12 minutes for each step and not 40. These are no
 useful devices and no bench runs. The question is only if the compiler can read the core, how short its program gets, if that is proved, and if it does what the source does.
 

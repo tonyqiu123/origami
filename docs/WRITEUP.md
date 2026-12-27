@@ -20,7 +20,7 @@ protocol you load a different design. That design can be one that somebody else 
 | Claim | Evidence | Limits |
 |---|---|---|
 | 17 protocols run: UART, I2C, SPI, JTAG, SWD, CAN 2.0, low-speed USB, I2S, differential Manchester, 1-Wire, PS/2, MDIO, TM1637, WS2812, NEC infrared, servo PWM and quadrature | table in [SPEC.md, section 12](../SPEC.md), with the slots of each | USB only receives: it hands every packet to the host and is not a device. PS/2 only receives. CAN stops at 500 kbit/s, and the host counts its errors. The open I2C controller uses 140 slots of 150 and the WS2812 driver 10 of 10, so they have no room to grow |
-| Of 36 open cores, unchanged, 30 are fast enough and proved, and 27 of these pass on the chip | [the run](https://github.com/tonyqiu123/origami/actions/runs/51837353033), the table in [VERIFIED.md](../VERIFIED.md), and [cores/pool.json](../cores/pool.json) with the commit of each | We chose the 36 ourselves and tuned the compiler on them. The other 3 fail on the chip as they fail in an ordinary simulator. The remaining 6 are mostly too large or too fast: a CAN controller has more state than two sheets, and USB and S/PDIF receivers need clocks of 12 to 48 MHz. For CAN, SWD, a USB receiver, and faster I2C, SPI and JTAG we wrote small cores of our own |
+| Of 40 open cores, unchanged, 30 are fast enough and proved, and 27 of these pass on the chip | [the run](https://github.com/tonyqiu123/origami/actions/runs/51996631788), the table in [VERIFIED.md](../VERIFIED.md), and [cores/pool.json](../cores/pool.json) with the commit of each | We chose the 40 ourselves and tuned the compiler on them. The other 3 fail on the chip as they fail in an ordinary simulator. The remaining 10 are mostly too fast or too large: cores for USB and S/PDIF and two for 1-Wire need clocks of 12 to 60 MHz, and a CAN controller has more state than two sheets. For CAN, SWD, a USB receiver, and faster I2C, SPI and JTAG we wrote small cores of our own |
 | Of three times 32 open cores that a script drew from GitHub, 17, 18 and 16 got a proved program that is short enough for a clock of 1 MHz. 49 of the cores were new to us, and 28 of those fit | [first](https://github.com/tonyqiu123/origami/actions/runs/51940806056), [second](https://github.com/tonyqiu123/origami/actions/runs/51955758379) and [third draw](https://github.com/tonyqiu123/origami/actions/runs/52016779576), and the section "Cores drawn by lot" in [VERIFIED.md](../VERIFIED.md) | "A bit more than half", and nothing more exact. They are cores of protocols that we knew. The script sets the clock and connects the pins, so these are no useful devices, and no bench of a protocol ran for them |
 | It can do protocols that it was not designed for | a hold-out test after the RTL is frozen: five protocols that we have not looked at, drawn by a public random number, one attempt each | **Not run yet.** We knew every core above while we designed the chip, so the table above does not answer this question |
 | Every program is proved equal to its Verilog, for all states and inputs | `python programs/build.py --published`, on every push | The proof starts from a netlist. Two independent readers of Verilog make the same one, which is proved for every program but the WS2812 driver: it uses real numbers, which the second reader does not take. The steps after them, for clocks, resets and memories, are the same for both, and only a simulation tests those. And a program is only as good as its source: one open SPI target is proved, and it sends its first bit twice, here and in every other simulator |
@@ -45,7 +45,7 @@ wrote the compiler.
 The first price is speed. The longest list decides how fast a design may run, and at 60 MHz a 1 MHz design has 60 slots. Ethernet at 10 Mbit/s and full-speed USB are out of reach. A design also has to fit into 24
 bytes of state and 256 words, or twice that on both sheets.
 
-The second price is the search for a short program. On GitHub's machines 18 of the 30 open cores that fit took under 5 minutes each, with the proof and the bench on the chip, 11 took 8 to 44 minutes, and one took over two hours.
+The second price is the search for a short program. On GitHub's machines 23 of the 30 open cores that fit took under 5 minutes each, with the proof and the bench on the chip, 6 took 6 to 24 minutes, and one took 52.
 A finished program is at most about 2 KB for a sheet, so loading it takes about 2 ms at an SPI clock of 8 MHz. That is a calculation, not a measurement.
 
 ## The hardware
@@ -54,7 +54,7 @@ A *sheet* runs one design. In each clock it does two things: a small truth table
 24 bytes of state, 256 words of program in a memory block, and its own virtual clock. That clock can run freely, follow edges on a pin, or run freely and be pulled into step by the edges of a
 signal, which is how CAN and USB find their bits. There are no branches, so the time from a tick to a pin is the same in every pass.
 
-The chip has two sheets. Each can run its own design, or both can run one design that is too slow for one: a second sheet brought an open 1-Wire controller from 74 slots to 44, with 60 allowed.
+The chip has two sheets. Each can run its own design, or both can run one design that is too slow for one: a second sheet brought an open 1-Wire controller from 74 slots to 43, with 60 allowed.
 The two exchange one byte in every clock over 9 wires each way. [SPEC.md, section 3](../SPEC.md), has a drawing of a sheet.
 
 ## How it was checked
@@ -141,7 +141,7 @@ pin, compiler and proof both let a byte move in every virtual clock, and not onc
 **The limits we had written down were limits of our compiler.** In the first survey 18 of 36 open cores fitted, and this text said that many do not. A closer look at the misfits showed the same thing in most of them:
 counters of 16 bits or more. The compiler used the byte unit for the lowest byte of a counter and built the others bit by bit from tables. The hardware had been able to hand the carry from one word to the next from
 the start, and nothing used it. Now a chain of byte operations handles counters, shift registers and comparisons of any width. A servo controller went from 54 slots to 16, a UART transmitter from 45 to 27, and a UART receiver for which
-no program had been found fits on one sheet. No line of the RTL changed. The numbers for all 36 cores are in [VERIFIED.md](../VERIFIED.md).
+no program had been found fits on one sheet. No line of the RTL changed. The numbers for all 40 cores are in [VERIFIED.md](../VERIFIED.md).
 
 **Not too large, and still no program.** In the second set of cores that a script drew, one small SPI core got no program at all, however long. We had read such lines as "too large". This time we looked at what the scheduler was waiting for: it worked on
 many results at once, and 63 half finished values filled every free bit of the sheet. A sheet does one table operation in each word, so there is nothing to gain from many beginnings. The scheduler now also tries to finish one result after the other, and if

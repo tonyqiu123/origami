@@ -1007,7 +1007,7 @@
    },
    "notes": "Does not fit: it has 490 flip-flops and 32,768 bits of memory, and two sheets have 382 flip-flops.",
    "details": "A memory of 1024 words of 32 bits and wide registers.",
-   "misfit": "State and memory: it has 490 flip-flops and a send queue of 32,768 bits, and two sheets hold 382 bits. What stays out of reach is a controller that keeps its queue on the chip, not CAN: our own smaller node runs at 500 kbit/s, and the host counts its errors.",
+   "misfit": "State and memory: it has 490 flip-flops and a send queue of 32,768 bits, and two sheets have room for 366 bits of a design. What stays out of reach is a controller that keeps its queue on the chip, not CAN: our own smaller node runs at 500 kbit/s, and the host counts its errors.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 490 flip-flops and 32768 bits of memory"
   },
   {
@@ -1248,7 +1248,7 @@
    },
    "notes": "It needs three clocks for each half bit, so 18.4 MHz or more at 48,000 samples a second. That leaves three slots a clock for 101 flip-flops.",
    "details": "The three clocks for each half bit of 163 ns are from its documentation. At 32,000 samples a second it would be four slots a clock.",
-   "misfit": "The clock: it has to look at the wire three times in each half bit of 163 ns, which leaves 3 slots for 101 flip-flops. The search ran out of time, so there is no program, but also no proof that there cannot be one. S/PDIF at 48,000 samples a second gives a half bit about 10 chip clocks. We have not tried a receiver of our own, and do not claim one.",
+   "misfit": "The clock: it has to look at the wire three times in each half bit of 163 ns, which leaves 3 slots for 101 flip-flops. The shortest program found has 75, on two sheets, and it is proved. S/PDIF at 48,000 samples a second gives a half bit about 10 chip clocks. We have not tried a receiver of our own, and do not claim one.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 101 flip-flops"
   },
   {
@@ -1391,7 +1391,7 @@
    },
    "notes": "Does not fit: full speed needs 48 MHz here, which leaves one slot a clock for 192 flip-flops. No bench: our USB checker is for low speed only.",
    "details": "No control requests in the core, a host cannot enumerate it. It has no test bench of its own. The licence file calls itself No-notice MIT License, its text is that of MIT-0. Asynchronous reset.",
-   "misfit": "The clock: a bit of full-speed USB lasts 5 chip clocks, and the core needs four of its own clocks in it, so each of them would have to be a single program word. In one clock it can move three shift registers and two check sums, and two sheets do two byte operations and two single bits in a word. The search ran out of time, so this is a reason and not a proof, but we count full-speed USB as out of reach.",
+   "misfit": "The clock: a bit of full-speed USB lasts 5 chip clocks, and the core needs four of its own clocks in it, so each of them would have to be a single program word. In one clock it can move three shift registers and two check sums, and two sheets do two byte operations and two single bits in a word. The shortest program found has 250 words, on two sheets, and it is proved. We count full-speed USB as out of reach.",
    "status": "elaborates in Icarus Verilog 13, no simulation. Yosys 0.72: 192 flip-flops and 40 bits of memory"
   },
   {
@@ -1538,7 +1538,7 @@
    },
    "notes": "Its times are fixed for 100 MHz. 1-Wire allows them to be four times as long at most, so its clock can only go down to about 25 MHz, two slots.",
    "details": "Lowest clock: the presence pulse is 6000 clocks, and 1-Wire allows 240 us (DS18B20, tPDLOW), and a bit is read after 1500 clocks, at most 60 us into the slot. At 30 MHz that is 200 us and 50 us. No bench, because the clock rules the core out. By its source the presence pulse begins as soon as the wire falls, so inside the reset pulse, where a controller cannot see it. The wire is an inout port, see origami/pad.v. Asynchronous active-low reset.",
-   "misfit": "The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 25 MHz, so two words a pass. The shortest proved program has 19, on two sheets, and no program found was shorter than 18. We have no other 1-Wire target, so that role has not been shown here. A controller has, with a clock of 1 MHz.",
+   "misfit": "The clock: its times are fixed numbers of clocks of 100 MHz, and the limits of 1-Wire allow it no less than about 25 MHz, so two words a pass. The shortest program found has 18, on two sheets, and it is proved. We have no other 1-Wire target, so that role has not been shown here. A controller has, with a clock of 1 MHz.",
    "status": "no bench. Run 51871560372: Yosys and slang read the same circuit, and source and netlist gave the same 1,919,424 output bits. 19 words of 2, proved, not run on the chip"
   },
   {
@@ -1616,7 +1616,7 @@
    },
    "notes": "Does not fit: it has 515 flip-flops, not counting its four synchronisers, and two sheets have 382.",
    "details": "Two clocks (clk and SWCLK) with synchronisers between them, and generated source. The count is without those in its four synchroniser modules, which the source asks to keep apart. same_pass: it answers SWCLK, a clock of the other side.",
-   "misfit": "State: it has 515 flip-flops, and two sheets hold 382. Its clock of 10 MHz would also leave only 6 slots. What stays out of reach is a target that keeps so many 32 bit registers of its own, not SWD: our own target runs at 1 MHz.",
+   "misfit": "State: it has 515 flip-flops, and two sheets have room for 366. Its clock of 10 MHz would also leave only 6 slots. What stays out of reach is a target that keeps so many 32 bit registers of its own, not SWD: our own target runs at 1 MHz.",
    "status": "passes its simulation against the models and checkers (bench/run.py). Yosys 0.72: 515 flip-flops and 8 bits of memory, see details"
   },
   {
