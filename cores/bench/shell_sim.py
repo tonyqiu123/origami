@@ -289,16 +289,19 @@ async def test_uart(dut, baud):
 
 async def test_spi_controller(dut, hz, **limits):
     """These controllers send one byte for each select. A flash answers from the second byte on, so with one the controller only ever hears a wire
-    that nobody drives. The other side here is a microcontroller in slave mode, which sends while it listens."""
+    that nobody drives. The other side here is a microcontroller in slave mode, which sends while it listens. A core with variants has its mode from
+    there, all others run in mode 0. The mode says at which level SCK rests and at which edge both sides take a bit, for the other side and for the
+    checker. The shortest select times are the same in all modes. They are those of a flash, which itself knows only the modes 0 and 3."""
+    mode = PARAMETERS.get("MODE", 0)
     replies = [0x2C, *BYTES[::-1]]
-    peer = SpiPeer(0, replies)
+    peer = SpiPeer(mode, replies)
     bench = Bench(dut, [peer])
     await bench.reset()
     await bench.clock(10)
     bench.to_send = [0x9F, *BYTES]
     await bench.until(lambda: len(bench.got) == 1 + len(BYTES), 100 * (1 + len(BYTES)))
     await bench.clock(20)
-    report = spi.check(bench.trace, 0, **limits)
+    report = spi.check(bench.trace, mode, **limits)
     report_ok(report)
     assert report.mosi == [0x9F, *BYTES]
     assert peer.received == report.mosi and not peer.cut, f"the other side took {peer.received} and {peer.cut} cut bytes, on the wire was {report.mosi}"
@@ -320,7 +323,7 @@ async def test_spi_controller(dut, hz, **limits):
         offered.append(round(bench.time / 1000))
         bench.to_send = [byte]
         await bench.clock(129 + n)
-    report = spi.check(bench.trace, 0, **limits)
+    report = spi.check(bench.trace, mode, **limits)
     dut._log.info(f"result: after a pause {late} were offered at {offered} ns, received {bench.got[len(replies):]}")
     clock_ns = 1e9 / CORE["virtual_clock_hz"]
     explain(bench, report, 4 * clock_ns, 4 * clock_ns)
@@ -329,7 +332,12 @@ async def test_spi_controller(dut, hz, **limits):
     assert report.mosi == sent, f"after a pause: on the wire was {report.mosi}, need {sent}"
     assert peer.received == sent and not peer.cut, f"after a pause: the other side took {peer.received} and {peer.cut} cut bytes, need {sent}"
     assert bench.got == replies + answers, f"after a pause: received {bench.got}, the other side sent {replies + answers}"
-    assert [len(t.mosi) for t in spi.used_transfers(report, bench.trace)] == [1] * len(sent), "after a pause: not one byte for each select"
+    transfers = spi.used_transfers(report, bench.trace)
+    assert [len(t.mosi) for t in transfers] == [1] * len(sent), "after a pause: not one byte for each select"
+    edges = [[t for t, _ in bench.trace.wave("sck").edges(s.start, s.end)] for s in transfers]
+    dut._log.info(f"measured mode {mode}, half a period of SCK is {5e8 / report.clock_hz:.0f} ns. The select falls {min(e[0] - s.start for e, s in zip(edges, transfers)):.0f} ns "
+                  f"before the first edge, rises {min(s.end - e[-1] for e, s in zip(edges, transfers)):.0f} ns after the last one, and is 1 for "
+                  f"{min(b.start - a.end for a, b in zip(transfers, transfers[1:])):.0f} ns or more")
 
 
 async def test_spi_target(dut, hz, frames, expect_out, expect_miso, preload=()):

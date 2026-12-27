@@ -5,6 +5,8 @@ Each one has the assumption that the shells and checkers used until it was answe
 The shells, the benches and the checkers are written from SPEC.md and the standards, not from the source of the chip or of the compiler. On 2026-12-25 their
 author read some of that source: all of `origami/pad.v` and `test/compiler/pads.v`, the head of `origami/pads.py`, and the lines of `origami/pads.py` and
 `origami/front.py` that raise errors. The bench of i2c_master_chance189 was written after that, from UM10204 and the comment in its shell.
+Of our own cores the author reads only the comment at the top. On 2026-12-26 the author also printed the first 30 lines of `cores/own/spi_target.v`, to see
+how that core takes its parameter `MODE`: the port list and about six lines of code. Nothing of it went into a bench.
 
 1. **Starting state (section 5, `rst`).** For how many clocks is `rst` high when the starting state is worked out, and what
    about a register that `rst` does not touch? Many open cores have registers with an `initial` value and no reset, some have
