@@ -281,14 +281,28 @@
    ],
    "top": "SPI_Master_With_Single_CS",
    "parameters": {
-    "SPI_MODE": 0,
+    "SPI_MODE": "MODE of the variant",
     "CLKS_PER_HALF_BIT": 2,
     "MAX_BYTES_PER_CS": 1,
     "CS_INACTIVE_CLKS": 2
    },
+   "variants": [
+    {
+     "MODE": 0
+    },
+    {
+     "MODE": 1
+    },
+    {
+     "MODE": 2
+    },
+    {
+     "MODE": 3
+    }
+   ],
    "shell": "shells/spi_master_cs_nandland.v",
    "virtual_clock_hz": 2000000,
-   "speed": "500 kHz SCK, mode 0",
+   "speed": "500 kHz SCK, modes 0 to 3",
    "clocks": 1,
    "edges": "posedge",
    "pins": {
@@ -305,8 +319,8 @@
     "how": "Not run yet. Compile with both sources and run. MISO is looped back from MOSI. It prints values and does not check them."
    },
    "notes": "Asynchronous active-low reset. The select is on a uio pin, so it needs a pull-up until the program starts.",
-   "details": "The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop.",
-   "status": "passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Yosys 0.72: 43 flip-flops"
+   "details": "The ready output falls with the start input, so the shell needs one flip-flop to avoid a loop. By its source the select rises one clock, 500 ns, after the last edge of SCK, in every mode. That is a quarter of a period of SCK. The flash that the bench goes by asks for 3 ns, the Block Guide (4.4.2, tT) for half a period. With MODE 2 and 3 SCK rests at 1. A uo pin is 0 until the program runs, so SCK rises once when it starts, while the select is still 1.",
+   "status": "mode 0 passes its simulation against the models and checkers (bench/run.py), with the select on uio[0]. Modes 1 to 3 have a bench, not run yet. Yosys 0.72: 43 flip-flops in mode 0"
   },
   {
    "name": "spi_slave_nandland",
